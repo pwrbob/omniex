@@ -6,4 +6,7 @@ ignore = [
     "RUSTSEC-2026-0387", # crypto-bigint constant-time operations
     "RUSTSEC-2023-0071", # rsa Marvin attack on decryption
     "RUSTSEC-2026-0543", # chrono unmaintained, transitive via pgp, no upgrade available
+    # curve25519-dalek AVX-512 scalar multiplication; pgp still pins 4.x and
+    # omniex only parses key material, so no scalar multiplication is performed.
+    "RUSTSEC-2026-0620",
 ]

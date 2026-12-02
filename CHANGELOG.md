@@ -7,6 +7,11 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- `RUSTSEC-2026-0620` (curve25519-dalek AVX-512 scalar multiplication) is
+  documented and ignored: it arrives through `pgp`, which still pins the 4.x
+  series, and omniex only parses key material, so no scalar multiplication runs
+  on any input.
+
 ## [0.2.3] - 2026-12-02
 
 - Shell completion is activated by the environment instead of a subcommand:
