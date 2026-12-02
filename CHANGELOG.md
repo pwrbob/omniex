@@ -7,6 +7,8 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-02
+
 - Shell completion is activated by the environment instead of a subcommand:
   sourcing `COMPLETE=bash omniex` (also `zsh`, `fish`, `elvish`,
   `powershell`) installs a script that the binary itself generates and answers
