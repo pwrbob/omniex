@@ -7,11 +7,6 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
-- `RUSTSEC-2026-0620` (curve25519-dalek AVX-512 scalar multiplication) is
-  documented and ignored: it arrives through `pgp`, which still pins the 4.x
-  series, and omniex only parses key material, so no scalar multiplication runs
-  on any input.
-
 ## [0.2.3] - 2026-12-02
 
 - Shell completion is activated by the environment instead of a subcommand:
@@ -23,6 +18,10 @@ version is zero, a minor release may change the CLI or a serialization.
 - The completed hashcat and John mode checklist is gone. The registry and its
   conformance vectors are now the only record of mode coverage, and the README
   badges are checked against fixed upstream mode counts.
+- `RUSTSEC-2026-0620` (curve25519-dalek AVX-512 scalar multiplication) is
+  documented and ignored: it arrives through `pgp`, which still pins the 4.x
+  series, and omniex only parses key material, so no scalar multiplication runs
+  on any input.
 
 ## [0.2.2] - 2026-11-18
 
