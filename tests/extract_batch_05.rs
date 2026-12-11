@@ -121,6 +121,19 @@ fn filevault2_rejects_empty_wrong_and_truncated_input() {
 }
 
 #[test]
+fn filevault2_rejects_a_metadata_block_that_overflows_the_offset() {
+    let mut data = std::fs::read(fixture("filevault2", "sample.img")).unwrap();
+    data[104..112].copy_from_slice(&(u64::MAX / 2).to_le_bytes());
+    let data = bytes("overflow.img", data);
+    assert_eq!(FILEVAULT2.probe(&data), Probe::No);
+    let error = FILEVAULT2
+        .extract(&data)
+        .err()
+        .expect("overflow is rejected");
+    assert!(error.to_string().contains("overflow"), "{error}");
+}
+
+#[test]
 fn apfs_probes_and_extracts_the_volume_user() {
     let data = artifact("apfs", "sample.img");
     assert!(matches!(
@@ -155,6 +168,22 @@ fn apfs_rejects_empty_wrong_and_truncated_input() {
     let truncated = bytes("truncated.img", data[..20 * 1024].to_vec());
     assert_eq!(APFS.probe(&truncated), Probe::No);
     assert!(APFS.extract(&truncated).is_err());
+}
+
+#[test]
+fn apfs_rejects_a_keybag_block_that_overflows_the_offset() {
+    let mut data = std::fs::read(fixture("apfs", "sample.img")).unwrap();
+    let start = data
+        .windows(4)
+        .position(|window| window == b"NXSB")
+        .expect("container superblock")
+        - 0x20;
+    let locker = start + 0x20 + 0x4f0;
+    data[locker..locker + 8].copy_from_slice(&(u64::MAX / 2).to_le_bytes());
+    let data = bytes("overflow.img", data);
+    assert_eq!(APFS.probe(&data), Probe::No);
+    let error = APFS.extract(&data).err().expect("overflow is rejected");
+    assert!(error.to_string().contains("overflow"), "{error}");
 }
 
 #[test]

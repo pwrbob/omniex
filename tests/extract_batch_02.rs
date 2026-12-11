@@ -94,6 +94,19 @@ fn sevenzip_extracts_the_aes_stream() {
 }
 
 #[test]
+fn sevenzip_rejects_header_ranges_that_overflow() {
+    let extractor = extract::by_slug("sevenzip").expect("7-Zip extractor");
+    for (offset, size) in [(u64::MAX - 8, 0), (0, u64::MAX - 8)] {
+        let mut data = std::fs::read(fixture("sevenzip", "archive.7z")).unwrap();
+        data[12..20].copy_from_slice(&offset.to_le_bytes());
+        data[20..28].copy_from_slice(&size.to_le_bytes());
+        let data = Artifact::from_bytes("overflow.7z", data);
+        assert_eq!(extractor.probe(&data), Probe::No);
+        assert!(extractor.extract(&data).is_err());
+    }
+}
+
+#[test]
 fn sevenzip_probe_and_negative_inputs() {
     let extractor = extract::by_slug("sevenzip").expect("7-Zip extractor");
     assert!(matches!(

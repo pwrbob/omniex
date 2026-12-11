@@ -567,6 +567,14 @@ pub enum Selection {
     None,
 }
 
+/// Outcome of auto-detection, including probes that panicked.
+pub struct Detection {
+    /// Auto-selection result over the probes that completed.
+    pub selection: Selection,
+    /// Extractors whose probe panicked and were treated as `Probe::No`.
+    pub panicked: Vec<&'static dyn Extractor>,
+}
+
 /// Probes extractors and applies the auto-selection policy.
 ///
 /// `Unique` requires exactly one `Probe::Yes`. `Probe::Maybe` never selects an
@@ -574,13 +582,30 @@ pub enum Selection {
 /// unreachable format takes precedence over unconfirmed candidates.
 #[must_use]
 pub fn select(extractors: &[&'static dyn Extractor], artifact: &Artifact) -> Selection {
+    detect(extractors, artifact).selection
+}
+
+/// Like [`select`], but also reports extractors whose probe panicked.
+///
+/// A panicking probe is a bug in that extractor. It is treated as not
+/// recognizing the artifact so that one faulty probe cannot stop detection for
+/// every other format. The panic still reaches the installed panic hook.
+#[must_use]
+pub fn detect(extractors: &[&'static dyn Extractor], artifact: &Artifact) -> Detection {
     let mut confident = Vec::new();
     let mut possible = Vec::new();
     let mut unsupported = Vec::new();
+    let mut panicked = Vec::new();
 
     for extractor in extractors {
         let artifact = artifact.bounded(PROBE_BUDGET);
-        match extractor.probe(&artifact) {
+        let probe =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extractor.probe(&artifact)));
+        let Ok(probe) = probe else {
+            panicked.push(*extractor);
+            continue;
+        };
+        match probe {
             Probe::No => {}
             Probe::Maybe(reason) => possible.push(Candidate {
                 extractor: *extractor,
@@ -597,13 +622,17 @@ pub fn select(extractors: &[&'static dyn Extractor], artifact: &Artifact) -> Sel
         }
     }
 
-    match confident.len() {
+    let selection = match confident.len() {
         1 => Selection::Unique(confident[0].extractor),
         _ if confident.len() > 1 => Selection::Ambiguous(confident),
         0 if !unsupported.is_empty() => Selection::Unsupported(unsupported.remove(0)),
         0 if possible.is_empty() => Selection::None,
         0 => Selection::Unconfirmed(possible),
         _ => unreachable!(),
+    };
+    Detection {
+        selection,
+        panicked,
     }
 }
 
@@ -1176,6 +1205,31 @@ mod tests {
 
         let _ = select(&[&Counting], &artifact());
         assert_eq!(CALLS.load(std::sync::atomic::Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn detect_survives_a_panicking_probe_and_reports_it() {
+        static PANICS: Fake = Fake {
+            slug: "panics",
+            probe: || panic!("probe bug"),
+        };
+
+        let detection = detect(&[&PANICS, &YES_A, &NO], &artifact());
+
+        assert!(matches!(
+            detection.selection,
+            Selection::Unique(extractor) if extractor.slug() == "yes-a"
+        ));
+        assert_eq!(detection.panicked.len(), 1);
+        assert_eq!(detection.panicked[0].slug(), "panics");
+
+        let detection = detect(&[&PANICS], &artifact());
+        assert!(matches!(detection.selection, Selection::None));
+        assert_eq!(detection.panicked.len(), 1);
+        assert!(matches!(
+            select(&[&PANICS, &MAYBE], &artifact()),
+            Selection::Unconfirmed(_)
+        ));
     }
 }
 

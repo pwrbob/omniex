@@ -586,8 +586,9 @@ fn decode_encoded_header(
     })?;
     let size = usize::try_from(size)
         .map_err(|_| ExtractError::Unsupported("7-Zip encoded header is too large".to_owned()))?;
-    let input = data
-        .get(start..start + size)
+    let input = start
+        .checked_add(size)
+        .and_then(|end| data.get(start..end))
         .ok_or_else(|| ExtractError::Invalid("truncated 7-Zip encoded header".to_owned()))?;
     let unpacked_size = folder_unpack_size(unpack, 0);
 
@@ -633,12 +634,15 @@ fn archive_streams(data: &[u8]) -> Result<(StreamsInfo, usize), ExtractError> {
     let next_header_size = cursor.uint64()?;
     cursor.uint32()?;
 
-    let header_offset = usize::try_from(32 + next_header_offset)
-        .map_err(|_| ExtractError::Invalid("7-Zip header offset".to_owned()))?;
+    let header_offset = next_header_offset
+        .checked_add(32)
+        .and_then(|offset| usize::try_from(offset).ok())
+        .ok_or_else(|| ExtractError::Invalid("7-Zip header offset".to_owned()))?;
     let header_size = usize::try_from(next_header_size)
         .map_err(|_| ExtractError::Invalid("7-Zip header size".to_owned()))?;
-    let header = data
-        .get(header_offset..header_offset + header_size)
+    let header = header_offset
+        .checked_add(header_size)
+        .and_then(|end| data.get(header_offset..end))
         .ok_or_else(|| ExtractError::Invalid("truncated 7-Zip header".to_owned()))?;
     let mut header_cursor = Cursor::new(header);
     let id = header_cursor.id()?;

@@ -512,3 +512,16 @@ fn parse_rejects_rendering_for_an_unsupported_tool() {
         .stdout("")
         .stderr(predicate::str::contains("no compatible John format"));
 }
+
+#[test]
+fn extract_survives_reversed_json_braces_during_auto_detection() {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("reversed-braces.txt");
+    std::fs::write(&path, "note } then {").unwrap();
+    omniex()
+        .arg("extract")
+        .arg(&path)
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("no extractor recognized"))
+        .stderr(predicate::str::contains("panicked").not());
+}

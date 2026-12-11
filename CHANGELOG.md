@@ -7,6 +7,15 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- Auto-detection no longer aborts when one extractor's probe panics: the probe
+  is treated as not recognizing the artifact and `omniex extract` prints a
+  warning naming the extractor. A panic during extraction is reported as a
+  normal error instead of a raw panic.
+- Fixed probe panics and unchecked offset arithmetic on hostile input in the
+  1Password cloudkeychain and `onepassword-cloud` profiles (a `}` before the
+  first `{`), APFS and FileVault 2 block offsets, and 7-Zip header ranges.
+- Release builds enable `overflow-checks`.
+
 ## [0.2.3] - 2026-12-02
 
 - Shell completion is activated by the environment instead of a subcommand:
