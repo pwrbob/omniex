@@ -220,6 +220,7 @@ enough.
 | `hashcat` | conformance against `8.0.0`, four shards | yes |
 | `john` | conformance against pinned jumbo | yes |
 | `external-samples` | extraction against external corpora, four shards | yes |
+| `fuzz` | cargo-fuzz targets, separate `Fuzz` workflow | yes |
 
 The fast suite must run without hashcat or John. Missing reference tools are a
 failure when a conformance test is run; an explicit
@@ -251,6 +252,104 @@ These are intentionally not part of v0:
 - John OpenCL acceptance tests,
 - hashcat master drift job,
 - full extraction coverage.
+
+## Fuzzing
+
+`extract` reads hostile input: malware samples, corrupt images, and files an
+attacker chose. Two layers guard it against panics, hangs, and unbounded
+allocation.
+
+### Mutation smoke test
+
+`tests/extract_mutation_smoke.rs` runs in the normal `cargo test` suite. It
+mutates every fixture under `tests/fixtures/artifacts/` with a fixed-seed
+xorshift generator: bit flips, interesting integers, small length-like fields
+replaced by huge values, truncation, splices, deletions, and text fragments
+such as unbalanced braces, multi-byte characters, and overflowing numbers.
+Each mutated input goes through every probe with the auto-detection read
+budget, then through the fixture's own extractor and every extractor whose
+probe was confident, and every value is rendered for hashcat and John.
+
+It fails on:
+
+- any panic, including one that detection catches, because a panic hook
+  records it;
+- a call slower than 5 s, and aborts with the input's name after 120 s;
+- a single allocation above 256 MiB, measured by a counting global allocator
+  in that test binary.
+
+Every failure names the fixture, the iteration, and the seed. The run is
+deterministic, so the same failure reproduces on every machine:
+
+```bash
+OMNIEX_MUTATION_CASE=keepass4/sample.kdbx \
+OMNIEX_MUTATION_DUMP=tmp/mutations \
+cargo test --test extract_mutation_smoke
+```
+
+`OMNIEX_MUTATION_CASE` filters by label substring, `OMNIEX_MUTATION_DUMP`
+writes every failing input to a directory, and `OMNIEX_MUTATION_ITERATIONS`
+changes the number of mutations per fixture (default 16, about 20 s in a
+debug build). Raise it locally for a deeper sweep; keep the default fast.
+
+### cargo-fuzz targets
+
+`fuzz/` is a cargo-fuzz crate. It is excluded from the workspace and has its
+own `Cargo.lock`, so the nightly toolchain and `libfuzzer-sys` never reach the
+MSRV, clippy, or audit jobs. Its lockfile starts from the workspace lockfile so
+that it fuzzes the same dependency versions that ship.
+
+| Target | Input | Exercises |
+| --- | --- | --- |
+| `probe_all` | raw artifact bytes | `select` over every extractor, then extract and render the unique match |
+| `extract_by_type` | `<slug>\n<artifact>` | one extractor's probe and extract without its probe passing, then render |
+| `parse_hash` | UTF-8 hash string | every registered parser, then render, reparse, and render again; the two renderings must match |
+
+Run one locally with the CI limits:
+
+```bash
+cargo install cargo-fuzz --version 0.13.2 --locked
+rustup toolchain install nightly-2026-12-01 --profile minimal
+scripts/fuzz.sh probe_all 300
+```
+
+`scripts/fuzz.sh` regenerates seeds with `scripts/fuzz-corpus.sh` (fixture
+artifacts, `<slug>\n<artifact>` pairs, and every hash literal in
+`tests/common/mod.rs` and the fixture manifests) into `fuzz/seeds/`, grows the
+corpus in `fuzz/corpus/<target>/`, and writes failing inputs to
+`fuzz/artifacts/<target>/`. None of those directories is committed. It passes
+`-rss_limit_mb=2048 -malloc_limit_mb=512 -timeout=10`, so one allocation above
+512 MiB is reported as an out-of-memory crash rather than succeeding through
+overcommit, and one input that runs for 10 s is a timeout. The fuzz build
+keeps AddressSanitizer on because libFuzzer's malloc limit relies on its
+allocation hooks. `OMNIEX_FUZZ_ARGS` passes extra libFuzzer flags and
+`OMNIEX_FUZZ_MINIMIZE=1` minimizes the corpus afterwards. A run stops at its
+first failure; to collect several distinct failures in one local run, pass
+`OMNIEX_FUZZ_ARGS="-fork=1 -ignore_crashes=1 -ignore_ooms=1 -ignore_timeouts=1"`.
+Symbolized stack traces need `llvm-symbolizer` on `PATH`; without it, resolve
+the printed offsets with `addr2line -f -C -i -e fuzz/target/<triple>/release/<target>`.
+
+The `Fuzz` workflow runs each target for 60 s on pull requests and pushes to
+`main` that touch the library, the fixtures, or the fuzz crate; for 15 minutes
+nightly, followed by corpus minimization; and for a chosen duration through
+`workflow_dispatch`. The nightly toolchain and `cargo-fuzz` are pinned, the
+corpus is cached per target, and crash, OOM, and timeout inputs are uploaded
+as the `fuzz-artifacts-<target>` artifact when a run fails. Bump the nightly
+date in both `scripts/fuzz.sh` and the workflow together.
+
+### Turning a finding into a regression test
+
+1. Reproduce it: `cargo +nightly-2026-12-01 fuzz run <target>
+   fuzz/artifacts/<target>/<crash-file>` from `fuzz/`, or rerun the smoke test
+   with the reported case and `OMNIEX_MUTATION_DUMP`.
+2. Minimize it with `cargo fuzz tmin <target> <crash-file>` when it is large.
+3. Add a test next to the extractor's other tests in `tests/` that builds the
+   input with `Artifact::from_bytes` (inline bytes, or a small file under the
+   extractor's fixture directory) and asserts the probe returns `Probe::No` or
+   extraction returns an error. For `extract_by_type` inputs, strip the
+   `<slug>\n` prefix first.
+4. Fix the extractor, then confirm the smoke test and the fuzz target are
+   clean on the input.
 
 ## Paired sample corpus
 

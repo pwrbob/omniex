@@ -12,6 +12,7 @@ omniex-macros/   #[derive(HashType)]
 src/             facade library, registry, CLI
 src/types/       one module per logical hash type
 tests/           CLI, coverage, per-type, and conformance tests
+fuzz/           cargo-fuzz targets, outside the workspace
 scripts/         pinned reference-tool builds and local CI
 assets/          logo sources used by the README and the site
 docs/            published site, the GitHub Pages source
@@ -112,6 +113,12 @@ image and an empty sample cache mounted over `tmp/external-samples`. It is the
 state of a runner whose `actions/cache` restore missed, which is invisible to a
 warm local checkout and has caused CI-only failures. Run it before touching
 anything that reads `tmp/`.
+
+Fuzzing is a separate workflow, `.github/workflows/fuzz.yml`, and job logic
+is again in scripts: `scripts/fuzz.sh TARGET SECONDS` runs one target with the
+CI limits on a pinned nightly toolchain. `scripts/ci.sh` does not fuzz, but the
+mutation smoke test it runs as part of the workspace tests covers the same bug
+classes deterministically. See `TESTING.md` for both.
 
 ## Releasing
 
