@@ -1,9 +1,52 @@
 //! Header lengths taken from hostile artifacts must not size allocations.
 
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
 use omniex::extract::{self, Artifact, ExtractError, Probe};
+
+struct PeakAllocator;
+
+thread_local! {
+    static LARGEST: Cell<usize> = const { Cell::new(0) };
+}
+
+fn record(size: usize) {
+    let _ = LARGEST.try_with(|largest| largest.set(largest.get().max(size)));
+}
+
+unsafe impl GlobalAlloc for PeakAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        record(layout.size());
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        record(layout.size());
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        record(new_size);
+        unsafe { System.realloc(ptr, layout, new_size) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: PeakAllocator = PeakAllocator;
+
+/// Runs `body` and returns the largest single allocation it made on this thread.
+fn largest_allocation(body: impl FnOnce()) -> usize {
+    LARGEST.with(|largest| largest.set(0));
+    body();
+    LARGEST.with(Cell::get)
+}
 
 fn scratch(name: &str) -> PathBuf {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -64,6 +107,30 @@ fn huge_field_kdbx4() -> Vec<u8> {
     data
 }
 
+/// A new-format OpenPGP packet whose five-octet length claims about 943 MB.
+fn huge_new_format_pgp() -> Vec<u8> {
+    let mut data = vec![0xfe, 0xff, 0x38, 0x38, 0x39, 0x62];
+    data.extend_from_slice(&[0x31; 47]);
+    data
+}
+
+/// An old-format OpenPGP packet whose four-octet length claims about 984 MB.
+fn huge_old_format_pgp() -> Vec<u8> {
+    let mut data = vec![0xaa, 0x3a, 0xaa, 0xaa, 0xaa];
+    data.extend_from_slice(&[0xaa; 50]);
+    data
+}
+
+/// The old-format packet inside ASCII armor.
+fn huge_armored_pgp() -> Vec<u8> {
+    use base64::Engine as _;
+    let body = base64::engine::general_purpose::STANDARD.encode(huge_old_format_pgp());
+    format!(
+        "-----BEGIN PGP PRIVATE KEY BLOCK-----\n\n{body}\n-----END PGP PRIVATE KEY BLOCK-----\n"
+    )
+    .into_bytes()
+}
+
 /// A QCOW2 image whose L1 entries all reference one 2 MiB L2 table.
 fn shared_l2_qcow2() -> Vec<u8> {
     let l1_entries = 1_000_000usize;
@@ -110,11 +177,48 @@ fn keepass4_header_with_a_huge_field_length_is_rejected() {
 }
 
 #[test]
+fn pgp_packet_with_a_huge_length_is_rejected_without_allocating_it() {
+    for (name, data) in [
+        ("new.pgp", huge_new_format_pgp()),
+        ("old.pgp", huge_old_format_pgp()),
+    ] {
+        let artifact = Artifact::from_bytes(name, data);
+        let largest = largest_allocation(|| {
+            assert_eq!(probe("pgp", &artifact), Probe::No, "{name}");
+            assert!(
+                matches!(extract_error("pgp", &artifact), ExtractError::Invalid(_)),
+                "{name}"
+            );
+        });
+        assert!(largest < 1 << 20, "{name} allocated {largest} bytes");
+    }
+}
+
+#[test]
+fn armored_pgp_packet_with_a_huge_length_is_rejected_without_allocating_it() {
+    let artifact = Artifact::from_bytes("huge.asc", huge_armored_pgp());
+    let largest = largest_allocation(|| {
+        assert!(matches!(
+            probe("pgp", &artifact),
+            Probe::Maybe(reason) if reason.contains("packet length exceeds the input")
+        ));
+        assert!(matches!(
+            extract_error("pgp", &artifact),
+            ExtractError::Invalid(_)
+        ));
+    });
+    assert!(largest < 1 << 20, "allocated {largest} bytes");
+}
+
+#[test]
 fn cli_auto_detection_survives_huge_header_lengths() {
     for (name, data) in [
         ("huge.vdi", huge_block_map_vdi()),
         ("huge.kdbx", huge_field_kdbx4()),
         ("shared.qcow2", shared_l2_qcow2()),
+        ("new.pgp", huge_new_format_pgp()),
+        ("old.pgp", huge_old_format_pgp()),
+        ("huge.asc", huge_armored_pgp()),
     ] {
         let path = scratch(name);
         std::fs::write(&path, data).expect("write artifact");
@@ -140,6 +244,9 @@ fn cli_explicit_type_rejects_huge_header_lengths() {
         ("typed.vdi", huge_block_map_vdi(), "bitlocker"),
         ("typed.kdbx", huge_field_kdbx4(), "keepass4"),
         ("typed.qcow2", shared_l2_qcow2(), "bitlocker"),
+        ("typed-new.pgp", huge_new_format_pgp(), "pgp"),
+        ("typed-old.pgp", huge_old_format_pgp(), "pgp"),
+        ("typed.asc", huge_armored_pgp(), "pgp"),
     ] {
         let path = scratch(name);
         std::fs::write(&path, data).expect("write artifact");
