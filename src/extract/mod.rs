@@ -1,8 +1,8 @@
 //! Artifact extraction into the same hash type instances used by parsing.
 
-use std::fs::File;
+use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::HashValue;
@@ -124,15 +124,72 @@ pub struct FileSource {
 }
 
 impl FileSource {
-    /// Opens a file as a random-access source.
+    /// Opens a regular file as a random-access source, following symlinks.
+    ///
+    /// FIFOs, sockets, devices, and directories are rejected before opening,
+    /// so a hostile path cannot block on `open` or stream without end.
     pub fn open(path: &Path) -> io::Result<Self> {
-        let file = File::open(path)?;
-        let len = file.metadata()?.len();
+        let metadata = fs::metadata(path)?;
+        if !metadata.is_file() {
+            return Err(not_regular());
+        }
+        Self::checked(File::open(path)?, &metadata)
+    }
+
+    fn open_unfollowed(path: &Path, metadata: &Metadata) -> io::Result<Self> {
+        if !metadata.file_type().is_file() {
+            return Err(not_regular());
+        }
+        Self::checked(File::open(path)?, metadata)
+    }
+
+    fn checked(file: File, expected: &Metadata) -> io::Result<Self> {
+        let metadata = file.metadata()?;
+        if !metadata.is_file() || !same_file(expected, &metadata) {
+            return Err(not_regular());
+        }
         Ok(Self {
             file: Mutex::new(file),
-            len,
+            len: metadata.len(),
         })
     }
+}
+
+fn not_regular() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, "not a regular file")
+}
+
+#[cfg(unix)]
+fn same_file(left: &Metadata, right: &Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    left.dev() == right.dev() && left.ino() == right.ino()
+}
+
+#[cfg(not(unix))]
+fn same_file(_: &Metadata, _: &Metadata) -> bool {
+    true
+}
+
+/// Largest sibling `.salt`, `.keyfile`, or `.key` file attached automatically.
+///
+/// Salts and binary keyfiles are at most a few hundred bytes and KeePass XML
+/// keyfiles a few kilobytes, so 1 MiB leaves ample room while bounding what a
+/// hostile sibling can make an extractor read. Larger files need
+/// `--companion`.
+pub const IMPLICIT_COMPANION_LIMIT: u64 = 1 << 20;
+
+const IMPLICIT_COMPANIONS: [(&str, &str); 3] =
+    [("salt", "salt"), ("keyfile", "keyfile"), ("key", "keyfile")];
+
+/// Sibling file considered as an implicit companion while opening an artifact.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompanionNotice {
+    /// Companion role the sibling would fill.
+    pub role: &'static str,
+    /// Path of the sibling.
+    pub path: PathBuf,
+    /// Why the sibling was ignored, or `None` when it was attached.
+    pub skipped: Option<String>,
 }
 
 impl ReadAt for FileSource {
@@ -320,19 +377,43 @@ impl Artifact {
         Self::new(label, MemorySource::from(data))
     }
 
-    /// Opens a file as an artifact.
+    /// Opens a file as an artifact, attaching implicit sibling companions.
     pub fn from_file(path: &Path) -> io::Result<Self> {
+        Self::open_file(path).map(|(artifact, _)| artifact)
+    }
+
+    /// Opens a file as an artifact and reports the siblings it considered.
+    ///
+    /// `<artifact>.salt`, `<artifact>.keyfile`, and `<artifact>.key` are
+    /// attached only when they are regular files, not symlinks, and no larger
+    /// than [`IMPLICIT_COMPANION_LIMIT`]. Other siblings with those names are
+    /// ignored and reported with a reason.
+    pub fn open_file(path: &Path) -> io::Result<(Self, Vec<CompanionNotice>)> {
         let mut artifact = Self::new(path.display().to_string(), FileSource::open(path)?);
-        for (extension, role) in [("salt", "salt"), ("keyfile", "keyfile"), ("key", "keyfile")] {
+        let mut notices = Vec::new();
+        for (extension, role) in IMPLICIT_COMPANIONS {
             let companion = path.with_extension(extension);
-            if companion.is_file() {
-                artifact.members.push(ArtifactMember {
-                    role: MemberRole::Named(role.to_owned()),
-                    source: Arc::new(FileSource::open(&companion)?),
-                });
+            if companion == path {
+                continue;
             }
+            let skipped = match implicit_companion(&companion) {
+                Ok(None) => continue,
+                Ok(Some(source)) => {
+                    artifact.members.push(ArtifactMember {
+                        role: MemberRole::Named(role.to_owned()),
+                        source: Arc::new(source),
+                    });
+                    None
+                }
+                Err(reason) => Some(reason),
+            };
+            notices.push(CompanionNotice {
+                role,
+                path: companion,
+                skipped,
+            });
         }
-        Ok(artifact)
+        Ok((artifact, notices))
     }
 
     /// Attaches extractor options.
@@ -377,11 +458,13 @@ impl Artifact {
         self.options.value(name)
     }
 
-    /// Adds a named companion member.
+    /// Adds a named companion member, replacing any member with that name.
     #[must_use]
     pub fn with_member(mut self, name: impl Into<String>, source: impl ReadAt + 'static) -> Self {
+        let role = MemberRole::Named(name.into());
+        self.members.retain(|member| member.role != role);
         self.members.push(ArtifactMember {
-            role: MemberRole::Named(name.into()),
+            role,
             source: Arc::new(source),
         });
         self
@@ -434,6 +517,29 @@ impl Artifact {
             options: self.options.clone(),
         }
     }
+}
+
+fn implicit_companion(path: &Path) -> Result<Option<FileSource>, String> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.to_string()),
+    };
+    if metadata.file_type().is_symlink() {
+        return Err("symbolic links are not attached automatically".to_owned());
+    }
+    if !metadata.is_file() {
+        return Err(not_regular().to_string());
+    }
+    let too_large = || format!("larger than the {IMPLICIT_COMPANION_LIMIT}-byte implicit limit");
+    if metadata.len() > IMPLICIT_COMPANION_LIMIT {
+        return Err(too_large());
+    }
+    let source = FileSource::open_unfollowed(path, &metadata).map_err(|error| error.to_string())?;
+    if source.len > IMPLICIT_COMPANION_LIMIT {
+        return Err(too_large());
+    }
+    Ok(Some(source))
 }
 
 /// Bytes a single probe may read before it is treated as not recognized.
