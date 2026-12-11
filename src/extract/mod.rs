@@ -5,7 +5,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use crate::HashValue;
+use crate::{HashValue, RenderError, RenderOptions, Tool};
 
 /// Hashes produced by one extractor.
 pub type Extracted = Vec<Box<dyn HashValue>>;
@@ -1191,6 +1191,30 @@ pub fn by_slug(slug: &str) -> Option<&'static dyn Extractor> {
         .iter()
         .copied()
         .find(|extractor| extractor.slug() == slug)
+}
+
+/// Runs an extractor and rejects values whose serialization contains a
+/// control character.
+///
+/// Usernames, comments, aliases, and similar text come from the artifact and
+/// reach hash files and terminals. A newline there would inject extra hash
+/// lines, and an escape sequence would control the terminal, so such a value
+/// fails extraction instead of being emitted. Streamed values are skipped
+/// because their payload is hex-encoded while it is written.
+pub fn run(extractor: &dyn Extractor, artifact: &Artifact) -> Result<Extracted, ExtractError> {
+    let values = extractor.extract(artifact)?;
+    for value in values.iter().filter(|value| !value.streams()) {
+        for tool in [Tool::Hashcat, Tool::John] {
+            let options = RenderOptions {
+                tool,
+                ..RenderOptions::default()
+            };
+            if let Err(error @ RenderError::ControlCharacter { .. }) = value.render(&options) {
+                return Err(ExtractError::Invalid(error.to_string()));
+            }
+        }
+    }
+    Ok(values)
 }
 
 #[cfg(test)]
