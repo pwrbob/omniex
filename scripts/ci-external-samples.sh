@@ -13,6 +13,10 @@
 #
 # --skip-build reuses an existing workspace build, for callers such as
 # scripts/ci.sh that already compiled every target.
+#
+# The GitHub job compiles nothing: it sets OMNIEX_BIN to a prebuilt omniex
+# binary and OMNIEX_NEXTEST_ARCHIVE to the nextest archive of the test
+# binaries, which the real-file tests then run from.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -135,7 +139,13 @@ fi
 if [[ "$shard" == "fixtures" ]]; then
     if command -v 7z >/dev/null 2>&1; then
         echo "==> real-file extractor tests"
-        time cargo test -p omniex --test extract_real_files --locked -- --ignored --nocapture
+        if [[ -n "${OMNIEX_NEXTEST_ARCHIVE:-}" ]]; then
+            time cargo-nextest nextest run --archive-file "$OMNIEX_NEXTEST_ARCHIVE" \
+                --workspace-remap "$root" --run-ignored only --no-capture \
+                -E 'binary(extract_real_files)'
+        else
+            time cargo test -p omniex --test extract_real_files --locked -- --ignored --nocapture
+        fi
     else
         echo "warning: 7z not found; real-file extractor tests skipped" >&2
     fi
