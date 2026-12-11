@@ -371,9 +371,17 @@ fn read_unpack_info(cursor: &mut Cursor<'_>) -> Result<UnpackInfo, ExtractError>
     })
 }
 
+/// A malformed header can leave the stream tables inconsistent; a size that
+/// does not exist reads as zero instead of indexing out of bounds.
 fn folder_unpack_size(unpack: &UnpackInfo, index: usize) -> u64 {
-    let stream = unpack.coder_unpack_sizes[index] + unpack.main_unpack_size_index[index];
-    unpack.unpack_sizes[stream]
+    unpack
+        .coder_unpack_sizes
+        .get(index)
+        .zip(unpack.main_unpack_size_index.get(index))
+        .and_then(|(first, main)| first.checked_add(*main))
+        .and_then(|stream| unpack.unpack_sizes.get(stream))
+        .copied()
+        .unwrap_or(0)
 }
 
 fn coder_output_size(unpack: &UnpackInfo, folder: usize, coder: usize) -> u64 {
@@ -586,9 +594,8 @@ fn decode_encoded_header(
     })?;
     let size = usize::try_from(size)
         .map_err(|_| ExtractError::Unsupported("7-Zip encoded header is too large".to_owned()))?;
-    let input = start
-        .checked_add(size)
-        .and_then(|end| data.get(start..end))
+    let input = data
+        .get(start..start + size)
         .ok_or_else(|| ExtractError::Invalid("truncated 7-Zip encoded header".to_owned()))?;
     let unpacked_size = folder_unpack_size(unpack, 0);
 
@@ -867,5 +874,26 @@ impl Extractor for SevenZipExtractor {
             .into_iter()
             .map(|hash| Box::new(hash) as Box<dyn HashValue>)
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folder_unpack_size_rejects_inconsistent_stream_tables() {
+        let unpack = UnpackInfo {
+            folders: Vec::new(),
+            digests: Vec::new(),
+            unpack_sizes: vec![7],
+            main_unpack_size_index: vec![0, 5, usize::MAX],
+            coder_unpack_sizes: vec![0, 0, 1],
+        };
+        assert_eq!(folder_unpack_size(&unpack, 0), 7);
+        assert_eq!(folder_unpack_size(&unpack, 1), 0);
+        assert_eq!(folder_unpack_size(&unpack, 2), 0);
+        assert_eq!(folder_unpack_size(&unpack, 3), 0);
+        assert_eq!(coder_output_size(&unpack, 1, 4), 0);
     }
 }
