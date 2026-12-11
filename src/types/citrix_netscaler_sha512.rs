@@ -32,6 +32,7 @@ impl Parse for CitrixNetScalerSha512 {
                 "Citrix NetScaler SHA512 values are 137 characters starting with `2`",
             ));
         }
+        parse::check_ascii(input, 0, "hash")?;
         Ok(Self {
             salt: input[1..9].to_owned(),
             digest: parse::decode_hex_field::<64>(&input[9..], 9, "digest")?,

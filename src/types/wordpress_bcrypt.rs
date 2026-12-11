@@ -50,6 +50,7 @@ impl Parse for WordpressBcrypt {
                 "WordPress bcrypt salt and digest are 53 characters",
             ));
         }
+        parse::check_ascii(fields[2].0, "$wp$".len() + fields[2].1, "salt and digest")?;
         Ok(Self {
             version: fields[0].0.to_owned(),
             cost,

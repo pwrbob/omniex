@@ -109,3 +109,22 @@ fn iwork_rejects_bad_verifier_versions_and_lengths() {
             .is_err()
     );
 }
+
+#[test]
+fn iwork_rejects_an_oversized_verifier() {
+    let extractor = extract::by_slug("iwork").expect("iWork extractor");
+    for size in [105, 8 * 1024 * 1024] {
+        let verifier = vec![0u8; size];
+        let data = scratch_zip("large.key", &[(".iwpv2", &verifier)]);
+        let artifact = Artifact::from_bytes("large.key", data);
+        assert_eq!(
+            extractor
+                .extract(&artifact)
+                .err()
+                .expect("rejected")
+                .to_string(),
+            "iWork password verifier exceeds 104 bytes"
+        );
+        assert!(!matches!(extractor.probe(&artifact), Probe::Yes(_)));
+    }
+}

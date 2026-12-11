@@ -44,6 +44,7 @@ impl Parse for PwsafeV3 {
                 "Password Safe v3 header must be 720 hexadecimal digits",
             ));
         }
+        parse::check_ascii(input, 0, "header")?;
         let signature = parse::decode_hex_field::<4>(&input[..8], 0, "signature")?;
         if &signature != b"PWS3" {
             return Err(parse::error(

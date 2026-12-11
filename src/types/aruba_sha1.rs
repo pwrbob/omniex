@@ -32,6 +32,7 @@ impl Parse for ArubaSha1 {
                 "ArubaOS SHA1 must be 50 hexadecimal digits",
             ));
         }
+        parse::check_ascii(input, 0, "hash")?;
         if &input[8..10] != "01" {
             return Err(parse::error(
                 ParseErrorKind::InvalidCharacter,

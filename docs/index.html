@@ -833,7 +833,10 @@ $gpg$*1*348*1024*724234ac...*3*254*8*7*16*7a128c1924dc3b71cf6ee96199db60b5*65536
         </tr>
         <tr>
           <td><code>--companion NAME=PATH</code></td>
-          <td>Attach a sidecar input, such as a KeePass keyfile or an ENCDataVault <code>enckey</code>.</td>
+          <td>Attach a sidecar input, such as a KeePass keyfile or an ENCDataVault <code>enckey</code>.
+            Regular-file siblings named <code>&lt;artifact&gt;.salt</code>, <code>.keyfile</code>, or
+            <code>.key</code> up to 1 MiB are attached automatically and reported on stderr;
+            symlinked siblings are never attached implicitly.</td>
         </tr>
         <tr>
           <td><code>--opt NAME[=VALUE]</code></td>

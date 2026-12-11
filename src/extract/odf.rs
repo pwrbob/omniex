@@ -6,11 +6,17 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use roxmltree::Node;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, bounded};
 use crate::types::Odf;
 use crate::{HashType, HashValue};
 
 pub struct OdfExtractor;
+
+/// Largest `META-INF/manifest.xml` accepted.
+///
+/// A manifest holds one short entry per package member, so this allows tens
+/// of thousands of encrypted members while keeping the parsed tree small.
+const MANIFEST_LIMIT: u64 = 8 * 1024 * 1024;
 
 fn attribute<'a>(node: Node<'a, 'a>, name: &str) -> Option<&'a str> {
     node.attributes()
@@ -42,14 +48,10 @@ fn parse(artifact: &Artifact) -> Result<Odf, ExtractError> {
     let mut archive = zip::ZipArchive::new(Cursor::new(data))
         .map_err(|error| ExtractError::Invalid(format!("invalid ODF ZIP: {error}")))?;
     let manifest = {
-        let mut entry = archive
+        let entry = archive
             .by_name("META-INF/manifest.xml")
             .map_err(|_| ExtractError::Unsupported("missing ODF manifest".to_owned()))?;
-        let mut xml = String::new();
-        entry
-            .read_to_string(&mut xml)
-            .map_err(|error| ExtractError::Invalid(format!("cannot read ODF manifest: {error}")))?;
-        xml
+        bounded::read_limited_string(entry, MANIFEST_LIMIT, "ODF manifest")?
     };
     let document = roxmltree::Document::parse(&manifest)
         .map_err(|error| ExtractError::Invalid(format!("invalid ODF manifest XML: {error}")))?;

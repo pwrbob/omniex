@@ -1,8 +1,8 @@
 //! Artifact extraction into the same hash type instances used by parsing.
 
-use std::fs::File;
+use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::{HashValue, RenderError, RenderOptions, Tool};
@@ -53,6 +53,32 @@ pub trait ReadAt: Send + Sync {
         self.read_exact_at(0, &mut data)?;
         Ok(data)
     }
+
+    /// Reads exactly `len` bytes starting at `offset` into a new buffer.
+    ///
+    /// The range is checked against [`ReadAt::len`] before anything is
+    /// allocated, so a length taken from artifact data cannot request more
+    /// memory than the artifact holds.
+    fn read_vec(&self, offset: u64, len: u64) -> io::Result<Vec<u8>> {
+        let len = checked_range(self.len(), offset, len)?;
+        let mut data = vec![0; len];
+        self.read_exact_at(offset, &mut data)?;
+        Ok(data)
+    }
+}
+
+/// Validates that `offset..offset + len` lies inside a source of `total` bytes.
+fn checked_range(total: u64, offset: u64, len: u64) -> io::Result<usize> {
+    offset
+        .checked_add(len)
+        .filter(|end| *end <= total)
+        .and_then(|_| usize::try_from(len).ok())
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "artifact ended before the requested range",
+            )
+        })
 }
 
 /// In-memory artifact source.
@@ -98,15 +124,72 @@ pub struct FileSource {
 }
 
 impl FileSource {
-    /// Opens a file as a random-access source.
+    /// Opens a regular file as a random-access source, following symlinks.
+    ///
+    /// FIFOs, sockets, devices, and directories are rejected before opening,
+    /// so a hostile path cannot block on `open` or stream without end.
     pub fn open(path: &Path) -> io::Result<Self> {
-        let file = File::open(path)?;
-        let len = file.metadata()?.len();
+        let metadata = fs::metadata(path)?;
+        if !metadata.is_file() {
+            return Err(not_regular());
+        }
+        Self::checked(File::open(path)?, &metadata)
+    }
+
+    fn open_unfollowed(path: &Path, metadata: &Metadata) -> io::Result<Self> {
+        if !metadata.file_type().is_file() {
+            return Err(not_regular());
+        }
+        Self::checked(File::open(path)?, metadata)
+    }
+
+    fn checked(file: File, expected: &Metadata) -> io::Result<Self> {
+        let metadata = file.metadata()?;
+        if !metadata.is_file() || !same_file(expected, &metadata) {
+            return Err(not_regular());
+        }
         Ok(Self {
             file: Mutex::new(file),
-            len,
+            len: metadata.len(),
         })
     }
+}
+
+fn not_regular() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, "not a regular file")
+}
+
+#[cfg(unix)]
+fn same_file(left: &Metadata, right: &Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    left.dev() == right.dev() && left.ino() == right.ino()
+}
+
+#[cfg(not(unix))]
+fn same_file(_: &Metadata, _: &Metadata) -> bool {
+    true
+}
+
+/// Largest sibling `.salt`, `.keyfile`, or `.key` file attached automatically.
+///
+/// Salts and binary keyfiles are at most a few hundred bytes and KeePass XML
+/// keyfiles a few kilobytes, so 1 MiB leaves ample room while bounding what a
+/// hostile sibling can make an extractor read. Larger files need
+/// `--companion`.
+pub const IMPLICIT_COMPANION_LIMIT: u64 = 1 << 20;
+
+const IMPLICIT_COMPANIONS: [(&str, &str); 3] =
+    [("salt", "salt"), ("keyfile", "keyfile"), ("key", "keyfile")];
+
+/// Sibling file considered as an implicit companion while opening an artifact.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompanionNotice {
+    /// Companion role the sibling would fill.
+    pub role: &'static str,
+    /// Path of the sibling.
+    pub path: PathBuf,
+    /// Why the sibling was ignored, or `None` when it was attached.
+    pub skipped: Option<String>,
 }
 
 impl ReadAt for FileSource {
@@ -294,19 +377,43 @@ impl Artifact {
         Self::new(label, MemorySource::from(data))
     }
 
-    /// Opens a file as an artifact.
+    /// Opens a file as an artifact, attaching implicit sibling companions.
     pub fn from_file(path: &Path) -> io::Result<Self> {
+        Self::open_file(path).map(|(artifact, _)| artifact)
+    }
+
+    /// Opens a file as an artifact and reports the siblings it considered.
+    ///
+    /// `<artifact>.salt`, `<artifact>.keyfile`, and `<artifact>.key` are
+    /// attached only when they are regular files, not symlinks, and no larger
+    /// than [`IMPLICIT_COMPANION_LIMIT`]. Other siblings with those names are
+    /// ignored and reported with a reason.
+    pub fn open_file(path: &Path) -> io::Result<(Self, Vec<CompanionNotice>)> {
         let mut artifact = Self::new(path.display().to_string(), FileSource::open(path)?);
-        for (extension, role) in [("salt", "salt"), ("keyfile", "keyfile"), ("key", "keyfile")] {
+        let mut notices = Vec::new();
+        for (extension, role) in IMPLICIT_COMPANIONS {
             let companion = path.with_extension(extension);
-            if companion.is_file() {
-                artifact.members.push(ArtifactMember {
-                    role: MemberRole::Named(role.to_owned()),
-                    source: Arc::new(FileSource::open(&companion)?),
-                });
+            if companion == path {
+                continue;
             }
+            let skipped = match implicit_companion(&companion) {
+                Ok(None) => continue,
+                Ok(Some(source)) => {
+                    artifact.members.push(ArtifactMember {
+                        role: MemberRole::Named(role.to_owned()),
+                        source: Arc::new(source),
+                    });
+                    None
+                }
+                Err(reason) => Some(reason),
+            };
+            notices.push(CompanionNotice {
+                role,
+                path: companion,
+                skipped,
+            });
         }
-        Ok(artifact)
+        Ok((artifact, notices))
     }
 
     /// Attaches extractor options.
@@ -351,11 +458,13 @@ impl Artifact {
         self.options.value(name)
     }
 
-    /// Adds a named companion member.
+    /// Adds a named companion member, replacing any member with that name.
     #[must_use]
     pub fn with_member(mut self, name: impl Into<String>, source: impl ReadAt + 'static) -> Self {
+        let role = MemberRole::Named(name.into());
+        self.members.retain(|member| member.role != role);
         self.members.push(ArtifactMember {
-            role: MemberRole::Named(name.into()),
+            role,
             source: Arc::new(source),
         });
         self
@@ -410,6 +519,29 @@ impl Artifact {
     }
 }
 
+fn implicit_companion(path: &Path) -> Result<Option<FileSource>, String> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.to_string()),
+    };
+    if metadata.file_type().is_symlink() {
+        return Err("symbolic links are not attached automatically".to_owned());
+    }
+    if !metadata.is_file() {
+        return Err(not_regular().to_string());
+    }
+    let too_large = || format!("larger than the {IMPLICIT_COMPANION_LIMIT}-byte implicit limit");
+    if metadata.len() > IMPLICIT_COMPANION_LIMIT {
+        return Err(too_large());
+    }
+    let source = FileSource::open_unfollowed(path, &metadata).map_err(|error| error.to_string())?;
+    if source.len > IMPLICIT_COMPANION_LIMIT {
+        return Err(too_large());
+    }
+    Ok(Some(source))
+}
+
 /// Bytes a single probe may read before it is treated as not recognized.
 ///
 /// Auto-detection probes every registered extractor. A probe that needs more
@@ -459,6 +591,12 @@ impl ReadAt for ProbeSource {
     fn read_all(&self) -> io::Result<Vec<u8>> {
         self.charge(self.inner.len())?;
         self.inner.read_all()
+    }
+
+    fn read_vec(&self, offset: u64, len: u64) -> io::Result<Vec<u8>> {
+        checked_range(self.inner.len(), offset, len)?;
+        self.charge(len)?;
+        self.inner.read_vec(offset, len)
     }
 }
 
@@ -567,6 +705,14 @@ pub enum Selection {
     None,
 }
 
+/// Outcome of auto-detection, including probes that panicked.
+pub struct Detection {
+    /// Auto-selection result over the probes that completed.
+    pub selection: Selection,
+    /// Extractors whose probe panicked and were treated as `Probe::No`.
+    pub panicked: Vec<&'static dyn Extractor>,
+}
+
 /// Probes extractors and applies the auto-selection policy.
 ///
 /// `Unique` requires exactly one `Probe::Yes`. `Probe::Maybe` never selects an
@@ -574,13 +720,30 @@ pub enum Selection {
 /// unreachable format takes precedence over unconfirmed candidates.
 #[must_use]
 pub fn select(extractors: &[&'static dyn Extractor], artifact: &Artifact) -> Selection {
+    detect(extractors, artifact).selection
+}
+
+/// Like [`select`], but also reports extractors whose probe panicked.
+///
+/// A panicking probe is a bug in that extractor. It is treated as not
+/// recognizing the artifact so that one faulty probe cannot stop detection for
+/// every other format. The panic still reaches the installed panic hook.
+#[must_use]
+pub fn detect(extractors: &[&'static dyn Extractor], artifact: &Artifact) -> Detection {
     let mut confident = Vec::new();
     let mut possible = Vec::new();
     let mut unsupported = Vec::new();
+    let mut panicked = Vec::new();
 
     for extractor in extractors {
         let artifact = artifact.bounded(PROBE_BUDGET);
-        match extractor.probe(&artifact) {
+        let probe =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| extractor.probe(&artifact)));
+        let Ok(probe) = probe else {
+            panicked.push(*extractor);
+            continue;
+        };
+        match probe {
             Probe::No => {}
             Probe::Maybe(reason) => possible.push(Candidate {
                 extractor: *extractor,
@@ -597,13 +760,17 @@ pub fn select(extractors: &[&'static dyn Extractor], artifact: &Artifact) -> Sel
         }
     }
 
-    match confident.len() {
+    let selection = match confident.len() {
         1 => Selection::Unique(confident[0].extractor),
         _ if confident.len() > 1 => Selection::Ambiguous(confident),
         0 if !unsupported.is_empty() => Selection::Unsupported(unsupported.remove(0)),
         0 if possible.is_empty() => Selection::None,
         0 => Selection::Unconfirmed(possible),
         _ => unreachable!(),
+    };
+    Detection {
+        selection,
+        panicked,
     }
 }
 
@@ -614,6 +781,7 @@ mod bisq;
 mod bitshares;
 mod bks;
 mod blockchain;
+mod bounded;
 mod cardano;
 mod cloudkeychain;
 mod container;
@@ -1201,6 +1369,31 @@ mod tests {
         let _ = select(&[&Counting], &artifact());
         assert_eq!(CALLS.load(std::sync::atomic::Ordering::Relaxed), 0);
     }
+
+    #[test]
+    fn detect_survives_a_panicking_probe_and_reports_it() {
+        static PANICS: Fake = Fake {
+            slug: "panics",
+            probe: || panic!("probe bug"),
+        };
+
+        let detection = detect(&[&PANICS, &YES_A, &NO], &artifact());
+
+        assert!(matches!(
+            detection.selection,
+            Selection::Unique(extractor) if extractor.slug() == "yes-a"
+        ));
+        assert_eq!(detection.panicked.len(), 1);
+        assert_eq!(detection.panicked[0].slug(), "panics");
+
+        let detection = detect(&[&PANICS], &artifact());
+        assert!(matches!(detection.selection, Selection::None));
+        assert_eq!(detection.panicked.len(), 1);
+        assert!(matches!(
+            select(&[&PANICS, &MAYBE], &artifact()),
+            Selection::Unconfirmed(_)
+        ));
+    }
 }
 
 #[cfg(test)]
@@ -1220,5 +1413,34 @@ mod probe_budget_tests {
                 .read_exact_at(0, &mut vec![0u8; 3 * 1024 * 1024])
                 .is_err()
         );
+    }
+
+    #[test]
+    fn read_vec_rejects_ranges_beyond_the_source_before_allocating() {
+        let source = MemorySource::new(vec![1, 2, 3, 4, 5]);
+
+        assert_eq!(source.read_vec(1, 3).unwrap(), [2, 3, 4]);
+        assert_eq!(source.read_vec(5, 0).unwrap(), [] as [u8; 0]);
+        assert_eq!(
+            source.read_vec(0, u64::MAX).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!(
+            source.read_vec(u64::MAX, 2).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert!(source.read_vec(4, 2).is_err());
+    }
+
+    #[test]
+    fn probe_read_vec_checks_the_budget_before_allocating() {
+        let artifact = Artifact::from_bytes("large", vec![7u8; 3 * 1024 * 1024]);
+        let bounded = artifact.bounded(PROBE_BUDGET);
+        let source = bounded.primary();
+
+        assert!(source.read_vec(0, u64::MAX).is_err());
+        assert!(source.read_vec(0, 3 * 1024 * 1024).is_err());
+        assert_eq!(source.read_vec(16, 4096).unwrap(), vec![7u8; 4096]);
+        assert!(source.read_vec(0, PROBE_BUDGET).is_err());
     }
 }

@@ -37,9 +37,9 @@ impl<'a> Cursor<'a> {
     }
 
     fn bytes(&mut self, count: usize) -> Result<Vec<u8>, ExtractError> {
-        let mut data = vec![0; count];
-        self.source
-            .read_exact_at(self.offset, &mut data)
+        let data = self
+            .source
+            .read_vec(self.offset, count as u64)
             .map_err(|error| ExtractError::Invalid(format!("truncated KeePass header: {error}")))?;
         self.offset += count as u64;
         Ok(data)

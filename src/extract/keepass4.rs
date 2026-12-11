@@ -35,9 +35,9 @@ impl<'a> Cursor<'a> {
     }
 
     fn bytes(&mut self, count: usize) -> Result<Vec<u8>, ExtractError> {
-        let mut data = vec![0; count];
-        self.source
-            .read_exact_at(self.offset, &mut data)
+        let data = self
+            .source
+            .read_vec(self.offset, count as u64)
             .map_err(|error| ExtractError::Invalid(format!("truncated KeePass header: {error}")))?;
         self.offset += count as u64;
         Ok(data)
@@ -228,10 +228,9 @@ fn parse(artifact: &Artifact) -> Result<Keepass4, ExtractError> {
         ));
     }
 
-    let mut header = vec![0; header_end as usize];
-    artifact
+    let header = artifact
         .primary()
-        .read_exact_at(0, &mut header)
+        .read_vec(0, header_end)
         .map_err(|error| ExtractError::Invalid(format!("cannot read KeePass header: {error}")))?;
 
     cursor.bytes(32)?;
@@ -297,9 +296,8 @@ fn keyfile(artifact: &Artifact) -> Result<String, ExtractError> {
     let Some(source) = artifact.member("keyfile") else {
         return Ok(String::new());
     };
-    let mut data = vec![0; source.len() as usize];
-    source
-        .read_exact_at(0, &mut data)
+    let data = source
+        .read_all()
         .map_err(|error| ExtractError::Invalid(format!("cannot read KeePass keyfile: {error}")))?;
     Ok(format!("1*64*{}", crate::format::hex(keyfile_key(&data))))
 }

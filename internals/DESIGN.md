@@ -227,6 +227,17 @@ omniex extract <artifact> [--type <slug>|--all] [--format human|hash|json] [--to
   detection time stays bounded regardless of artifact size. Probes inspect
   signatures, headers, and tails rather than reading the artifact; a fixture
   test checks that detection reads a bounded number of bytes.
+- The read budget does not limit what compressed data expands to. Extractors
+  that decompress ZIP entries, LZMA streams, or similar data read through the
+  helpers in `src/extract/bounded.rs` with a per-site output limit, or stream
+  the output with constant memory and a scan limit, and fail with
+  `ExtractError::Invalid` rather than buffering past it.
+- A probe that panics is a bug, but it must not stop detection for every other
+  format. `extract::detect` catches it, treats it as `Probe::No`, and reports
+  the extractor; the CLI prints one warning per panicking probe. A panic in
+  `extract` becomes a normal error with exit code `1`. Release builds keep
+  `overflow-checks` on, so arithmetic overflow on hostile input is caught this
+  way instead of wrapping into a wrong offset. Do not set `panic = "abort"`.
 - `extract --opt NAME[=VALUE]` passes an extractor-specific option. Each
   extractor declares its options through `Extractor::options`; the CLI rejects
   unknown names, missing values, and values supplied to flags. `show` prints
@@ -237,7 +248,15 @@ omniex extract <artifact> [--type <slug>|--all] [--format human|hash|json] [--to
   extractor declares through `Extractor::companions`. It may be repeated, and
   `show` marks the companions extraction requires. Missing or unknown role
   names are usage errors, and an artifact that needs a companion fails rather
-  than guessing its parameters.
+  than guessing its parameters. An explicit companion may follow symlinks but
+  must be a regular file, and it replaces an implicit sibling with the same
+  role.
+- `Artifact::open_file` attaches `<artifact>.salt`, `<artifact>.keyfile`, and
+  `<artifact>.key` only when they are regular files that are not symlinks and
+  are at most `IMPLICIT_COMPANION_LIMIT` (1 MiB). A hostile archive must not be
+  able to point a sidecar at an unrelated local file, a FIFO, or a device and
+  have its bytes copied into a hash. The CLI reports every attached or ignored
+  sibling on stderr. The artifact itself must also be a regular file.
 - `extract` values whose payload streams from the artifact, such as a PKZIP
   data record above hashcat's 320 KiB limit, require `--format hash`; JSON and
   human output reject them instead of buffering the payload.

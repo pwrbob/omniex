@@ -335,7 +335,11 @@ file used by ENCDataVault or a KeePass `keyfile`. Repeat it for extractors that
 need more than one. `omniex show <slug>` lists the companions an extractor
 accepts, whether each one is required, and what it is used for. Siblings named
 `<artifact>.salt`, `<artifact>.keyfile`, and `<artifact>.key` are attached
-automatically.
+automatically when they are regular files of at most 1 MiB, and each attachment
+is reported on stderr. Symlinked, special, or larger siblings are ignored with a
+notice; pass them with `--companion` to use them. An explicit `--companion`
+replaces an automatic sibling with the same role. The artifact and every
+companion must be regular files, so FIFOs and devices are rejected.
 
 `--opt NAME` passes an extractor-specific switch. `--opt NAME=VALUE` passes a
 value where the extractor declares one; unknown or misused options are a usage

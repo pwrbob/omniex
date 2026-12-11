@@ -32,6 +32,7 @@ impl Parse for MacosSha1 {
                 "macOS SHA1 must be 48 hexadecimal digits",
             ));
         }
+        parse::check_ascii(input, 0, "hash")?;
 
         Ok(Self {
             salt: parse::decode_hex_field::<4>(&input[..8], 0, "salt")?,

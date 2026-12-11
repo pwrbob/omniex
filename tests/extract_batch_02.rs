@@ -94,6 +94,19 @@ fn sevenzip_extracts_the_aes_stream() {
 }
 
 #[test]
+fn sevenzip_rejects_header_ranges_that_overflow() {
+    let extractor = extract::by_slug("sevenzip").expect("7-Zip extractor");
+    for (offset, size) in [(u64::MAX - 8, 0), (0, u64::MAX - 8)] {
+        let mut data = std::fs::read(fixture("sevenzip", "archive.7z")).unwrap();
+        data[12..20].copy_from_slice(&offset.to_le_bytes());
+        data[20..28].copy_from_slice(&size.to_le_bytes());
+        let data = Artifact::from_bytes("overflow.7z", data);
+        assert_eq!(extractor.probe(&data), Probe::No);
+        assert!(extractor.extract(&data).is_err());
+    }
+}
+
+#[test]
 fn sevenzip_probe_and_negative_inputs() {
     let extractor = extract::by_slug("sevenzip").expect("7-Zip extractor");
     assert!(matches!(
@@ -114,6 +127,64 @@ fn sevenzip_probe_and_negative_inputs() {
             .extract(&Artifact::from_bytes("short", data[..32].to_vec()))
             .is_err()
     );
+}
+
+fn sevenzip_with_encoded_header(coder: &[u8], unpack_size: &[u8], packed: &[u8]) -> Vec<u8> {
+    let mut header = vec![0x17, 0x06, 0x00, 0x01, 0x09];
+    let size = u16::try_from(packed.len()).unwrap();
+    assert!(size < 0x4000);
+    header.extend([0x80 | (size >> 8) as u8, size as u8]);
+    header.extend([0x00, 0x07, 0x0b, 0x01, 0x00, 0x01]);
+    header.extend_from_slice(coder);
+    header.push(0x0c);
+    header.extend_from_slice(unpack_size);
+    header.extend([0x00, 0x00]);
+
+    let mut data = b"7z\xbc\xaf\x27\x1c\x00\x04\x00\x00\x00\x00".to_vec();
+    data.extend((packed.len() as u64).to_le_bytes());
+    data.extend((header.len() as u64).to_le_bytes());
+    data.extend([0; 4]);
+    data.extend_from_slice(packed);
+    data.extend(header);
+    data
+}
+
+#[test]
+fn sevenzip_rejects_oversized_encoded_headers() {
+    let extractor = extract::by_slug("sevenzip").expect("7-Zip extractor");
+    let mut huge = vec![0xff];
+    huge.extend((1u64 << 40).to_le_bytes());
+    let lzma = [0x23, 0x03, 0x01, 0x01, 0x05, 0x5d, 0x00, 0x00, 0x00, 0x7f];
+    let lzma2 = [0x21, 0x21, 0x01, 0x18];
+    let mut chunks = Vec::new();
+    for _ in 0..33 {
+        chunks.extend([0xbf, 0xff, 0xff, 0x00, 0x00, 0x00]);
+    }
+    chunks.push(0x00);
+
+    for (name, data) in [
+        ("lzma", sevenzip_with_encoded_header(&lzma, &huge, &[0; 16])),
+        (
+            "lzma2",
+            sevenzip_with_encoded_header(&lzma2, &huge, &[0; 16]),
+        ),
+        (
+            "lzma2 chunks",
+            sevenzip_with_encoded_header(&lzma2, &[0x10], &chunks),
+        ),
+    ] {
+        let artifact = Artifact::from_bytes(name, data);
+        assert_eq!(extractor.probe(&artifact), Probe::No, "{name}");
+        let error = extractor
+            .extract(&artifact)
+            .err()
+            .expect("rejected")
+            .to_string();
+        assert!(
+            error.contains(&format!("exceeds {} bytes", 64 * 1024 * 1024)),
+            "{name}: {error}"
+        );
+    }
 }
 
 #[test]
@@ -226,6 +297,43 @@ fn sheet_protection_probe_and_negative_inputs() {
         extractor
             .extract(&Artifact::from_bytes("short", data[..64].to_vec()))
             .is_err()
+    );
+}
+
+#[test]
+fn sheet_protection_streams_large_worksheets() {
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+
+    let source = std::fs::read(fixture("office2016-sheetprotection", "sheets.xlsx")).unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(source)).unwrap();
+    let mut sheet = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("xl/worksheets/sheet1.xml").unwrap(),
+        &mut sheet,
+    )
+    .unwrap();
+    let split = sheet.find("<sheetProtection").unwrap();
+    let mut xml = sheet.as_bytes()[..split].to_vec();
+    xml.resize(xml.len() + 16 * 1024 * 1024, b' ');
+    xml.extend_from_slice(&sheet.as_bytes()[split..]);
+
+    let mut data = std::io::Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(&mut data);
+    zip.start_file("xl/worksheets/sheet1.xml", SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(&xml).unwrap();
+    zip.finish().unwrap();
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("large-sheet.xlsx");
+    std::fs::write(&path, data.into_inner()).unwrap();
+
+    let output = omniex().arg("extract").arg(&path).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().lines().next(),
+        expected_hashes("office2016-sheetprotection", "sheets.hash")
+            .first()
+            .map(String::as_str)
     );
 }
 

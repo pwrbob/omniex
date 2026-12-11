@@ -23,6 +23,7 @@ fn profile(artifact: &Artifact) -> Result<OnepasswordCloud, ExtractError> {
     })?;
     let end = text
         .rfind('}')
+        .filter(|end| *end > start)
         .ok_or_else(|| ExtractError::Invalid("truncated 1Password profile JSON".to_owned()))?;
     let document: Value = serde_json::from_str(&text[start..=end]).map_err(|error| {
         ExtractError::Invalid(format!("invalid 1Password profile JSON: {error}"))

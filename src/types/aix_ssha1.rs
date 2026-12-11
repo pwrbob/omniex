@@ -39,14 +39,14 @@ impl Parse for AixSsha1 {
             ));
         }
 
-        let (exponent, rest) = rest.split_at(2);
-        if !exponent.bytes().all(|byte| byte.is_ascii_digit()) {
+        if !rest.as_bytes()[..2].iter().all(u8::is_ascii_digit) {
             return Err(parse::error(
                 ParseErrorKind::InvalidCharacter,
                 "ssha1".len() + 2,
                 "invalid AIX iteration exponent",
             ));
         }
+        let (exponent, rest) = rest.split_at(2);
         let exponent = exponent.parse::<u32>().map_err(|_| {
             parse::error(
                 ParseErrorKind::InvalidCharacter,

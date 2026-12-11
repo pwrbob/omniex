@@ -35,6 +35,7 @@ impl Parse for Mssql2005 {
                 "MSSQL 2005 body must be 48 hexadecimal digits",
             ));
         }
+        parse::check_ascii(rest, 6, "hash")?;
 
         Ok(Self {
             salt: parse::decode_hex_field::<4>(&rest[..8], 6, "salt")?,
