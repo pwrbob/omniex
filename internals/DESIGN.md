@@ -237,7 +237,15 @@ omniex extract <artifact> [--type <slug>|--all] [--format human|hash|json] [--to
   extractor declares through `Extractor::companions`. It may be repeated, and
   `show` marks the companions extraction requires. Missing or unknown role
   names are usage errors, and an artifact that needs a companion fails rather
-  than guessing its parameters.
+  than guessing its parameters. An explicit companion may follow symlinks but
+  must be a regular file, and it replaces an implicit sibling with the same
+  role.
+- `Artifact::open_file` attaches `<artifact>.salt`, `<artifact>.keyfile`, and
+  `<artifact>.key` only when they are regular files that are not symlinks and
+  are at most `IMPLICIT_COMPANION_LIMIT` (1 MiB). A hostile archive must not be
+  able to point a sidecar at an unrelated local file, a FIFO, or a device and
+  have its bytes copied into a hash. The CLI reports every attached or ignored
+  sibling on stderr. The artifact itself must also be a regular file.
 - `extract` values whose payload streams from the artifact, such as a PKZIP
   data record above hashcat's 320 KiB limit, require `--format hash`; JSON and
   human output reject them instead of buffering the payload.

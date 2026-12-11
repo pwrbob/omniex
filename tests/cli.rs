@@ -512,3 +512,52 @@ fn parse_rejects_rendering_for_an_unsupported_tool() {
         .stdout("")
         .stderr(predicate::str::contains("no compatible John format"));
 }
+
+#[cfg(unix)]
+#[test]
+fn extract_rejects_fifo_inputs_without_blocking() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli-fifo");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let fifo = dir.join("input.bin");
+    let status = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let timeout = std::time::Duration::from_secs(30);
+
+    omniex()
+        .arg("extract")
+        .arg(&fifo)
+        .timeout(timeout)
+        .assert()
+        .failure()
+        .stdout("")
+        .stderr(predicate::str::contains("not a regular file"));
+
+    let companion = format!("salt={}", fifo.display());
+    omniex()
+        .args([
+            "extract",
+            "Cargo.toml",
+            "--type",
+            "kwallet",
+            "--companion",
+            &companion,
+        ])
+        .timeout(timeout)
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("cannot read companion"))
+        .stderr(predicate::str::contains("not a regular file"));
+}
+
+#[test]
+fn extract_rejects_a_directory_input() {
+    omniex()
+        .args(["extract", "src"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("not a regular file"));
+}

@@ -526,15 +526,33 @@ fn run_extract(args: ExtractArgs) -> Result<(), CliError> {
         })
         .transpose()?;
     let options = parse_options(&args.options)?;
-    let mut artifact = extract::Artifact::from_file(&args.artifact)
-        .map_err(|error| {
-            CliError::Input(format!("cannot read {}: {error}", args.artifact.display()))
-        })?
-        .with_options(options.clone());
-    for companion in &args.companion {
-        let (name, path) = companion.split_once('=').ok_or_else(|| {
-            CliError::Input(format!("companion must be NAME=PATH, got `{companion}`"))
-        })?;
+    let explicit = args
+        .companion
+        .iter()
+        .map(|companion| {
+            companion.split_once('=').ok_or_else(|| {
+                CliError::Input(format!("companion must be NAME=PATH, got `{companion}`"))
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let (artifact, notices) = extract::Artifact::open_file(&args.artifact).map_err(|error| {
+        CliError::Input(format!("cannot read {}: {error}", args.artifact.display()))
+    })?;
+    let mut artifact = artifact.with_options(options.clone());
+    for notice in notices
+        .iter()
+        .filter(|notice| !explicit.iter().any(|(name, _)| *name == notice.role))
+    {
+        let path = notice.path.display();
+        match &notice.skipped {
+            None => eprintln!("omniex: attached {path} as companion `{}`", notice.role),
+            Some(reason) => eprintln!(
+                "omniex: ignored {path} as companion `{}`: {reason}; use --companion {}=PATH",
+                notice.role, notice.role
+            ),
+        }
+    }
+    for (name, path) in explicit {
         let source = extract::FileSource::open(std::path::Path::new(path))
             .map_err(|error| CliError::Input(format!("cannot read companion {path}: {error}")))?;
         artifact = artifact.with_member(name.to_owned(), source);
