@@ -227,6 +227,11 @@ omniex extract <artifact> [--type <slug>|--all] [--format human|hash|json] [--to
   detection time stays bounded regardless of artifact size. Probes inspect
   signatures, headers, and tails rather than reading the artifact; a fixture
   test checks that detection reads a bounded number of bytes.
+- The read budget does not limit what compressed data expands to. Extractors
+  that decompress ZIP entries, LZMA streams, or similar data read through the
+  helpers in `src/extract/bounded.rs` with a per-site output limit, or stream
+  the output with constant memory and a scan limit, and fail with
+  `ExtractError::Invalid` rather than buffering past it.
 - `extract --opt NAME[=VALUE]` passes an extractor-specific option. Each
   extractor declares its options through `Extractor::options`; the CLI rejects
   unknown names, missing values, and values supplied to flags. `show` prints
