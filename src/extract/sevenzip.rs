@@ -587,8 +587,9 @@ fn decode_encoded_header(
     })?;
     let size = usize::try_from(size)
         .map_err(|_| ExtractError::Unsupported("7-Zip encoded header is too large".to_owned()))?;
-    let input = data
-        .get(start..start + size)
+    let input = start
+        .checked_add(size)
+        .and_then(|end| data.get(start..end))
         .ok_or_else(|| ExtractError::Invalid("truncated 7-Zip encoded header".to_owned()))?;
     let unpacked_size = folder_unpack_size(unpack, 0);
     if unpacked_size > ENCODED_HEADER_LIMIT {
