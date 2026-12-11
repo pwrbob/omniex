@@ -98,6 +98,17 @@ fn terra_rejects_bad_ciphertext_and_short_messages() {
 }
 
 #[test]
+fn terra_rejects_a_multibyte_character_at_a_field_boundary() {
+    let extractor = terra::TerraExtractor;
+    let text = "\u{20ac}".repeat(30);
+    assert!(
+        extractor
+            .extract(&Artifact::from_bytes("wallet", text.into_bytes()))
+            .is_err()
+    );
+}
+
+#[test]
 fn multibit_wallet_recognizes_the_protobuf_wallet() {
     let extractor = multibit_wallet::MultibitWalletExtractor;
     assert_eq!(extractor.slug(), "multibit-wallet");

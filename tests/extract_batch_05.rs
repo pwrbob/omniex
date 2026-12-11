@@ -321,6 +321,16 @@ fn vmware_rejects_unsupported_key_safe_parameters() {
 }
 
 #[test]
+fn vmware_rejects_a_multibyte_character_after_a_percent_escape() {
+    let data = bytes(
+        "escape.vmx",
+        "encryption.keySafe = \"%\u{20ac}\"".as_bytes().to_vec(),
+    );
+    assert_eq!(VMWARE.probe(&data), Probe::No);
+    assert!(VMWARE.extract(&data).is_err());
+}
+
+#[test]
 fn probes_distinguish_the_disk_formats() {
     assert!(matches!(
         select(

@@ -57,6 +57,7 @@ impl Parse for Phpass {
                 "phpass body must contain a setting, 8 salt bytes, and 22 digest bytes",
             ));
         }
+        parse::check_ascii(body, 3, "phpass body")?;
 
         let setting = body.as_bytes()[0];
         let iterations = itoa64_index(setting).ok_or_else(|| {

@@ -44,6 +44,7 @@ impl Parse for PwsafeV2 {
                 "Password Safe v2 header must be 336 hexadecimal digits",
             ));
         }
+        parse::check_ascii(input, 0, "header")?;
         Ok(Self {
             random: parse::decode_hex_field::<8>(&input[..16], 0, "random salt")?,
             digest: parse::decode_hex_field::<20>(&input[16..56], 16, "digest")?,
