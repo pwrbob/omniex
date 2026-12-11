@@ -206,6 +206,13 @@ fn volume_users(data: &[u8]) -> Result<Vec<Apfs>, ExtractError> {
     Ok(hashes)
 }
 
+fn block_offset(start: u64, block: u64, block_size: usize) -> Result<u64, ExtractError> {
+    block
+        .checked_mul(block_size as u64)
+        .and_then(|bytes| start.checked_add(bytes))
+        .ok_or_else(|| ExtractError::Invalid("APFS keybag offset overflow".to_owned()))
+}
+
 fn container(source: &dyn ReadAt, start: u64) -> Result<Vec<Apfs>, ExtractError> {
     let header = read_exact(source, start, 0x568, "APFS container superblock")?;
     if &header[0x20..0x24] != BLOCK_MAGIC {
@@ -237,9 +244,7 @@ fn container(source: &dyn ReadAt, start: u64) -> Result<Vec<Apfs>, ExtractError>
     key[..16].copy_from_slice(&uuid);
     key[16..].copy_from_slice(&uuid);
 
-    let offset = start
-        .checked_add(locker * block_size as u64)
-        .ok_or_else(|| ExtractError::Invalid("APFS keybag offset overflow".to_owned()))?;
+    let offset = block_offset(start, locker, block_size)?;
     let mut primary = read_exact(source, offset, block_size, "APFS container keybag")?;
     xts_decrypt_sectors(&key, locker * (block_size as u64 / 512), &mut primary, 512)?;
     let volumes = keybag(&primary, CONTAINER_KEYBAG)?;
@@ -256,9 +261,7 @@ fn container(source: &dyn ReadAt, start: u64) -> Result<Vec<Apfs>, ExtractError>
         let mut key = [0u8; 32];
         key[..16].copy_from_slice(&entry.uuid);
         key[16..].copy_from_slice(&entry.uuid);
-        let offset = start
-            .checked_add(address * block_size as u64)
-            .ok_or_else(|| ExtractError::Invalid("APFS keybag offset overflow".to_owned()))?;
+        let offset = block_offset(start, address, block_size)?;
         let mut data = read_exact(source, offset, block_size, "APFS volume keybag")?;
         xts_decrypt_sectors(&key, address * (block_size as u64 / 512), &mut data, 512)?;
         if &data[0x18..0x1c] != VOLUME_KEYBAG {

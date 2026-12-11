@@ -561,3 +561,16 @@ fn extract_rejects_a_directory_input() {
         .failure()
         .stderr(predicate::str::contains("not a regular file"));
 }
+
+#[test]
+fn extract_survives_reversed_json_braces_during_auto_detection() {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("reversed-braces.txt");
+    std::fs::write(&path, "note } then {").unwrap();
+    omniex()
+        .arg("extract")
+        .arg(&path)
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("no extractor recognized"))
+        .stderr(predicate::str::contains("panicked").not());
+}

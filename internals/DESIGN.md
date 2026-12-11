@@ -232,6 +232,12 @@ omniex extract <artifact> [--type <slug>|--all] [--format human|hash|json] [--to
   helpers in `src/extract/bounded.rs` with a per-site output limit, or stream
   the output with constant memory and a scan limit, and fail with
   `ExtractError::Invalid` rather than buffering past it.
+- A probe that panics is a bug, but it must not stop detection for every other
+  format. `extract::detect` catches it, treats it as `Probe::No`, and reports
+  the extractor; the CLI prints one warning per panicking probe. A panic in
+  `extract` becomes a normal error with exit code `1`. Release builds keep
+  `overflow-checks` on, so arithmetic overflow on hostile input is caught this
+  way instead of wrapping into a wrong offset. Do not set `panic = "abort"`.
 - `extract --opt NAME[=VALUE]` passes an extractor-specific option. Each
   extractor declares its options through `Extractor::options`; the CLI rejects
   unknown names, missing values, and values supplied to flags. `show` prints
