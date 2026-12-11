@@ -614,6 +614,7 @@ mod bisq;
 mod bitshares;
 mod bks;
 mod blockchain;
+mod bounded;
 mod cardano;
 mod cloudkeychain;
 mod container;

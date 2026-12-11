@@ -1,8 +1,8 @@
 //! 7-Zip archive AES encryption extraction.
 
-use lzma_rs::decompress::raw::{Lzma2Decoder, LzmaDecoder, LzmaParams, LzmaProperties};
+use lzma_rs::decompress::raw::LzmaProperties;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, bounded};
 use crate::types::SevenZip;
 use crate::{HashType, HashValue};
 
@@ -26,6 +26,12 @@ const NUM_UNPACK_STREAM: u8 = 0x0d;
 const ENCODED_HEADER: u8 = 0x17;
 
 const AES: &[u8] = &[0x06, 0xf1, 0x07, 0x01];
+
+/// Largest decoded header accepted from an encoded 7-Zip header.
+///
+/// The header lists names, sizes, attributes, and CRCs, so even archives
+/// with hundreds of thousands of entries stay well below this.
+const ENCODED_HEADER_LIMIT: u64 = 64 * 1024 * 1024;
 
 struct Cursor<'a> {
     data: &'a [u8],
@@ -545,19 +551,14 @@ fn decode_lzma(
             .try_into()
             .expect("four-byte dictionary size"),
     );
-    let params = LzmaParams::new(
+    bounded::lzma(
         LzmaProperties { lc, lp, pb },
         dict_size,
-        Some(unpacked_size),
-    );
-    let mut decoder = LzmaDecoder::new(params, None)
-        .map_err(|error| ExtractError::Invalid(format!("7-Zip LZMA header: {error}")))?;
-    let mut reader = std::io::Cursor::new(input);
-    let mut output = Vec::new();
-    decoder
-        .decompress(&mut reader, &mut output)
-        .map_err(|error| ExtractError::Invalid(format!("7-Zip LZMA data: {error}")))?;
-    Ok(output)
+        input,
+        unpacked_size,
+        ENCODED_HEADER_LIMIT,
+        "7-Zip LZMA header",
+    )
 }
 
 fn decode_encoded_header(
@@ -590,19 +591,19 @@ fn decode_encoded_header(
         .get(start..start + size)
         .ok_or_else(|| ExtractError::Invalid("truncated 7-Zip encoded header".to_owned()))?;
     let unpacked_size = folder_unpack_size(unpack, 0);
+    if unpacked_size > ENCODED_HEADER_LIMIT {
+        return Err(bounded::exceeds(
+            "7-Zip encoded header",
+            ENCODED_HEADER_LIMIT,
+        ));
+    }
 
     match folder.coders.as_slice() {
         [coder] if coder.codec_id == [0x03, 0x01, 0x01] => {
             decode_lzma(&coder.attributes, input, unpacked_size)
         }
         [coder] if coder.codec_id == [0x21] => {
-            let mut decoder = Lzma2Decoder::new();
-            let mut reader = std::io::Cursor::new(input);
-            let mut output = Vec::new();
-            decoder
-                .decompress(&mut reader, &mut output)
-                .map_err(|error| ExtractError::Invalid(format!("7-Zip LZMA2 header: {error}")))?;
-            Ok(output)
+            bounded::lzma2(input, ENCODED_HEADER_LIMIT, "7-Zip LZMA2 header")
         }
         [coder] if coder.codec_id == [0x00] => Ok(input.to_vec()),
         _ => Err(ExtractError::Unsupported(
