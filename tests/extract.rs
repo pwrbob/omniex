@@ -399,3 +399,52 @@ fn pgp2hc_secret_key_hash_vectors_round_trip() {
         );
     }
 }
+
+#[test]
+fn run_rejects_control_characters_in_extracted_fields() {
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/artifacts/clipperz/sample.html");
+    let text = std::fs::read_to_string(source).expect("read fixture");
+    let extractor = extract::by_slug("clipperz").expect("clipperz extractor");
+
+    let clean = Artifact::from_bytes("sample.html", text.clone().into_bytes());
+    assert_eq!(extract::run(extractor, &clean).expect("extract").len(), 2);
+
+    for hostile in ["alice\nbob", "alice\x1b[2J", "alice\u{9b}2J", "alice\x7f"] {
+        let artifact = Artifact::from_bytes(
+            "hostile.html",
+            text.replacen("alice@example.com", hostile, 1).into_bytes(),
+        );
+        assert!(extractor.extract(&artifact).is_ok(), "{hostile:?}");
+        let error = extract::run(extractor, &artifact).err().expect("rejected");
+        assert!(
+            matches!(&error, extract::ExtractError::Invalid(message)
+                if message.starts_with("serialization contains control character U+")),
+            "{error:?}"
+        );
+    }
+
+    let unicode = Artifact::from_bytes(
+        "unicode.html",
+        text.replacen("alice@example.com", "jürgen@exämple.jp", 1)
+            .into_bytes(),
+    );
+    let values = extract::run(extractor, &unicode).expect("printable non-ASCII is kept");
+    let rendered = values
+        .iter()
+        .map(|value| {
+            value
+                .render(&RenderOptions {
+                    tool: Tool::John,
+                    ..RenderOptions::default()
+                })
+                .expect("render")
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        rendered
+            .iter()
+            .any(|hash| hash.contains("jürgen@exämple.jp")),
+        "{rendered:?}"
+    );
+}

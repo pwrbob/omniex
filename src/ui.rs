@@ -4,6 +4,7 @@
 //! bold only on a terminal, and has exactly one horizontal rule below each
 //! title.
 
+use std::borrow::Cow;
 use std::env;
 use std::io::{self, IsTerminal};
 
@@ -281,6 +282,27 @@ pub struct AccentSpan {
     pub accent: Option<Accent>,
 }
 
+/// Escapes control characters (C0, DEL, and C1) as visible Rust-style escapes.
+///
+/// Applied to untrusted text, such as artifact paths, probe reasons, and field
+/// values, before it reaches the terminal. Printable characters, including
+/// non-ASCII ones, are kept as they are.
+#[must_use]
+pub fn escape_control(text: &str) -> Cow<'_, str> {
+    if !text.chars().any(char::is_control) {
+        return Cow::Borrowed(text);
+    }
+    let mut escaped = String::with_capacity(text.len() + 8);
+    for character in text.chars() {
+        if character.is_control() {
+            escaped.extend(character.escape_debug());
+        } else {
+            escaped.push(character);
+        }
+    }
+    Cow::Owned(escaped)
+}
+
 /// Maximum width for a detailed field value before center truncation.
 #[must_use]
 pub fn detail_width(context: &Context) -> usize {
@@ -503,6 +525,15 @@ fn env_usize(name: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn escape_control_makes_control_characters_visible() {
+        assert!(matches!(escape_control("Grüße 日本"), Cow::Borrowed(_)));
+        assert_eq!(
+            escape_control("a\x1b]0;x\x07\n\r\t\x7f\u{9b}b\\"),
+            "a\\u{1b}]0;x\\u{7}\\n\\r\\t\\u{7f}\\u{9b}b\\"
+        );
+    }
 
     #[test]
     fn wraps_at_words_and_hard_splits_long_words() {
