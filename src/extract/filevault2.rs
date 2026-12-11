@@ -291,11 +291,9 @@ pub(super) fn read_exact(
     len: usize,
     what: &str,
 ) -> Result<Vec<u8>, ExtractError> {
-    let mut data = vec![0; len];
     source
-        .read_exact_at(offset, &mut data)
-        .map_err(|error| ExtractError::Invalid(format!("cannot read {what}: {error}")))?;
-    Ok(data)
+        .read_vec(offset, len as u64)
+        .map_err(|error| ExtractError::Invalid(format!("cannot read {what}: {error}")))
 }
 
 fn candidates(source: &dyn ReadAt) -> io::Result<Vec<u64>> {

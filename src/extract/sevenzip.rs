@@ -59,6 +59,10 @@ impl<'a> Cursor<'a> {
         Ok(bytes)
     }
 
+    fn remaining(&self) -> usize {
+        self.data.len().saturating_sub(self.position)
+    }
+
     fn uint32(&mut self) -> Result<u32, ExtractError> {
         let bytes = self.bytes(4)?;
         Ok(u32::from_le_bytes(
@@ -131,6 +135,9 @@ fn wait_for_id(cursor: &mut Cursor<'_>, wanted: u8) -> Result<bool, ExtractError
 }
 
 fn boolean_vector(cursor: &mut Cursor<'_>, count: usize) -> Result<Vec<bool>, ExtractError> {
+    if count.div_ceil(8) > cursor.remaining() {
+        return Err(ExtractError::Invalid("truncated 7-Zip header".to_owned()));
+    }
     let mut values = Vec::with_capacity(count);
     let mut byte = 0u8;
     let mut mask = 0u8;
@@ -158,6 +165,9 @@ fn boolean_vector_check_all(
 }
 
 fn digests(cursor: &mut Cursor<'_>, count: usize) -> Result<Vec<Option<u32>>, ExtractError> {
+    if count > cursor.remaining() / 4 {
+        return Err(ExtractError::Invalid("truncated 7-Zip header".to_owned()));
+    }
     let defined = boolean_vector_check_all(cursor, count)?;
     let mut values = Vec::with_capacity(count);
     for is_defined in defined {
@@ -211,7 +221,7 @@ fn read_pack_info(cursor: &mut Cursor<'_>) -> Result<PackInfo, ExtractError> {
             "7-Zip pack info has no sizes".to_owned(),
         ));
     }
-    let mut pack_sizes = Vec::with_capacity(count);
+    let mut pack_sizes = Vec::with_capacity(count.min(cursor.remaining()));
     for _ in 0..count {
         pack_sizes.push(cursor.number()?);
     }
@@ -234,7 +244,7 @@ fn read_pack_info(cursor: &mut Cursor<'_>) -> Result<PackInfo, ExtractError> {
 fn read_folder(cursor: &mut Cursor<'_>) -> Result<Folder, ExtractError> {
     let count = usize::try_from(cursor.number()?)
         .map_err(|_| ExtractError::Invalid("7-Zip coder count is too large".to_owned()))?;
-    let mut coders = Vec::with_capacity(count);
+    let mut coders = Vec::with_capacity(count.min(cursor.remaining()));
     let mut input_streams = 0usize;
     let mut output_streams = 0usize;
     for _ in 0..count {
@@ -259,8 +269,8 @@ fn read_folder(cursor: &mut Cursor<'_>) -> Result<Folder, ExtractError> {
             outputs = usize::try_from(cursor.number()?)
                 .map_err(|_| ExtractError::Invalid("7-Zip stream count".to_owned()))?;
         }
-        input_streams += inputs;
-        output_streams += outputs;
+        input_streams = input_streams.saturating_add(inputs);
+        output_streams = output_streams.saturating_add(outputs);
         let attributes = if main & 0x20 != 0 {
             let len = usize::try_from(cursor.number()?)
                 .map_err(|_| ExtractError::Invalid("7-Zip attributes too large".to_owned()))?;
@@ -276,6 +286,12 @@ fn read_folder(cursor: &mut Cursor<'_>) -> Result<Folder, ExtractError> {
 
     let mut main_stream = 0;
     if input_streams != 1 || output_streams != 1 {
+        let limit = cursor.remaining().saturating_add(1);
+        if output_streams == 0 || input_streams > limit || output_streams > limit {
+            return Err(ExtractError::Invalid(
+                "7-Zip folder has invalid stream counts".to_owned(),
+            ));
+        }
         let mut input_used = vec![false; input_streams];
         let mut output_used = vec![false; output_streams];
         let bind_pairs = output_streams - 1;
@@ -292,7 +308,9 @@ fn read_folder(cursor: &mut Cursor<'_>) -> Result<Folder, ExtractError> {
             input_used[input] = true;
             output_used[output] = true;
         }
-        let packed = input_streams - bind_pairs;
+        let packed = input_streams.checked_sub(bind_pairs).ok_or_else(|| {
+            ExtractError::Invalid("7-Zip folder has too few input streams".to_owned())
+        })?;
         if packed != 1 {
             for _ in 0..packed {
                 cursor.number()?;
@@ -346,7 +364,7 @@ fn read_unpack_info(cursor: &mut Cursor<'_>) -> Result<UnpackInfo, ExtractError>
             "7-Zip unpack info has no sizes".to_owned(),
         ));
     }
-    let mut unpack_sizes = Vec::with_capacity(output_total);
+    let mut unpack_sizes = Vec::with_capacity(output_total.min(cursor.remaining()));
     for _ in 0..output_total {
         unpack_sizes.push(cursor.number()?);
     }
@@ -441,7 +459,7 @@ fn read_substreams_info(
     let mut number_digests = 0usize;
     for (folder, count) in unpack_stream_numbers.iter().copied().enumerate() {
         if count != 1 || unpack.digests.get(folder).copied().flatten().is_none() {
-            number_digests += count;
+            number_digests = number_digests.saturating_add(count);
         }
     }
 
@@ -451,11 +469,7 @@ fn read_substreams_info(
             break;
         }
         if id == [CRC] {
-            let defined = boolean_vector_check_all(cursor, number_digests)?;
-            for is_defined in defined {
-                let value = cursor.uint32()?;
-                digests_vec.push(is_defined.then_some(value));
-            }
+            digests_vec.extend(digests(cursor, number_digests)?);
         } else {
             cursor.skip_data()?;
         }
@@ -587,7 +601,8 @@ fn decode_encoded_header(
     let size = usize::try_from(size)
         .map_err(|_| ExtractError::Unsupported("7-Zip encoded header is too large".to_owned()))?;
     let input = data
-        .get(start..start + size)
+        .get(start..)
+        .and_then(|rest| rest.get(..size))
         .ok_or_else(|| ExtractError::Invalid("truncated 7-Zip encoded header".to_owned()))?;
     let unpacked_size = folder_unpack_size(unpack, 0);
 
@@ -633,12 +648,15 @@ fn archive_streams(data: &[u8]) -> Result<(StreamsInfo, usize), ExtractError> {
     let next_header_size = cursor.uint64()?;
     cursor.uint32()?;
 
-    let header_offset = usize::try_from(32 + next_header_offset)
-        .map_err(|_| ExtractError::Invalid("7-Zip header offset".to_owned()))?;
+    let header_offset = next_header_offset
+        .checked_add(32)
+        .and_then(|offset| usize::try_from(offset).ok())
+        .ok_or_else(|| ExtractError::Invalid("7-Zip header offset".to_owned()))?;
     let header_size = usize::try_from(next_header_size)
         .map_err(|_| ExtractError::Invalid("7-Zip header size".to_owned()))?;
     let header = data
-        .get(header_offset..header_offset + header_size)
+        .get(header_offset..)
+        .and_then(|rest| rest.get(..header_size))
         .ok_or_else(|| ExtractError::Invalid("truncated 7-Zip header".to_owned()))?;
     let mut header_cursor = Cursor::new(header);
     let id = header_cursor.id()?;
