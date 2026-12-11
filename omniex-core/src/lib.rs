@@ -202,6 +202,34 @@ pub enum RenderError {
         .0.patch
     )]
     UnsupportedRelease(ReleaseVersion),
+    /// The serialization contains a control character, which would corrupt a
+    /// line-oriented hash file or a terminal.
+    #[error(
+        "serialization contains control character U+{:04X} at byte {offset}",
+        u32::from(*character)
+    )]
+    ControlCharacter {
+        /// Byte offset of the character in the serialization.
+        offset: usize,
+        /// The offending character.
+        character: char,
+    },
+}
+
+/// Finds the first control character (C0, DEL, or C1) in `text`.
+///
+/// Returns its byte offset and the character itself.
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(omniex_core::find_control("ab\x1b[2J"), Some((2, '\x1b')));
+/// assert_eq!(omniex_core::find_control("Grüße"), None);
+/// ```
+#[must_use]
+pub fn find_control(text: &str) -> Option<(usize, char)> {
+    text.char_indices()
+        .find(|(_, character)| character.is_control())
 }
 
 fn unsupported_tool(tool: Tool) -> &'static str {
@@ -254,7 +282,11 @@ pub trait Render: ModeCompat {
             return Err(RenderError::UnsupportedTool(opts.tool));
         }
 
-        Ok(self.render_value(opts))
+        let rendered = self.render_value(opts);
+        if let Some((offset, character)) = find_control(&rendered) {
+            return Err(RenderError::ControlCharacter { offset, character });
+        }
+        Ok(rendered)
     }
 }
 
@@ -435,6 +467,41 @@ mod tests {
             Err(RenderError::UnsupportedRelease(ReleaseVersion::new(
                 7, 1, 2
             )))
+        );
+    }
+
+    struct Hostile(&'static str);
+
+    impl ModeCompat for Hostile {
+        fn modes(&self) -> Vec<Mode> {
+            vec![Mode::Hashcat(0)]
+        }
+    }
+
+    impl Render for Hostile {
+        fn render_value(&self, _opts: &RenderOptions) -> String {
+            self.0.to_owned()
+        }
+    }
+
+    #[test]
+    fn render_rejects_control_characters() {
+        for (text, offset, character) in [
+            ("user\nextra", 4, '\n'),
+            ("a\x1b]0;title\x07", 1, '\x1b'),
+            ("ab\x7f", 2, '\x7f'),
+            ("é\u{9b}2J", 2, '\u{9b}'),
+        ] {
+            let error = Hostile(text)
+                .render(&RenderOptions::default())
+                .expect_err("control characters are rejected");
+            assert_eq!(error, RenderError::ControlCharacter { offset, character });
+        }
+        assert_eq!(
+            Hostile("Grüße 日本")
+                .render(&RenderOptions::default())
+                .as_deref(),
+            Ok("Grüße 日本")
         );
     }
 
