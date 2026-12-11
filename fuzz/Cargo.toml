@@ -1,0 +1,41 @@
+[package]
+name = "omniex-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+omniex = { path = ".." }
+
+# Kept out of the main workspace so its MSRV, clippy, and audit jobs never see
+# the nightly-only fuzzing dependencies.
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = "line-tables-only"
+
+[[bin]]
+name = "probe_all"
+path = "fuzz_targets/probe_all.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "extract_by_type"
+path = "fuzz_targets/extract_by_type.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_hash"
+path = "fuzz_targets/parse_hash.rs"
+test = false
+doc = false
+bench = false
