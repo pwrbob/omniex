@@ -265,3 +265,76 @@ fn cli_explicit_type_rejects_huge_header_lengths() {
         assert!(output.stdout.is_empty(), "{name}");
     }
 }
+
+const CFB_FREE: u32 = 0xffff_ffff;
+const CFB_END: u32 = 0xffff_fffe;
+
+/// An OLE header with 512-byte sectors, followed by `sectors` zeroed sectors.
+fn cfb(sectors: usize) -> Vec<u8> {
+    let mut data = vec![0u8; 512 * (sectors + 1)];
+    data[..8].copy_from_slice(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+    data[0x1e..0x20].copy_from_slice(&9u16.to_le_bytes());
+    data[0x20..0x22].copy_from_slice(&6u16.to_le_bytes());
+    data[0x3c..0x40].copy_from_slice(&CFB_END.to_le_bytes());
+    data[0x44..0x48].copy_from_slice(&CFB_END.to_le_bytes());
+    for index in 0..109 {
+        let at = 0x4c + index * 4;
+        data[at..at + 4].copy_from_slice(&CFB_FREE.to_le_bytes());
+    }
+    data
+}
+
+fn set_u32(data: &mut [u8], at: usize, value: u32) {
+    data[at..at + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+/// A DIFAT sector that links to itself, with `u32::MAX` DIFAT and FAT sectors.
+fn cyclic_difat_cfb() -> Vec<u8> {
+    let mut data = cfb(1);
+    set_u32(&mut data, 0x2c, u32::MAX);
+    set_u32(&mut data, 0x44, 0);
+    set_u32(&mut data, 0x48, u32::MAX);
+    data
+}
+
+/// 109 FAT sectors whose table loops the directory chain on one sector.
+fn cyclic_fat_cfb() -> Vec<u8> {
+    let fat_sectors = 109;
+    let mut data = cfb(fat_sectors + 1);
+    let directory = u32::try_from(fat_sectors).expect("sector index");
+    set_u32(&mut data, 0x2c, directory);
+    set_u32(&mut data, 0x30, directory);
+    for sector in 0..fat_sectors {
+        set_u32(
+            &mut data,
+            0x4c + sector * 4,
+            u32::try_from(sector).expect("sector index"),
+        );
+        for entry in 0..128 {
+            set_u32(&mut data, 512 * (sector + 1) + entry * 4, CFB_FREE);
+        }
+    }
+    let entry = usize::try_from(directory).expect("sector index");
+    set_u32(&mut data, 512 + entry * 4, directory);
+    data
+}
+
+#[test]
+fn ole_chains_that_loop_are_rejected_without_growing() {
+    for (name, data) in [
+        ("cyclic-difat.doc", cyclic_difat_cfb()),
+        ("cyclic-fat.doc", cyclic_fat_cfb()),
+    ] {
+        let artifact = Artifact::from_bytes(name, data);
+        let largest = largest_allocation(|| {
+            for slug in ["oldoffice", "office"] {
+                assert_eq!(probe(slug, &artifact), Probe::No, "{name} {slug}");
+                assert!(
+                    matches!(extract_error(slug, &artifact), ExtractError::Invalid(_)),
+                    "{name} {slug}"
+                );
+            }
+        });
+        assert!(largest < 1 << 20, "{name} allocated {largest} bytes");
+    }
+}

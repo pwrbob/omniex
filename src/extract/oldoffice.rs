@@ -63,8 +63,15 @@ impl Cfb {
             .collect();
         let mut difat = first_difat;
         let entries_per_sector = sector_size / 4;
-        for _ in 0..num_difat {
-            if difat == FREE_SECTOR || difat == END_OF_CHAIN {
+        let file_sectors = (data.len() / sector_size).saturating_sub(1);
+        let fat_limit = usize::try_from(num_fat)
+            .unwrap_or(usize::MAX)
+            .min(file_sectors);
+        let difat_limit = usize::try_from(num_difat)
+            .unwrap_or(usize::MAX)
+            .min(file_sectors);
+        for _ in 0..difat_limit {
+            if difat == FREE_SECTOR || difat == END_OF_CHAIN || fat_sectors.len() >= fat_limit {
                 break;
             }
             let sector = sector_offset(difat, sector_size)?;
@@ -79,7 +86,7 @@ impl Cfb {
             }
             difat = LittleEndian::read_u32(&bytes[(entries_per_sector - 1) * 4..]);
         }
-        fat_sectors.truncate(usize::try_from(num_fat).unwrap_or(fat_sectors.len()));
+        fat_sectors.truncate(fat_limit);
 
         let mut fat = Vec::new();
         for sector in fat_sectors {
@@ -222,7 +229,8 @@ fn read_chain_at(
     }
     let mut output = Vec::new();
     let mut sector = start;
-    let limit = table.len().max(1);
+    let sectors = data.len().saturating_sub(base) / sector_size;
+    let limit = table.len().min(sectors).max(1);
     for _ in 0..limit {
         let offset = usize::try_from(sector)
             .ok()
