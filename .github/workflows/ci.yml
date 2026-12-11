@@ -17,6 +17,12 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # Line tables keep backtraces readable while making test binaries, the
+  # nextest archive, and the Cargo cache several times smaller.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  NEXTEST_VERSION: "0.9"
+  HASHCAT_DIR: tmp/reference/hashcat-8.0.0
+  JOHN_DIR: tmp/reference/john-5184bc0b8c105f8c5978b112e723d65b2de3e63e
 
 jobs:
   lint:
@@ -33,16 +39,9 @@ jobs:
           components: rustfmt, clippy
 
       - name: Cache Cargo
-        uses: actions/cache@v5
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: ${{ runner.os }}-cargo-${{ github.job }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-${{ github.job }}-
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check formatting
         run: |
@@ -66,16 +65,9 @@ jobs:
         uses: dtolnay/rust-toolchain@1.100.0
 
       - name: Cache Cargo
-        uses: actions/cache@v5
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: ${{ runner.os }}-cargo-${{ github.job }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-${{ github.job }}-
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build documentation
         run: |
@@ -84,6 +76,8 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
 
+  # Builds every test binary once. The conformance and sample jobs run them
+  # from the uploaded nextest archive instead of compiling the workspace again.
   tests:
     name: Workspace tests
     runs-on: ubuntu-24.04
@@ -95,17 +89,15 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@1.100.0
 
-      - name: Cache Cargo
-        uses: actions/cache@v5
+      - name: Install nextest
+        uses: taiki-e/install-action@v2
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: ${{ runner.os }}-cargo-${{ github.job }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-${{ github.job }}-
+          tool: nextest@${{ env.NEXTEST_VERSION }}
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Run tests
         run: |
@@ -116,6 +108,24 @@ jobs:
         run: |
           export TIMEFORMAT='  [time] %3R s'
           time cargo test --workspace --doc --locked
+
+      - name: Archive test binaries
+        run: |
+          export TIMEFORMAT='  [time] %3R s'
+          time cargo nextest archive --workspace --all-targets --locked \
+            --archive-file nextest-archive.tar.zst
+          mkdir -p bin
+          cp target/debug/omniex bin/omniex
+
+      - name: Upload test binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-binaries
+          path: |
+            nextest-archive.tar.zst
+            bin/omniex
+          if-no-files-found: error
+          retention-days: 1
 
   ui:
     name: Derive UI tests
@@ -129,16 +139,10 @@ jobs:
         uses: dtolnay/rust-toolchain@1.100.0
 
       - name: Cache Cargo
-        uses: actions/cache@v5
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: ${{ runner.os }}-cargo-${{ github.job }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-${{ github.job }}-
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-directories: target/tests/trybuild
 
       - name: Run derive UI tests
         run: |
@@ -149,6 +153,9 @@ jobs:
     name: Minimum Rust version
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      # Overrides rust-toolchain.toml, which would otherwise select 1.100.0.
+      RUSTUP_TOOLCHAIN: "1.90.0"
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -157,16 +164,9 @@ jobs:
         uses: dtolnay/rust-toolchain@1.90.0
 
       - name: Cache Cargo
-        uses: actions/cache@v5
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: ${{ runner.os }}-cargo-${{ github.job }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-${{ github.job }}-
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check workspace
         run: cargo check --workspace --all-targets --locked
@@ -175,19 +175,23 @@ jobs:
     name: Dependency audit
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: read
-      checks: write
-      issues: write
+    # Only prebuilt binaries run here; keep rust-toolchain.toml from installing
+    # a toolchain.
+    env:
+      RUSTUP_TOOLCHAIN: stable
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
 
-      - name: Audit dependencies
-        uses: rustsec/audit-check@v2.0.0
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          ignore: "RUSTSEC-2026-0387,RUSTSEC-2023-0071,RUSTSEC-2026-0543,RUSTSEC-2026-0620"
+          tool: cargo-audit@0.23
+
+      # Ignored advisories live in .cargo/audit.toml. The binary is called
+      # directly so rust-toolchain.toml does not pull in a toolchain.
+      - name: Audit dependencies
+        run: cargo-audit audit
 
   secret-scan:
     name: Secret scan
@@ -202,6 +206,8 @@ jobs:
       - name: Scan every commit
         run: scripts/secret-scan.sh
 
+  # Both reference builds target a CPU baseline (hashcat's linux target, John
+  # with SSE2 only), so one cached build serves every runner.
   hashcat-build:
     name: Build hashcat
     runs-on: ubuntu-24.04
@@ -210,18 +216,11 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v5
 
-      - name: Fingerprint CPU features
-        id: cpu
-        run: |
-          flags="$(grep -m1 '^flags' /proc/cpuinfo)"
-          echo "CPU flags: $flags"
-          echo "flags=$(printf '%s\n' "$flags" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-
       - name: Cache reference hashcat
         uses: actions/cache@v5
         with:
           path: tmp/reference
-          key: ${{ runner.os }}-reference-hashcat-8.0.0-${{ hashFiles('scripts/build-hashcat.sh') }}-${{ steps.cpu.outputs.flags }}
+          key: ${{ runner.os }}-reference-hashcat-8.0.0-${{ hashFiles('scripts/build-hashcat.sh') }}
 
       - name: Build hashcat 8.0.0
         run: scripts/build-hashcat.sh
@@ -231,12 +230,12 @@ jobs:
         with:
           name: hashcat-8.0.0
           path: |
-            tmp/reference/hashcat-8.0.0/hashcat
-            tmp/reference/hashcat-8.0.0/hashcat.hcstat2
-            tmp/reference/hashcat-8.0.0/libhashcat.so.8
-            tmp/reference/hashcat-8.0.0/modules
-            tmp/reference/hashcat-8.0.0/OpenCL
-            tmp/reference/hashcat-8.0.0/tools
+            ${{ env.HASHCAT_DIR }}/hashcat
+            ${{ env.HASHCAT_DIR }}/hashcat.hcstat2
+            ${{ env.HASHCAT_DIR }}/libhashcat.so.8
+            ${{ env.HASHCAT_DIR }}/modules
+            ${{ env.HASHCAT_DIR }}/OpenCL
+            ${{ env.HASHCAT_DIR }}/tools
           if-no-files-found: error
 
   john-build:
@@ -247,21 +246,16 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v5
 
-      - name: Install John build dependencies
-        run: scripts/ci-deps.sh build-essential libssl-dev
-
-      - name: Fingerprint CPU features
-        id: cpu
-        run: |
-          flags="$(grep -m1 '^flags' /proc/cpuinfo)"
-          echo "CPU flags: $flags"
-          echo "flags=$(printf '%s\n' "$flags" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-
       - name: Cache reference John
+        id: cache
         uses: actions/cache@v5
         with:
           path: tmp/reference
-          key: ${{ runner.os }}-reference-john-5184bc0b8c105f8c5978b112e723d65b2de3e63e-${{ hashFiles('scripts/build-john.sh') }}-${{ steps.cpu.outputs.flags }}
+          key: ${{ runner.os }}-reference-john-5184bc0b8c105f8c5978b112e723d65b2de3e63e-${{ hashFiles('scripts/build-john.sh') }}
+
+      - name: Install John build dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: scripts/ci-deps.sh build-essential libssl-dev
 
       - name: Build John jumbo
         run: scripts/build-john.sh
@@ -270,52 +264,51 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: john-5184bc0b8c105f8c5978b112e723d65b2de3e63e
-          path: tmp/reference/john-5184bc0b8c105f8c5978b112e723d65b2de3e63e
+          path: ${{ env.JOHN_DIR }}
           if-no-files-found: error
 
+  # Pull requests check a subset of the vectors, so two shards are enough there.
   hashcat:
-    name: Hashcat conformance (${{ matrix.shard }}/4)
+    name: Hashcat conformance (${{ matrix.shard }})
     needs: [hashcat-build, lint, docs, tests, msrv]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      RUSTUP_TOOLCHAIN: stable
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[0, 1]' || '[0, 1, 2, 3]') }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@1.100.0
-
-      - name: Cache Cargo
-        uses: actions/cache@v5
+      - name: Install nextest
+        uses: taiki-e/install-action@v2
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: ${{ runner.os }}-cargo-${{ github.job }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-${{ github.job }}-
+          tool: nextest@${{ env.NEXTEST_VERSION }}
+
+      - name: Download test binaries
+        uses: actions/download-artifact@v7
+        with:
+          name: test-binaries
 
       - name: Download hashcat
         uses: actions/download-artifact@v7
         with:
           name: hashcat-8.0.0
-          path: tmp/reference/hashcat-8.0.0
+          path: ${{ env.HASHCAT_DIR }}
 
       - name: Inspect hashcat runtime
         run: |
           set -x
-          HASHCAT="$PWD/tmp/reference/hashcat-8.0.0/hashcat"
+          HASHCAT="$PWD/$HASHCAT_DIR/hashcat"
+          chmod +x "$HASHCAT"
           file "$HASHCAT"
-          ls -l "$HASHCAT" "$PWD/tmp/reference/hashcat-8.0.0"
-          find "$PWD/tmp/reference/hashcat-8.0.0/modules" -maxdepth 1 -type f | wc -l || true
+          ls -l "$HASHCAT" "$PWD/$HASHCAT_DIR"
+          find "$PWD/$HASHCAT_DIR/modules" -maxdepth 1 -type f | wc -l || true
           ldd "$HASHCAT" || true
-          "$HASHCAT" --version || true
+          LD_LIBRARY_PATH="$PWD/$HASHCAT_DIR" "$HASHCAT" --version || true
           uname -a
           nproc
           free -m || true
@@ -324,22 +317,24 @@ jobs:
 
       - name: Run hashcat conformance
         env:
-          OMNIEX_HASHCAT: ${{ github.workspace }}/tmp/reference/hashcat-8.0.0/hashcat
-          LD_LIBRARY_PATH: ${{ github.workspace }}/tmp/reference/hashcat-8.0.0
+          OMNIEX_HASHCAT: ${{ github.workspace }}/${{ env.HASHCAT_DIR }}/hashcat
+          LD_LIBRARY_PATH: ${{ github.workspace }}/${{ env.HASHCAT_DIR }}
           OMNIEX_CONFORMANCE_SUBSET: ${{ github.event_name == 'pull_request' && '1' || '0' }}
           OMNIEX_CONFORMANCE_SHARD: ${{ matrix.shard }}
-          OMNIEX_CONFORMANCE_SHARDS: 4
+          OMNIEX_CONFORMANCE_SHARDS: ${{ github.event_name == 'pull_request' && '2' || '4' }}
           OMNIEX_CONFORMANCE_WORKERS: 4
           RUST_BACKTRACE: full
         shell: bash
         run: |
           set -o pipefail
           export TIMEFORMAT='  [time] %3R s'
-          chmod +x "$OMNIEX_HASHCAT"
-          time cargo test -p omniex --test hashcat_conformance --locked -- --ignored --nocapture 2>&1 \
+          run_tests() {
+            cargo-nextest nextest run --archive-file nextest-archive.tar.zst \
+              --workspace-remap . --run-ignored only --no-capture -E "$1"
+          }
+          time run_tests 'binary(hashcat_conformance)' 2>&1 \
             | tee "hashcat-conformance-${{ matrix.shard }}.log"
-          time cargo test -p omniex --test extract_cracker_e2e --locked -- --ignored --nocapture \
-            hashcat_loads_extracted_artifacts 2>&1 \
+          time run_tests 'binary(extract_cracker_e2e) & test(hashcat_loads_extracted_artifacts)' 2>&1 \
             | tee -a "hashcat-conformance-${{ matrix.shard }}.log"
 
       - name: Upload hashcat conformance diagnostics
@@ -354,77 +349,62 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The real-file extractor tests need 7z and the *2john scripts, so they run
+  # in the fixtures sample shard, which installs both.
   john:
     needs: [john-build, lint, docs, tests, msrv]
     name: John conformance
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # Only prebuilt binaries run here; keep rust-toolchain.toml from installing
+    # a toolchain.
+    env:
+      RUSTUP_TOOLCHAIN: stable
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@1.100.0
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+      - name: Install nextest
+        uses: taiki-e/install-action@v2
         with:
-          version: "0.13.9"
+          tool: nextest@${{ env.NEXTEST_VERSION }}
 
-      - name: Install sample extraction dependencies
-        run: |
-          scripts/ci-deps.sh \
-            build-essential libssl-dev python3-dev python3-venv libdb-dev \
-            libcompress-raw-lzma-perl p7zip-full tshark
-
-      - name: Install Python test dependencies
-        run: |
-          uv venv .venv --python python3
-          uv pip install --python .venv/bin/python -r requirements-dev.txt
-
-      - name: Cache Cargo
-        uses: actions/cache@v5
+      - name: Download test binaries
+        uses: actions/download-artifact@v7
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: ${{ runner.os }}-cargo-${{ github.job }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-${{ github.job }}-
+          name: test-binaries
 
       - name: Download John
         uses: actions/download-artifact@v7
         with:
           name: john-5184bc0b8c105f8c5978b112e723d65b2de3e63e
-          path: tmp/reference/john-5184bc0b8c105f8c5978b112e723d65b2de3e63e
+          path: ${{ env.JOHN_DIR }}
 
       - name: Mark John executable
-        run: chmod -R +x tmp/reference/john-5184bc0b8c105f8c5978b112e723d65b2de3e63e/run
+        run: chmod -R +x "$JOHN_DIR/run"
 
       - name: Run John conformance
         env:
-          OMNIEX_JOHN: ${{ github.workspace }}/tmp/reference/john-5184bc0b8c105f8c5978b112e723d65b2de3e63e/run/john
+          OMNIEX_JOHN: ${{ github.workspace }}/${{ env.JOHN_DIR }}/run/john
           OMNIEX_CONFORMANCE_SUBSET: ${{ github.event_name == 'pull_request' && '1' || '0' }}
         run: |
           export TIMEFORMAT='  [time] %3R s'
-          time cargo test -p omniex --test john_conformance --locked -- --ignored --nocapture
-          time cargo test -p omniex --test extract_cracker_e2e --locked -- --ignored --nocapture \
-            john_loads_extracted_artifacts
-
-      - name: Run real-file extractor tests
-        env:
-          OMNIEX_JOHN: ${{ github.workspace }}/tmp/reference/john-5184bc0b8c105f8c5978b112e723d65b2de3e63e/run/john
-        run: |
-          export TIMEFORMAT='  [time] %3R s'
-          time cargo test -p omniex --test extract_real_files --locked -- --ignored --nocapture
+          run_tests() {
+            cargo-nextest nextest run --archive-file nextest-archive.tar.zst \
+              --workspace-remap . --run-ignored only --no-capture -E "$1"
+          }
+          time run_tests 'binary(john_conformance)'
+          time run_tests 'binary(extract_cracker_e2e) & test(john_loads_extracted_artifacts)'
 
   external-samples:
     needs: [john-build, hashcat-build, lint, docs, tests, msrv]
     name: External samples (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Only prebuilt binaries run here; keep rust-toolchain.toml from installing
+    # a toolchain.
+    env:
+      RUSTUP_TOOLCHAIN: stable
     strategy:
       fail-fast: false
       matrix:
@@ -433,13 +413,15 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v5
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@1.100.0
-
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.0
         with:
           version: "0.13.9"
+
+      - name: Install nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest@${{ env.NEXTEST_VERSION }}
 
       - name: Install sample extraction dependencies
         run: |
@@ -452,34 +434,27 @@ jobs:
           uv venv .venv --python python3
           uv pip install --python .venv/bin/python -r requirements-dev.txt
 
-      - name: Cache Cargo
-        uses: actions/cache@v5
+      - name: Download test binaries
+        uses: actions/download-artifact@v7
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: ${{ runner.os }}-cargo-${{ github.job }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-${{ github.job }}-
+          name: test-binaries
 
       - name: Download John
         uses: actions/download-artifact@v7
         with:
           name: john-5184bc0b8c105f8c5978b112e723d65b2de3e63e
-          path: tmp/reference/john-5184bc0b8c105f8c5978b112e723d65b2de3e63e
+          path: ${{ env.JOHN_DIR }}
 
       - name: Download hashcat
         uses: actions/download-artifact@v7
         with:
           name: hashcat-8.0.0
-          path: tmp/reference/hashcat-8.0.0
+          path: ${{ env.HASHCAT_DIR }}
 
       - name: Mark downloaded tools executable
         run: |
-          chmod -R +x tmp/reference/john-5184bc0b8c105f8c5978b112e723d65b2de3e63e/run
-          chmod +x tmp/reference/hashcat-8.0.0/hashcat
+          chmod -R +x "$JOHN_DIR/run"
+          chmod +x "$HASHCAT_DIR/hashcat" bin/omniex
 
       - name: Cache external samples
         uses: actions/cache@v5
@@ -489,7 +464,9 @@ jobs:
 
       - name: Run external samples
         env:
-          OMNIEX_JOHN: ${{ github.workspace }}/tmp/reference/john-5184bc0b8c105f8c5978b112e723d65b2de3e63e/run/john
-          OMNIEX_JOHN_RUN: ${{ github.workspace }}/tmp/reference/john-5184bc0b8c105f8c5978b112e723d65b2de3e63e/run
-          OMNIEX_HASHCAT: ${{ github.workspace }}/tmp/reference/hashcat-8.0.0/hashcat
-        run: scripts/ci-external-samples.sh "${{ matrix.shard }}"
+          OMNIEX_BIN: ${{ github.workspace }}/bin/omniex
+          OMNIEX_NEXTEST_ARCHIVE: ${{ github.workspace }}/nextest-archive.tar.zst
+          OMNIEX_JOHN: ${{ github.workspace }}/${{ env.JOHN_DIR }}/run/john
+          OMNIEX_JOHN_RUN: ${{ github.workspace }}/${{ env.JOHN_DIR }}/run
+          OMNIEX_HASHCAT: ${{ github.workspace }}/${{ env.HASHCAT_DIR }}/hashcat
+        run: scripts/ci-external-samples.sh "${{ matrix.shard }}" --skip-build
