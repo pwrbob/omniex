@@ -513,6 +513,131 @@ fn parse_rejects_rendering_for_an_unsupported_tool() {
         .stderr(predicate::str::contains("no compatible John format"));
 }
 
+fn hostile_artifact(slug: &str, file: &str, needle: &str, replacement: &str) -> std::path::PathBuf {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/artifacts")
+        .join(slug)
+        .join(file);
+    let text = std::fs::read_to_string(source).expect("read fixture");
+    assert!(text.contains(needle), "fixture contains `{needle}`");
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("hostile-{file}"));
+    std::fs::write(&path, text.replacen(needle, replacement, 1)).expect("write fixture");
+    path
+}
+
+#[test]
+fn extract_rejects_control_characters_from_artifact_text() {
+    let cases = [
+        (
+            "clipperz",
+            hostile_artifact(
+                "clipperz",
+                "sample.html",
+                "alice@example.com",
+                "alice\x1b]0;PWNED\x07\x1b[2J\nINJECTED:$dummy$",
+            ),
+            "contains control character U+001B",
+        ),
+        (
+            "putty",
+            hostile_artifact(
+                "putty",
+                "key.ppk",
+                "Comment: omniex-test",
+                "Comment: x\x1b]8;;http://evil.example/\x07click\x1b]8;;\x07\x1b[1A\x1b[2K",
+            ),
+            "contains control character U+001B",
+        ),
+    ];
+
+    for (slug, path, message) in &cases {
+        for detected in [false, true] {
+            for format in ["hash", "json", "human"] {
+                let mut command = omniex();
+                command.arg("extract").arg(path);
+                if !detected {
+                    command.args(["--type", slug]);
+                }
+                let output = command
+                    .args(["--format", format, "--tool", "john"])
+                    .output()
+                    .expect("run omniex");
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                assert_eq!(output.status.code(), Some(1), "{slug} {format}: {stderr}");
+                assert!(output.stdout.is_empty(), "{slug} {format} wrote output");
+                assert!(stderr.contains(message), "{slug} {format}: {stderr}");
+                assert!(!stderr.contains('\x1b'), "{slug} {format}: raw escape");
+                assert_eq!(stderr.lines().count(), 1, "{slug} {format}: {stderr}");
+            }
+        }
+    }
+}
+
+#[test]
+fn extract_escapes_control_characters_in_the_artifact_path() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("hostile-paths");
+    std::fs::create_dir_all(&directory).expect("create directory");
+
+    let unknown = directory.join("evil\x1b]0;title\x07\x1b[2J\nline.zzz");
+    std::fs::write(&unknown, b"not a recognized artifact").expect("write artifact");
+    let output = omniex()
+        .arg("extract")
+        .arg(&unknown)
+        .output()
+        .expect("run omniex");
+    let stderr = String::from_utf8(output.stderr).expect("UTF-8 stderr");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr.contains(r"evil\u{1b}]0;title\u{7}\u{1b}[2J\nline.zzz"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains(['\x1b', '\x07']));
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/artifacts/dpapi/masterkey.bin");
+    let masterkey = directory.join("key\x1b[31m\u{9b}2J.bin");
+    std::fs::copy(source, &masterkey).expect("copy artifact");
+    let output = omniex()
+        .args(["extract", "--type", "dpapi"])
+        .arg(&masterkey)
+        .args(["--format", "human"])
+        .output()
+        .expect("run omniex");
+    let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
+    assert!(output.status.success());
+    assert!(stdout.contains(r"key\u{1b}[31m\u{9b}2J.bin"), "{stdout}");
+    assert!(!stdout.contains(['\x1b', '\u{9b}']));
+}
+
+#[test]
+fn parse_escapes_control_characters_and_never_renders_them() {
+    let input = "3d83c8e717ff0e7ecfe187f088d69954:a\x1b[2Jb";
+
+    omniex()
+        .args(["parse", input, "--type", "salted-md5", "--format", "hash"])
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr("omniex: serialization contains control character U+001B at byte 34\n");
+
+    let output = omniex()
+        .args(["parse", input, "--type", "salted-md5"])
+        .output()
+        .expect("run omniex");
+    let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
+    assert!(output.status.success());
+    assert!(stdout.contains(r"a\u{1b}[2Jb"), "{stdout}");
+    assert!(!stdout.contains('\x1b'));
+
+    omniex()
+        .args(["parse", "nothing\x1b[2J"])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains(r"nothing\u{1b}[2J"))
+        .stderr(predicate::str::contains("\x1b").not());
+}
+
 #[cfg(unix)]
 #[test]
 fn extract_rejects_fifo_inputs_without_blocking() {

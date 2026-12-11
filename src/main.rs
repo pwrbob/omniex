@@ -3,6 +3,7 @@
 
 //! `omniex` command-line interface.
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::io::{IsTerminal, Read, Write};
@@ -212,7 +213,7 @@ fn main() -> ExitCode {
     match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("omniex: {error}");
+            eprintln!("omniex: {}", ui::escape_control(&error.to_string()));
             ExitCode::from(error.exit_code())
         }
     }
@@ -527,7 +528,7 @@ fn run_identify(args: IdentifyArgs) -> Result<(), CliError> {
             .into_iter()
             .map(|(descriptor, value)| table_row(descriptor, &value.modes()))
             .collect::<Vec<_>>();
-        let mut block = ui::title(&context, &format!("Input: {text}"));
+        let mut block = ui::title(&context, &format!("Input: {}", ui::escape_control(text)));
         block.push('\n');
         block.push_str(&ui::table(
             &context,
@@ -657,7 +658,7 @@ fn run_extract(args: ExtractArgs) -> Result<(), CliError> {
     let mut outputs = Vec::new();
     let mut seen = HashSet::new();
     for (slug, extractor) in extractors {
-        let (hashes, messages) = catch_extractor_panic(|| extractor.extract(&artifact));
+        let (hashes, messages) = catch_extractor_panic(|| extract::run(extractor, &artifact));
         let hashes = hashes
             .ok_or_else(|| {
                 CliError::Input(format!(
@@ -730,7 +731,10 @@ fn run_extract(args: ExtractArgs) -> Result<(), CliError> {
             }
             write_stdout(&format!(
                 "{}\n\n{}\n",
-                context.bold(&format!("Artifact: {}", args.artifact.display())),
+                context.bold(&format!(
+                    "Artifact: {}",
+                    ui::escape_control(&args.artifact.display().to_string())
+                )),
                 blocks.join("\n\n")
             ))
         }
@@ -1239,11 +1243,15 @@ fn verbose_value(
         .max(serialized.map_or(0, |(label, _)| label.len()))
         .max(5);
     if let Some((label, input)) = serialized {
-        let (spans, _) = field_spans(&fields, input);
+        let escaped = ui::escape_control(input);
+        let spans = match escaped {
+            Cow::Borrowed(_) => field_spans(&fields, input).0,
+            Cow::Owned(_) => Vec::new(),
+        };
         block.push_str(&ui::key_value_accented(
             context,
             label,
-            input,
+            &escaped,
             &spans,
             label_width,
             full,
@@ -1263,7 +1271,7 @@ fn verbose_value(
                 entry.field.name.to_owned(),
                 role_name(entry.field.role).to_owned(),
                 encoding_name(entry.field.encoding).to_owned(),
-                entry.value.clone(),
+                ui::escape_control(&entry.value).into_owned(),
                 entry.field.description.to_owned(),
             ]
         })
