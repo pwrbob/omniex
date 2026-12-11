@@ -98,8 +98,7 @@ fn pbkdf2_extra(source: &dyn ReadAt) -> Result<String, ExtractError> {
             "ENCDataVault enckey.dat salt length is invalid".to_owned(),
         ));
     }
-    let mut salt = vec![0; usize::try_from(length).expect("salt length fits in memory")];
-    source.read_exact_at(8, &mut salt).map_err(|error| {
+    let salt = source.read_vec(8, length).map_err(|error| {
         ExtractError::Invalid(format!("cannot read ENCDataVault salt: {error}"))
     })?;
     let mut iterations = [0u8; 4];

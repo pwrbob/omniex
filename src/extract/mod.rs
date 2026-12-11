@@ -53,6 +53,32 @@ pub trait ReadAt: Send + Sync {
         self.read_exact_at(0, &mut data)?;
         Ok(data)
     }
+
+    /// Reads exactly `len` bytes starting at `offset` into a new buffer.
+    ///
+    /// The range is checked against [`ReadAt::len`] before anything is
+    /// allocated, so a length taken from artifact data cannot request more
+    /// memory than the artifact holds.
+    fn read_vec(&self, offset: u64, len: u64) -> io::Result<Vec<u8>> {
+        let len = checked_range(self.len(), offset, len)?;
+        let mut data = vec![0; len];
+        self.read_exact_at(offset, &mut data)?;
+        Ok(data)
+    }
+}
+
+/// Validates that `offset..offset + len` lies inside a source of `total` bytes.
+fn checked_range(total: u64, offset: u64, len: u64) -> io::Result<usize> {
+    offset
+        .checked_add(len)
+        .filter(|end| *end <= total)
+        .and_then(|_| usize::try_from(len).ok())
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "artifact ended before the requested range",
+            )
+        })
 }
 
 /// In-memory artifact source.
@@ -459,6 +485,12 @@ impl ReadAt for ProbeSource {
     fn read_all(&self) -> io::Result<Vec<u8>> {
         self.charge(self.inner.len())?;
         self.inner.read_all()
+    }
+
+    fn read_vec(&self, offset: u64, len: u64) -> io::Result<Vec<u8>> {
+        checked_range(self.inner.len(), offset, len)?;
+        self.charge(len)?;
+        self.inner.read_vec(offset, len)
     }
 }
 
@@ -1196,5 +1228,34 @@ mod probe_budget_tests {
                 .read_exact_at(0, &mut vec![0u8; 3 * 1024 * 1024])
                 .is_err()
         );
+    }
+
+    #[test]
+    fn read_vec_rejects_ranges_beyond_the_source_before_allocating() {
+        let source = MemorySource::new(vec![1, 2, 3, 4, 5]);
+
+        assert_eq!(source.read_vec(1, 3).unwrap(), [2, 3, 4]);
+        assert_eq!(source.read_vec(5, 0).unwrap(), [] as [u8; 0]);
+        assert_eq!(
+            source.read_vec(0, u64::MAX).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!(
+            source.read_vec(u64::MAX, 2).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert!(source.read_vec(4, 2).is_err());
+    }
+
+    #[test]
+    fn probe_read_vec_checks_the_budget_before_allocating() {
+        let artifact = Artifact::from_bytes("large", vec![7u8; 3 * 1024 * 1024]);
+        let bounded = artifact.bounded(PROBE_BUDGET);
+        let source = bounded.primary();
+
+        assert!(source.read_vec(0, u64::MAX).is_err());
+        assert!(source.read_vec(0, 3 * 1024 * 1024).is_err());
+        assert_eq!(source.read_vec(16, 4096).unwrap(), vec![7u8; 4096]);
+        assert!(source.read_vec(0, PROBE_BUDGET).is_err());
     }
 }

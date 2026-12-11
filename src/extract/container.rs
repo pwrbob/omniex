@@ -1,5 +1,7 @@
 //! Virtual disk containers that wrap a logical disk in a larger file.
 
+use std::collections::HashSet;
+
 use byteorder::{BigEndian, ByteOrder, LittleEndian};
 
 use super::{Artifact, ExtractError, ReadAt};
@@ -102,9 +104,8 @@ impl<'a> Vdi<'a> {
         if block_size == 0 || blocks_in_image == 0 {
             return Err(ExtractError::Invalid("invalid VDI block layout".to_owned()));
         }
-        let mut raw = vec![0u8; blocks_in_image as usize * 4];
-        source
-            .read_exact_at(block_map_offset, &mut raw)
+        let raw = source
+            .read_vec(block_map_offset, u64::from(blocks_in_image) * 4)
             .map_err(|_| ExtractError::Invalid("truncated VDI block map".to_owned()))?;
         let blocks = raw
             .chunks_exact(4)
@@ -216,10 +217,10 @@ impl<'a> Qcow2<'a> {
                 "unsupported QCOW2 L1 table size".to_owned(),
             ));
         }
-        let mut l1 = vec![0u8; l1_size as usize * 8];
-        source
-            .read_exact_at(l1_offset, &mut l1)
+        let l1 = source
+            .read_vec(l1_offset, u64::from(l1_size) * 8)
             .map_err(|_| ExtractError::Invalid("truncated QCOW2 L1 table".to_owned()))?;
+        let mut seen = HashSet::new();
         let mut l2 = Vec::with_capacity(l1_size as usize);
         for entry in l1.chunks_exact(8) {
             let offset = BigEndian::read_u64(entry) & QCOW2_OFFSET_MASK;
@@ -227,9 +228,13 @@ impl<'a> Qcow2<'a> {
                 l2.push(None);
                 continue;
             }
-            let mut table = vec![0u8; cluster_size as usize];
-            source
-                .read_exact_at(offset, &mut table)
+            if !offset.is_multiple_of(cluster_size) || !seen.insert(offset) {
+                return Err(ExtractError::Invalid(
+                    "misaligned or shared QCOW2 L2 table".to_owned(),
+                ));
+            }
+            let table = source
+                .read_vec(offset, cluster_size)
                 .map_err(|_| ExtractError::Invalid("truncated QCOW2 L2 table".to_owned()))?;
             l2.push(Some(
                 table
@@ -248,8 +253,7 @@ impl<'a> Qcow2<'a> {
     }
 
     fn data_ranges(&self) -> Vec<(u64, u64)> {
-        let clusters = usize::try_from(self.virtual_size.div_ceil(self.cluster_size)).unwrap_or(0);
-        let mut mapped = vec![false; clusters];
+        let mut ranges: Vec<(u64, u64)> = Vec::new();
         for (level, table) in self.l2.iter().enumerate() {
             let Some(table) = table else {
                 continue;
@@ -258,15 +262,23 @@ impl<'a> Qcow2<'a> {
                 if *entry == 0 {
                     continue;
                 }
-                let cluster = level
-                    .saturating_mul(self.l2_entries as usize)
-                    .saturating_add(index);
-                if let Some(slot) = mapped.get_mut(cluster) {
-                    *slot = true;
+                let start = (level as u64)
+                    .saturating_mul(self.l2_entries)
+                    .saturating_add(index as u64)
+                    .saturating_mul(self.cluster_size);
+                if start >= self.virtual_size {
+                    break;
+                }
+                let end = start
+                    .saturating_add(self.cluster_size)
+                    .min(self.virtual_size);
+                match ranges.last_mut() {
+                    Some((begin, len)) if *begin + *len == start => *len = end - *begin,
+                    _ => ranges.push((start, end - start)),
                 }
             }
         }
-        logical_ranges(self.cluster_size, self.virtual_size, mapped.into_iter())
+        ranges
     }
 }
 
@@ -484,5 +496,70 @@ mod tests {
         let artifact = Artifact::from_bytes("sparse.qcow2", data);
         let container = Container::open(&artifact).expect("open QCOW2");
         assert_eq!(container.data_ranges(), vec![(0, 0x1000), (0x3000, 0x1000)]);
+    }
+
+    #[test]
+    fn vdi_block_map_larger_than_the_file_is_rejected() {
+        let mut data = vdi(&[0u8; 512]);
+        data[0x180..0x184].copy_from_slice(&u32::MAX.to_le_bytes());
+        let artifact = Artifact::from_bytes("huge.vdi", data);
+        assert!(matches!(
+            Container::open(&artifact),
+            Err(ExtractError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn qcow2_l1_entries_sharing_one_l2_table_are_rejected() {
+        let l1_entries = 1_000_000usize;
+        let l1_offset = 0x1000usize;
+        let cluster_size = 1usize << 21;
+        let l2_offset = (l1_offset + l1_entries * 8).next_multiple_of(cluster_size);
+        let mut data = vec![0u8; l2_offset + cluster_size];
+        data[..4].copy_from_slice(&QCOW2_MAGIC);
+        data[4..8].copy_from_slice(&3u32.to_be_bytes());
+        data[20..24].copy_from_slice(&21u32.to_be_bytes());
+        data[24..32].copy_from_slice(&u64::MAX.to_be_bytes());
+        data[36..40].copy_from_slice(&(l1_entries as u32).to_be_bytes());
+        data[40..48].copy_from_slice(&(l1_offset as u64).to_be_bytes());
+        for entry in data[l1_offset..l1_offset + l1_entries * 8]
+            .as_chunks_mut::<8>()
+            .0
+        {
+            *entry = (l2_offset as u64).to_be_bytes();
+        }
+        let artifact = Artifact::from_bytes("shared.qcow2", data);
+        assert!(matches!(
+            Container::open(&artifact),
+            Err(ExtractError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn qcow2_data_ranges_do_not_scale_with_virtual_size() {
+        let mut data = qcow2(&[0u8; 512]);
+        data[24..32].copy_from_slice(&u64::MAX.to_be_bytes());
+        let artifact = Artifact::from_bytes("sparse.qcow2", data);
+        let container = Container::open(&artifact).expect("open QCOW2");
+        assert_eq!(container.data_ranges(), vec![(0, 0x1000)]);
+    }
+
+    #[test]
+    fn qcow2_misaligned_or_truncated_l2_tables_are_rejected() {
+        let mut misaligned = qcow2(&[0u8; 512]);
+        misaligned[0x1000..0x1008].copy_from_slice(&0x2200u64.to_be_bytes());
+        let artifact = Artifact::from_bytes("misaligned.qcow2", misaligned);
+        assert!(matches!(
+            Container::open(&artifact),
+            Err(ExtractError::Invalid(_))
+        ));
+
+        let mut truncated = qcow2(&[0u8; 512]);
+        truncated[0x1000..0x1008].copy_from_slice(&0x1_0000u64.to_be_bytes());
+        let artifact = Artifact::from_bytes("truncated.qcow2", truncated);
+        assert!(matches!(
+            Container::open(&artifact),
+            Err(ExtractError::Invalid(_))
+        ));
     }
 }

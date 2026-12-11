@@ -54,11 +54,7 @@ struct Entry {
 }
 
 fn at(source: &dyn ReadAt, offset: u64, length: u64) -> io::Result<Vec<u8>> {
-    let length = usize::try_from(length)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "record is too large"))?;
-    let mut data = vec![0; length];
-    source.read_exact_at(offset, &mut data)?;
-    Ok(data)
+    source.read_vec(offset, length)
 }
 
 fn invalid(message: impl Into<String>) -> io::Error {

@@ -29,11 +29,9 @@ struct Keybag {
 }
 
 fn read(source: &dyn ReadAt, offset: u64, len: usize) -> Result<Vec<u8>, ExtractError> {
-    let mut data = vec![0; len];
     source
-        .read_exact_at(offset, &mut data)
-        .map_err(|error| ExtractError::Invalid(format!("cannot read keybag data: {error}")))?;
-    Ok(data)
+        .read_vec(offset, len as u64)
+        .map_err(|error| ExtractError::Invalid(format!("cannot read keybag data: {error}")))
 }
 
 fn as_u32(data: &[u8]) -> Option<u32> {
