@@ -15,8 +15,8 @@
 # scripts/ci.sh that already compiled every target.
 #
 # The GitHub job compiles nothing: it sets OMNIEX_BIN to a prebuilt omniex
-# binary and OMNIEX_NEXTEST_ARCHIVE to the nextest archive of the test
-# binaries, which the real-file tests then run from.
+# binary and, for the fixtures shard, OMNIEX_NEXTEST_ARCHIVE to the nextest
+# archive that holds the real-file extractor tests.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

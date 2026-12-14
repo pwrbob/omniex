@@ -421,18 +421,21 @@ fn run_parse(args: ParseArgs) -> Result<(), CliError> {
                     .map_err(|error| line_error(*line, total, error.to_string()))?,
             ),
             None => {
-                let mut matches = matches(text, &parse_opts);
+                let mut matches = registry::identify(text, &parse_opts);
                 match matches.len() {
                     0 => {
                         return Err(CliError::Input(format!(
                             "line {line}: no hash type matched `{text}`"
                         )));
                     }
-                    1 => matches.pop().expect("one match"),
+                    1 => {
+                        let found = matches.pop().expect("one match");
+                        (found.descriptor, found.value)
+                    }
                     _ => {
                         let candidates = matches
                             .iter()
-                            .map(|(descriptor, _)| descriptor.slug)
+                            .map(|found| found.descriptor.slug)
                             .collect::<Vec<_>>()
                             .join(", ");
                         return Err(CliError::Input(format!(
@@ -501,7 +504,7 @@ fn run_identify(args: IdentifyArgs) -> Result<(), CliError> {
     let mut json_output = Vec::new();
 
     for (line, text) in &lines {
-        let matches = matches(text, &opts);
+        let matches = registry::identify(text, &opts);
         if matches.is_empty() {
             return Err(CliError::Input(format!(
                 "line {line}: no hash type matched `{text}`"
@@ -511,10 +514,10 @@ fn run_identify(args: IdentifyArgs) -> Result<(), CliError> {
         let ambiguous = matches.len() > 1;
         let count = matches.len();
         if args.json {
-            for (descriptor, value) in &matches {
+            for found in &matches {
                 json_output.push(identify_json(
-                    descriptor,
-                    value.as_ref(),
+                    found.descriptor,
+                    found.value.as_ref(),
                     *line,
                     text,
                     ambiguous,
@@ -526,7 +529,7 @@ fn run_identify(args: IdentifyArgs) -> Result<(), CliError> {
         let context = context.expect("human context");
         let rows = matches
             .into_iter()
-            .map(|(descriptor, value)| table_row(descriptor, &value.modes()))
+            .map(|found| table_row(found.descriptor, &found.value.modes()))
             .collect::<Vec<_>>();
         let mut block = ui::title(&context, &format!("Input: {}", ui::escape_control(text)));
         block.push('\n');
@@ -764,20 +767,6 @@ fn slug_candidates() -> Vec<CompletionCandidate> {
         .iter()
         .map(|descriptor| {
             CompletionCandidate::new(descriptor.slug).help(Some(descriptor.name.into()))
-        })
-        .collect()
-}
-
-fn matches(
-    input: &str,
-    opts: &ParseOptions,
-) -> Vec<(&'static omniex::HashTypeDescriptor, Box<dyn HashValue>)> {
-    registry::all()
-        .iter()
-        .filter_map(|descriptor| {
-            registry::parse(descriptor, input, opts)
-                .ok()
-                .map(|value| (*descriptor, value))
         })
         .collect()
 }

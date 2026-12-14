@@ -1,7 +1,7 @@
 //! Static registry of every concrete hash type.
 
 use crate::types::*;
-use crate::{HashTypeDescriptor, ParseError, ParseFn, ParseOptions};
+use crate::{HashTypeDescriptor, HashValue, ParseError, ParseFn, ParseOptions};
 
 /// Every hash type known to this build.
 pub static REGISTRY: &[&HashTypeDescriptor] = &[
@@ -542,6 +542,42 @@ pub fn parse(
     parse(input, opts)
 }
 
+/// A hash type that accepted an input, with the value it parsed.
+pub struct Identified {
+    /// The hash type whose parser accepted the input.
+    pub descriptor: &'static HashTypeDescriptor,
+    /// The parsed value.
+    pub value: Box<dyn HashValue>,
+}
+
+/// Parses `input` with every registered descriptor and returns each match, in
+/// the order of [`all`].
+///
+/// An input that no hash type accepts, including the empty string, gives an
+/// empty `Vec`. Several matches are normal: many serializations, such as a bare
+/// hex digest, fit more than one hash type. `opts` reaches every parser
+/// unchanged, as with [`parse`].
+///
+/// ```
+/// use omniex::ParseOptions;
+/// use omniex::registry;
+///
+/// let matches = registry::identify("8743b52063cd84097a65d1633f5c74f5", &ParseOptions::default());
+/// assert!(matches.iter().any(|found| found.descriptor.slug == "md5"));
+/// assert!(registry::identify("not-a-hash", &ParseOptions::default()).is_empty());
+/// ```
+#[must_use]
+pub fn identify(input: &str, opts: &ParseOptions) -> Vec<Identified> {
+    REGISTRY
+        .iter()
+        .filter_map(|descriptor| {
+            parse(descriptor, input, opts)
+                .ok()
+                .map(|value| Identified { descriptor, value })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -585,6 +621,52 @@ mod tests {
         assert!(by_slug("md5").is_some());
         assert!(by_slug("salted-md5").is_some());
         assert!(by_slug("missing").is_none());
+    }
+
+    fn identified_slugs(input: &str) -> Vec<&'static str> {
+        identify(input, &ParseOptions::default())
+            .iter()
+            .map(|found| found.descriptor.slug)
+            .collect()
+    }
+
+    #[test]
+    fn identify_returns_the_single_matching_type() {
+        let matches = identify(
+            "$1$38652870$DUjsu4TTlTsOe/xxZ05uf/",
+            &ParseOptions::default(),
+        );
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].descriptor.slug, "md5crypt");
+        assert_eq!(
+            matches[0]
+                .value
+                .render_value(&crate::RenderOptions::default()),
+            "$1$38652870$DUjsu4TTlTsOe/xxZ05uf/"
+        );
+    }
+
+    #[test]
+    fn identify_returns_every_match_in_registry_order() {
+        let input = "8743b52063cd84097a65d1633f5c74f5";
+        let expected = all()
+            .iter()
+            .filter(|descriptor| parse(descriptor, input, &ParseOptions::default()).is_ok())
+            .map(|descriptor| descriptor.slug)
+            .collect::<Vec<_>>();
+        let found = identified_slugs(input);
+        assert!(found.len() > 1, "{found:?}");
+        assert!(
+            found.contains(&"md5") && found.contains(&"md4"),
+            "{found:?}"
+        );
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn identify_returns_nothing_for_garbage_or_empty_input() {
+        assert!(identified_slugs("not-a-hash").is_empty());
+        assert!(identified_slugs("").is_empty());
     }
 
     #[test]

@@ -7,6 +7,10 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- Added `registry::identify` and `registry::Identified` to the library API:
+  they return every hash type that parses an input, in registry order, as
+  `omniex identify` does. The README has a new "Using omniex as a library"
+  section covering parse, render, identify, and extract.
 - Auto-detection no longer aborts when one extractor's probe panics: the probe
   is treated as not recognizing the artifact and `omniex extract` prints a
   warning naming the extractor. A panic during extraction is reported as a
