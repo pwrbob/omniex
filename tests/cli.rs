@@ -346,6 +346,30 @@ fn identify_json_is_an_array_of_matches() {
 }
 
 #[test]
+fn identify_json_lists_the_library_matches_in_order() {
+    for input in [MD5_HASH, "$1$38652870$DUjsu4TTlTsOe/xxZ05uf/"] {
+        let output = omniex()
+            .args(["identify", input, "--json"])
+            .output()
+            .expect("command runs");
+        assert!(output.status.success());
+
+        let value: Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
+        let cli = value
+            .as_array()
+            .expect("array")
+            .iter()
+            .map(|entry| entry["slug"].as_str().expect("slug").to_owned())
+            .collect::<Vec<_>>();
+        let library = omniex::registry::identify(input, &omniex::ParseOptions::default())
+            .iter()
+            .map(|found| found.descriptor.slug.to_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(cli, library, "{input}");
+    }
+}
+
+#[test]
 fn identify_flags_ambiguous_input() {
     let output = omniex()
         .args(["identify", "6d4988f143dc3870"])
