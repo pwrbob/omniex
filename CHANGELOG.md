@@ -26,6 +26,9 @@ version is zero, a minor release may change the CLI or a serialization.
   and VMX probes reject such input. `krb5asrep23` no longer panics on values
   without the `user@realm:` account field and rejects them. Cisco-IOS `$9$`
   now requires the `$` between salt and digest.
+- `omniex extract` no longer panics on an Office document whose standard
+  `EncryptionInfo` stream is shorter than its fixed header; it reports the
+  document as truncated.
 
 ## [0.2.3] - 2026-12-02
 

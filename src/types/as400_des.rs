@@ -10,6 +10,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     slug = "as400-des",
     hashcat = [8501],
     john = ["as400-des"],
+    modes_fn = as400_des_modes,
 )]
 pub struct As400Des {
     /// Salt
@@ -21,6 +22,20 @@ pub struct As400Des {
     pub digest: [u8; 8],
 }
 
+pub fn as400_des_modes(value: &As400Des) -> Vec<crate::Mode> {
+    let length = value.salt.len();
+
+    As400Des::DESCRIPTOR
+        .all_modes
+        .iter()
+        .copied()
+        .filter(|mode| match mode {
+            crate::Mode::Hashcat(_) => length <= 8,
+            crate::Mode::John(_) => length <= 10,
+        })
+        .collect()
+}
+
 impl Parse for As400Des {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
@@ -28,6 +43,13 @@ impl Parse for As400Des {
         }
         if let Some(rest) = input.strip_prefix("$as400des$") {
             let fields = parse::split_fields(rest, '*', 2)?;
+            if fields[0].0.len() > 10 {
+                return Err(parse::error(
+                    ParseErrorKind::InvalidLength,
+                    10,
+                    "AS/400 DES user ID must be at most ten characters",
+                ));
+            }
             return Ok(Self {
                 salt: fields[0].0.to_owned(),
                 digest: parse::decode_hex_field::<8>(fields[1].0, fields[1].1, "digest")?,

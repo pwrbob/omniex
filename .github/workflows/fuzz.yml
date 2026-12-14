@@ -1,0 +1,123 @@
+name: Fuzz
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "omniex-core/**"
+      - "fuzz/**"
+      - "Cargo.lock"
+      - "tests/fixtures/artifacts/**"
+      - "scripts/fuzz.sh"
+      - "scripts/fuzz-corpus.sh"
+      - ".github/workflows/fuzz.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "omniex-core/**"
+      - "fuzz/**"
+      - "Cargo.lock"
+      - "tests/fixtures/artifacts/**"
+      - "scripts/fuzz.sh"
+      - "scripts/fuzz-corpus.sh"
+      - ".github/workflows/fuzz.yml"
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds to fuzz each target (at most 3000)
+        required: true
+        default: "600"
+      minimize:
+        description: Minimize the cached corpus after the run
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  # Keep in step with the default in scripts/fuzz.sh.
+  OMNIEX_FUZZ_TOOLCHAIN: nightly-2026-12-01
+  CARGO_FUZZ_VERSION: 0.13.2
+
+jobs:
+  fuzz:
+    name: Fuzz ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [probe_all, extract_by_type, parse_hash]
+    env:
+      FUZZ_SECONDS: ${{ github.event_name == 'schedule' && '900' || github.event_name == 'workflow_dispatch' && inputs.seconds || '60' }}
+      OMNIEX_FUZZ_MINIMIZE: ${{ (github.event_name == 'schedule' || inputs.minimize) && '1' || '0' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install Rust nightly
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.OMNIEX_FUZZ_TOOLCHAIN }}
+
+      - name: Cache cargo-fuzz
+        id: cargo-fuzz
+        uses: actions/cache@v5
+        with:
+          path: ~/.cargo/bin/cargo-fuzz
+          key: ${{ runner.os }}-cargo-fuzz-${{ env.CARGO_FUZZ_VERSION }}-${{ env.OMNIEX_FUZZ_TOOLCHAIN }}
+
+      - name: Install cargo-fuzz
+        if: steps.cargo-fuzz.outputs.cache-hit != 'true'
+        run: cargo "+$OMNIEX_FUZZ_TOOLCHAIN" install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
+
+      - name: Cache Cargo
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            fuzz/target
+          key: ${{ runner.os }}-cargo-fuzz-build-${{ matrix.target }}-${{ env.OMNIEX_FUZZ_TOOLCHAIN }}-${{ hashFiles('Cargo.lock', 'fuzz/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-fuzz-build-${{ matrix.target }}-${{ env.OMNIEX_FUZZ_TOOLCHAIN }}-
+
+      - name: Restore corpus
+        uses: actions/cache/restore@v5
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            fuzz-corpus-${{ matrix.target }}-
+
+      - name: Fuzz
+        run: |
+          export TIMEFORMAT='  [time] %3R s'
+          time scripts/fuzz.sh "${{ matrix.target }}" "$FUZZ_SECONDS"
+
+      - name: Save corpus
+        if: always()
+        uses: actions/cache/save@v5
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload crashes
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}
+          if-no-files-found: ignore

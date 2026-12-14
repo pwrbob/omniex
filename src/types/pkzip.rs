@@ -170,7 +170,7 @@ pub fn pkzip_modes(value: &Pkzip) -> Vec<crate::Mode> {
     let Some(_checksum_size) = fields.next() else {
         return Vec::new();
     };
-    let mut compression = Vec::with_capacity(count);
+    let mut compression = Vec::new();
     let mut checksum_only = true;
     for _ in 0..count {
         let Some(data_type) = fields.next().and_then(|field| field.parse::<u8>().ok()) else {

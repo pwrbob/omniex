@@ -1370,6 +1370,34 @@ fn value_dependent_modes_track_salt_and_key_limits() {
 }
 
 #[test]
+fn as400_des_modes_follow_the_user_id_length() {
+    use omniex::types::As400Des;
+    use omniex::{Mode, Render, Tool};
+
+    let opts = ParseOptions::default();
+    let digest = "CA2E330B2FD1820E";
+
+    let short = As400Des::parse(&format!("$as400des$AAAAAAAA*{digest}"), &opts).unwrap();
+    assert!(short.modes().contains(&Mode::Hashcat(8501)));
+    assert!(short.modes().contains(&Mode::John("as400-des")));
+
+    let long = As400Des::parse(&format!("$as400des$AAAAAAAAAA*{digest}"), &opts).unwrap();
+    assert_eq!(long.modes(), vec![Mode::John("as400-des")]);
+    let hashcat = RenderOptions {
+        tool: Tool::Hashcat,
+        ..RenderOptions::default()
+    };
+    assert!(long.render(&hashcat).is_err());
+
+    let error = As400Des::parse(&format!("$as400des$AAAAAAAAAAA*{digest}"), &opts).unwrap_err();
+    assert_eq!(error.kind, ParseErrorKind::InvalidLength);
+    assert!(
+        As400Des::parse("$as400des$krb5tgs$3$$OPEN3*EC76FC0DEF5B0A83", &opts).is_err(),
+        "fuzz regression: an over-long John user ID must not parse"
+    );
+}
+
+#[test]
 fn pgp_modes_follow_the_string_to_key_and_cipher() {
     use omniex::Mode;
     use omniex::types::Pgp;

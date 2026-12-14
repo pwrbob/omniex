@@ -109,6 +109,11 @@ fn agile_hashes(xml: &str) -> Result<Vec<Office>, ExtractError> {
 }
 
 fn standard_hash(data: &[u8]) -> Result<Office, ExtractError> {
+    if data.len() < 36 {
+        return Err(ExtractError::Invalid(
+            "truncated Office encryption header".to_owned(),
+        ));
+    }
     let mut cursor = data;
     let mut header_len = LittleEndian::read_u32(cursor);
     cursor = &cursor[4..];
