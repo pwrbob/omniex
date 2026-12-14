@@ -299,6 +299,22 @@ writes every failing input to a directory, and `OMNIEX_MUTATION_ITERATIONS`
 changes the number of mutations per fixture (default 16, about 20 s in a
 debug build). Raise it locally for a deeper sweep; keep the default fast.
 
+A second test in the same file damages each fixture systematically instead
+of randomly, and runs only the fixture's own extractor. It truncates the
+fixture at every length up to 256 bytes and at 128 evenly spaced lengths
+beyond that. It also finds the aligned words in the first 64 KiB that look
+like lengths, counts, or offsets (a 32-bit value up to 1 MiB, otherwise a
+16-bit value up to 4 KiB, in either byte order), and shrinks each one in turn
+to 0, 1, 4, 8, 16, 32, half its value, and one less. A nested record that
+ends before the fields its parser reads, such as an Office `EncryptionInfo`
+stream shorter than its fixed header, fails here before fuzzing finds it.
+Each fixture gets about 50 ms, judged from its undamaged run; a slower
+fixture is sampled evenly down to that budget, but never below 16 inputs.
+A failure names the fixture and the damage, for example
+`office/standard.docx u32le@0x4f8=8`, and `OMNIEX_MUTATION_CASE` and
+`OMNIEX_MUTATION_DUMP` apply to it too. The whole pass takes about 10 s in a
+debug build.
+
 ### cargo-fuzz targets
 
 `fuzz/` is a cargo-fuzz crate. It is excluded from the workspace and has its

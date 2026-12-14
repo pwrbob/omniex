@@ -8,6 +8,12 @@
 //! through the fixture's own extractor and every extractor whose probe was
 //! confident, and every extracted value is rendered for both tools.
 //!
+//! A second, systematic pass feeds the fixture's own extractor truncations of
+//! the fixture and length-like fields shrunk to small boundary values, which is
+//! where a nested record shorter than its parser expects shows up. A fixture
+//! whose full set of damaged inputs would exceed the per-fixture time budget,
+//! judged from its undamaged run, is sampled evenly down to that budget.
+//!
 //! A panic, a call slower than the time ceiling, or a single allocation above
 //! the allocation ceiling is a failure. Every failure is reported with its
 //! case, iteration, and seed, and the test fails once at the end. This is the
@@ -19,6 +25,8 @@
 //! - `OMNIEX_MUTATION_ITERATIONS`: mutations per fixture case.
 //! - `OMNIEX_MUTATION_CASE`: run only cases whose label contains this text.
 //! - `OMNIEX_MUTATION_DUMP`: directory that receives every failing input.
+//!
+//! Both tests share the allocation and hang trackers, so they run one at a time.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::RefCell;
@@ -37,6 +45,14 @@ const DEFAULT_ITERATIONS: u64 = 16;
 const ALLOCATION_CEILING: usize = 256 * 1024 * 1024;
 const CALL_CEILING: Duration = Duration::from_secs(5);
 const HANG_LIMIT: Duration = Duration::from_secs(120);
+const FULL_TRUNCATION: usize = 256;
+const TRUNCATION_POINTS: usize = 128;
+const FIELD_WINDOW: usize = 64 * 1024;
+const FIXTURE_BUDGET: Duration = Duration::from_millis(50);
+const MIN_DAMAGED_PER_FIXTURE: usize = 16;
+const SHRUNK: &[u64] = &[0, 1, 4, 8, 16, 32];
+
+static SERIAL: Mutex<()> = Mutex::new(());
 
 /// Counts the largest single allocation so oversized requests fail the test.
 struct CountingAllocator;
@@ -513,6 +529,9 @@ fn run_case(case: &Case, iteration: u64, failures: &mut Vec<String>, dump: Optio
 
 #[test]
 fn mutated_fixtures_do_not_panic_hang_or_allocate_unboundedly() {
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let iterations = std::env::var("OMNIEX_MUTATION_ITERATIONS")
         .ok()
         .and_then(|value| value.parse().ok())
@@ -545,6 +564,206 @@ fn mutated_fixtures_do_not_panic_hang_or_allocate_unboundedly() {
     assert!(
         failures.is_empty(),
         "{} failures over {ran} mutated inputs:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+fn truncation_points(len: usize) -> Vec<usize> {
+    let mut points = (0..len.min(FULL_TRUNCATION)).collect::<Vec<_>>();
+    if len > FULL_TRUNCATION {
+        let stride = ((len - FULL_TRUNCATION) / TRUNCATION_POINTS).max(1);
+        points.extend((FULL_TRUNCATION..len).step_by(stride));
+    }
+    points
+}
+
+fn is_text(data: &[u8]) -> bool {
+    let head = &data[..data.len().min(4096)];
+    let printable = head
+        .iter()
+        .filter(|byte| byte.is_ascii_graphic() || b" \t\r\n".contains(byte))
+        .count();
+    printable * 20 > head.len() * 19
+}
+
+/// Aligned words in the window that look like a length, count, or offset:
+/// a 32-bit value up to 1 MiB, or else a 16-bit value up to 4 KiB, little
+/// endian first.
+fn length_fields(data: &[u8]) -> Vec<(usize, usize, bool, u64)> {
+    let window = &data[..data.len().min(FIELD_WINDOW)];
+    let mut fields = Vec::new();
+    for (index, word) in window.as_chunks::<4>().0.iter().enumerate() {
+        let at = index * 4;
+        let le = u64::from(u32::from_le_bytes(*word));
+        let be = u64::from(u32::from_be_bytes(*word));
+        if (1..=0x10_0000).contains(&le) {
+            fields.push((at, 4, false, le));
+        } else if (1..=0x10_0000).contains(&be) {
+            fields.push((at, 4, true, be));
+        } else {
+            for half in [0, 2] {
+                let pair = [word[half], word[half + 1]];
+                let le = u64::from(u16::from_le_bytes(pair));
+                let be = u64::from(u16::from_be_bytes(pair));
+                if (1..=0x1000).contains(&le) {
+                    fields.push((at + half, 2, false, le));
+                } else if (1..=0x1000).contains(&be) {
+                    fields.push((at + half, 2, true, be));
+                }
+            }
+        }
+    }
+    fields
+}
+
+/// Each length-like field replaced in turn by smaller values, so a nested
+/// record ends before the fields its parser reads.
+fn shrunk_fields(data: &[u8]) -> Vec<(usize, usize, bool, u64)> {
+    if is_text(data) {
+        return Vec::new();
+    }
+    length_fields(data)
+        .into_iter()
+        .flat_map(|(at, width, big_endian, value)| {
+            SHRUNK
+                .iter()
+                .copied()
+                .chain([value - 1, value / 2])
+                .filter(move |candidate| *candidate < value)
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .map(move |candidate| (at, width, big_endian, candidate))
+        })
+        .collect()
+}
+
+enum Damage {
+    Truncate(usize),
+    Field {
+        at: usize,
+        width: usize,
+        big_endian: bool,
+        value: u64,
+    },
+}
+
+impl Damage {
+    fn apply(&self, original: &[u8]) -> (String, Vec<u8>) {
+        match *self {
+            Self::Truncate(len) => (format!("truncated to {len}"), original[..len].to_vec()),
+            Self::Field {
+                at,
+                width,
+                big_endian,
+                value,
+            } => {
+                let mut data = original.to_vec();
+                write_int(&mut data, at, value, width, big_endian);
+                let order = if big_endian { "be" } else { "le" };
+                (format!("u{}{order}@{at:#x}={value}", width * 8), data)
+            }
+        }
+    }
+}
+
+fn damage(data: &[u8]) -> Vec<Damage> {
+    truncation_points(data.len())
+        .into_iter()
+        .map(Damage::Truncate)
+        .chain(
+            shrunk_fields(data)
+                .into_iter()
+                .map(|(at, width, big_endian, value)| Damage::Field {
+                    at,
+                    width,
+                    big_endian,
+                    value,
+                }),
+        )
+        .collect()
+}
+
+fn run_damaged(
+    case: &Case,
+    step: &str,
+    data: Vec<u8>,
+    failures: &mut Vec<String>,
+    dump: Option<&Path>,
+) {
+    let label = format!("{} {step}", case.label);
+    let before = failures.len();
+    let mut artifact = Artifact::from_bytes(case.label.clone(), data.clone());
+    for (role, bytes) in &case.companions {
+        artifact = artifact.with_member(role.clone(), MemorySource::new(bytes.clone()));
+    }
+    guarded(&label, "probe", failures, || {
+        case.extractor.probe(&artifact)
+    });
+    extract_and_render(&label, case.extractor, &artifact, failures);
+    if failures.len() > before
+        && let Some(directory) = dump
+    {
+        let name = format!(
+            "{}-{}",
+            case.label.replace('/', "_"),
+            step.replace(' ', "-")
+        );
+        let _ = std::fs::create_dir_all(directory);
+        let _ = std::fs::write(directory.join(name), &data);
+    }
+}
+
+#[test]
+fn truncated_fixtures_and_shrunk_length_fields_do_not_panic() {
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let filter = std::env::var("OMNIEX_MUTATION_CASE").ok();
+    let dump = std::env::var_os("OMNIEX_MUTATION_DUMP").map(PathBuf::from);
+
+    install_panic_recorder();
+    spawn_watchdog();
+
+    let mut failures = Vec::new();
+    let mut ran = 0;
+    for case in &cases() {
+        if filter
+            .as_deref()
+            .is_some_and(|filter| !case.label.contains(filter))
+        {
+            continue;
+        }
+        let damage = damage(&case.data);
+        let undamaged = (0..3)
+            .map(|_| {
+                let started = Instant::now();
+                run_damaged(
+                    case,
+                    "undamaged",
+                    case.data.clone(),
+                    &mut failures,
+                    dump.as_deref(),
+                );
+                started.elapsed()
+            })
+            .min()
+            .unwrap_or_default();
+        let affordable = usize::try_from(FIXTURE_BUDGET.as_nanos() / undamaged.as_nanos().max(1))
+            .unwrap_or(usize::MAX)
+            .max(MIN_DAMAGED_PER_FIXTURE);
+        let keep = damage.len().min(affordable);
+        for index in 0..keep {
+            let (step, data) = damage[index * damage.len() / keep].apply(&case.data);
+            run_damaged(case, &step, data, &mut failures, dump.as_deref());
+            ran += 1;
+        }
+    }
+    let _ = panic::take_hook();
+
+    assert!(
+        failures.is_empty(),
+        "{} failures over {ran} damaged inputs:\n{}",
         failures.len(),
         failures.join("\n")
     );

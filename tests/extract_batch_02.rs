@@ -262,6 +262,27 @@ fn office_probe_and_negative_inputs() {
 }
 
 #[test]
+fn office_short_standard_encryption_header_is_rejected() {
+    let extractor = extract::by_slug("office").expect("Office extractor");
+    let data = std::fs::read(fixture("office", "standard.docx")).unwrap();
+    let name: Vec<u8> = "EncryptionInfo"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let entry = data
+        .windows(name.len())
+        .position(|window| window == name)
+        .expect("EncryptionInfo directory entry");
+    for size in [8u32, 12, 40, 43, 44] {
+        let mut truncated = data.clone();
+        truncated[entry + 120..entry + 124].copy_from_slice(&size.to_le_bytes());
+        let artifact = Artifact::from_bytes("short-header.docx", truncated);
+        extractor.probe(&artifact);
+        assert!(extractor.extract(&artifact).is_err(), "size {size}");
+    }
+}
+
+#[test]
 fn sheet_protection_extracts_every_worksheet() {
     assert_eq!(
         extracted(
