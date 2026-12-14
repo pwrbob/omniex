@@ -76,8 +76,9 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
 
-  # Builds every test binary once. The conformance and sample jobs run them
-  # from the uploaded nextest archive instead of compiling the workspace again.
+  # Builds every test binary once. The conformance and sample jobs run the few
+  # they need from a nextest archive instead of compiling the workspace again;
+  # archiving only those keeps the artifact small, because nine jobs download it.
   tests:
     name: Workspace tests
     runs-on: ubuntu-24.04
@@ -109,21 +110,32 @@ jobs:
           export TIMEFORMAT='  [time] %3R s'
           time cargo test --workspace --doc --locked
 
-      - name: Archive test binaries
+      - name: Archive conformance tests
         run: |
           export TIMEFORMAT='  [time] %3R s'
-          time cargo nextest archive --workspace --all-targets --locked \
-            --archive-file nextest-archive.tar.zst
+          time cargo nextest archive --package omniex --locked \
+            --test hashcat_conformance \
+            --test john_conformance \
+            --test extract_cracker_e2e \
+            --test extract_real_files \
+            --archive-file conformance-tests.tar.zst
+          ls -l conformance-tests.tar.zst
           mkdir -p bin
           cp target/debug/omniex bin/omniex
 
-      - name: Upload test binaries
+      - name: Upload conformance tests
         uses: actions/upload-artifact@v7
         with:
-          name: test-binaries
-          path: |
-            nextest-archive.tar.zst
-            bin/omniex
+          name: conformance-tests
+          path: conformance-tests.tar.zst
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload omniex binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: omniex-binary
+          path: bin/omniex
           if-no-files-found: error
           retention-days: 1
 
@@ -288,10 +300,10 @@ jobs:
         with:
           tool: nextest@${{ env.NEXTEST_VERSION }}
 
-      - name: Download test binaries
+      - name: Download conformance tests
         uses: actions/download-artifact@v7
         with:
-          name: test-binaries
+          name: conformance-tests
 
       - name: Download hashcat
         uses: actions/download-artifact@v7
@@ -329,7 +341,7 @@ jobs:
           set -o pipefail
           export TIMEFORMAT='  [time] %3R s'
           run_tests() {
-            cargo-nextest nextest run --archive-file nextest-archive.tar.zst \
+            cargo-nextest nextest run --archive-file conformance-tests.tar.zst \
               --workspace-remap . --run-ignored only --no-capture -E "$1"
           }
           time run_tests 'binary(hashcat_conformance)' 2>&1 \
@@ -369,10 +381,10 @@ jobs:
         with:
           tool: nextest@${{ env.NEXTEST_VERSION }}
 
-      - name: Download test binaries
+      - name: Download conformance tests
         uses: actions/download-artifact@v7
         with:
-          name: test-binaries
+          name: conformance-tests
 
       - name: Download John
         uses: actions/download-artifact@v7
@@ -390,7 +402,7 @@ jobs:
         run: |
           export TIMEFORMAT='  [time] %3R s'
           run_tests() {
-            cargo-nextest nextest run --archive-file nextest-archive.tar.zst \
+            cargo-nextest nextest run --archive-file conformance-tests.tar.zst \
               --workspace-remap . --run-ignored only --no-capture -E "$1"
           }
           time run_tests 'binary(john_conformance)'
@@ -434,10 +446,18 @@ jobs:
           uv venv .venv --python python3
           uv pip install --python .venv/bin/python -r requirements-dev.txt
 
-      - name: Download test binaries
+      - name: Download omniex binary
         uses: actions/download-artifact@v7
         with:
-          name: test-binaries
+          name: omniex-binary
+          path: bin
+
+      # Only the fixtures shard runs test binaries: the real-file extractor tests.
+      - name: Download conformance tests
+        if: matrix.shard == 'fixtures'
+        uses: actions/download-artifact@v7
+        with:
+          name: conformance-tests
 
       - name: Download John
         uses: actions/download-artifact@v7
@@ -465,7 +485,7 @@ jobs:
       - name: Run external samples
         env:
           OMNIEX_BIN: ${{ github.workspace }}/bin/omniex
-          OMNIEX_NEXTEST_ARCHIVE: ${{ github.workspace }}/nextest-archive.tar.zst
+          OMNIEX_NEXTEST_ARCHIVE: ${{ matrix.shard == 'fixtures' && format('{0}/conformance-tests.tar.zst', github.workspace) || '' }}
           OMNIEX_JOHN: ${{ github.workspace }}/${{ env.JOHN_DIR }}/run/john
           OMNIEX_JOHN_RUN: ${{ github.workspace }}/${{ env.JOHN_DIR }}/run
           OMNIEX_HASHCAT: ${{ github.workspace }}/${{ env.HASHCAT_DIR }}/hashcat
