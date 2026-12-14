@@ -93,9 +93,12 @@ the same toolchain. Do not use `ubuntu-latest`: it moved to a newer release and
 silently changed the compiler, package versions, and available tooling.
 
 Build dependencies come from `scripts/ci-deps.sh`, which retries the
-`apt-get update` and install pair. GitHub's hosted runners intermittently fail
-to resolve the Ubuntu mirrors; one aborted install for a few kilobytes of
-packages should not fail a job.
+`apt-get update` and install pair. GitHub's hosted runners use
+`azure.archive.ubuntu.com`, and Azure instability has failed jobs several
+times: the mirror stays unreachable for minutes, so retrying it alone does not
+help. After the first failed attempt the script rewrites the runner's apt
+sources to `archive.ubuntu.com` (override with `CI_DEPS_FALLBACK_MIRROR`) and
+retries there.
 
 Job logic lives in scripts, not inline in the workflow, so it can be run
 outside GitHub. `scripts/ci.sh` runs the fast jobs inside the development
