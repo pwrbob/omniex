@@ -39,6 +39,7 @@ impl Parse for Mssql2000 {
                 "MSSQL 2000 body must be 88 hexadecimal digits",
             ));
         }
+        parse::check_ascii(rest, 6, "hash")?;
 
         Ok(Self {
             salt: parse::decode_hex_field::<4>(&rest[..8], 6, "salt")?,

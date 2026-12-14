@@ -33,6 +33,14 @@ impl Parse for CiscoIos9 {
                 "Cisco-IOS $9$ values are 61 characters",
             ));
         }
+        parse::check_ascii(rest, 3, "hash")?;
+        if rest.as_bytes()[14] != b'$' {
+            return Err(parse::error(
+                ParseErrorKind::InvalidCharacter,
+                17,
+                "expected `$` after the Cisco-IOS $9$ salt",
+            ));
+        }
         Ok(Self {
             salt: rest[..14].to_owned(),
             digest: rest[15..].to_owned(),

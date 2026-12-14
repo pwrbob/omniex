@@ -40,6 +40,17 @@ fn vmx_probe_requires_a_supported_key_safe() {
 }
 
 #[test]
+fn vmx_rejects_a_multibyte_character_after_a_percent_escape() {
+    let extractor = extract::by_slug("vmx-keysafe").expect("VMX extractor");
+    let data = Artifact::from_bytes(
+        "escape.vmx",
+        "encryption.keySafe = \"%\u{20ac}\"".as_bytes().to_vec(),
+    );
+    assert_eq!(extractor.probe(&data), Probe::No);
+    assert!(extractor.extract(&data).is_err());
+}
+
+#[test]
 fn vmx_extracts_the_john_serialization() {
     let extractor = extract::by_slug("vmx-keysafe").expect("VMX extractor");
     let hashes = extractor

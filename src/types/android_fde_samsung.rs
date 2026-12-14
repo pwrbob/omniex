@@ -36,6 +36,7 @@ impl Parse for AndroidFdeSamsung {
                 "Android Samsung DEK values are 160 hex characters",
             ));
         }
+        parse::check_ascii(input, 0, "hash")?;
         Ok(Self {
             salt: parse::decode_hex(&input[..64], 0)?,
             digest: parse::decode_hex_field::<32>(&input[64..128], 64, "digest")?,

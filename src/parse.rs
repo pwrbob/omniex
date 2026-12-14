@@ -198,6 +198,18 @@ pub fn check_text_length(
     Ok(())
 }
 
+/// Rejects non-ASCII text before it is sliced at fixed byte offsets.
+pub fn check_ascii(value: &str, base: usize, field: &str) -> Result<(), ParseError> {
+    match value.bytes().position(|byte| !byte.is_ascii()) {
+        Some(index) => Err(error(
+            ParseErrorKind::InvalidCharacter,
+            base + index,
+            format!("{field} must be ASCII"),
+        )),
+        None => Ok(()),
+    }
+}
+
 /// Validates that a field is hexadecimal and has an even number of digits.
 pub fn check_hex(value: &str, base: usize, field: &str) -> Result<(), ParseError> {
     if !value.len().is_multiple_of(2) {

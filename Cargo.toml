@@ -4,7 +4,7 @@ members = ["omniex-core", "omniex-macros"]
 exclude = ["tmp"]
 
 [workspace.package]
-version = "0.2.2"
+version = "0.2.3"
 edition = "2024"
 rust-version = "1.90"
 license = "MIT"
@@ -34,6 +34,7 @@ categories.workspace = true
 base64 = "0.22"
 byteorder = "1"
 clap = { version = "4", features = ["derive"] }
+clap_complete = { version = "=4.6.7", features = ["unstable-dynamic"] }
 comfy-table = "7"
 hex = "0.4"
 lzma-rs = { version = "0.3", features = ["raw_decoder"] }
@@ -55,3 +56,6 @@ assert_cmd = "2"
 predicates = "3"
 toml = "=1.1.8"
 trybuild = "1"
+
+[profile.release]
+overflow-checks = true

@@ -39,6 +39,7 @@ impl Parse for Drupal7 {
                 "Drupal7 values are 55 characters",
             ));
         }
+        parse::check_ascii(rest, 3, "hash")?;
 
         Ok(Self {
             cost: rest[..1].to_owned(),

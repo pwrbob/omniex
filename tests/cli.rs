@@ -290,12 +290,85 @@ fn extract_supports_human_output_and_validates_full() {
 }
 
 #[test]
+fn extract_reports_irm_protected_office_documents() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/artifacts/office/agile-2010.docx");
+    let mut data = std::fs::read(source).expect("read fixture");
+    let needle = "EncryptionInfo"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect::<Vec<_>>();
+    let replacement = "EncryptionInfX"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect::<Vec<_>>();
+    let offset = data
+        .windows(needle.len())
+        .position(|window| window == needle)
+        .expect("EncryptionInfo directory entry");
+    data[offset..offset + needle.len()].copy_from_slice(&replacement);
+
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("irm.docx");
+    std::fs::write(&path, data).expect("write fixture");
+
+    omniex()
+        .arg("extract")
+        .arg(&path)
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains(
+            "Information Rights Management (IRM/Purview)",
+        ))
+        .stderr(predicate::str::contains("irm.docx").not());
+}
+
+#[test]
+fn extract_reports_certificate_encrypted_pdfs() {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("pubsec.pdf");
+    std::fs::write(
+        &path,
+        b"%PDF-1.7\n1 0 obj\n<< /Filter /Adobe.PubSec /SubFilter /adbe.pkcs7.s5 /V 5 /R 6 /Recipients [ ] >>\nendobj\ntrailer\n<< /Encrypt 1 0 R /ID [<00112233445566778899aabbccddeeff> <00112233445566778899aabbccddeeff>] >>\n%%EOF\n",
+    )
+    .expect("write fixture");
+
+    omniex()
+        .arg("extract")
+        .arg(&path)
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains(
+            "certificate encryption (Adobe.PubSec)",
+        ))
+        .stderr(predicate::str::contains("pubsec.pdf").not());
+}
+
+#[test]
 fn extract_reports_that_no_extractor_exists() {
     omniex()
         .args(["extract", "artifact.bin", "--type", "chacha20"])
         .assert()
         .code(1)
         .stderr(predicate::str::contains("no extractor is registered"));
+}
+
+#[test]
+fn extract_json_envelope_does_not_duplicate_fields() {
+    let artifact = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/artifacts/dpapi/masterkey.bin");
+    let output = omniex()
+        .args(["extract", "--type", "dpapi"])
+        .arg(&artifact)
+        .args(["--format", "json"])
+        .output()
+        .expect("command runs");
+    assert!(output.status.success());
+
+    let value: Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
+    assert_eq!(value["command"], "extract");
+    let entry = &value["results"][0];
+    assert_eq!(entry["type"], "dpapi");
+    assert!(entry["hash"].is_string());
+    assert!(entry.get("fields").is_none());
 }
 
 #[test]
@@ -560,4 +633,191 @@ fn parse_rejects_rendering_for_an_unsupported_tool() {
         .code(1)
         .stdout("")
         .stderr(predicate::str::contains("no compatible John format"));
+}
+
+fn hostile_artifact(slug: &str, file: &str, needle: &str, replacement: &str) -> std::path::PathBuf {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/artifacts")
+        .join(slug)
+        .join(file);
+    let text = std::fs::read_to_string(source).expect("read fixture");
+    assert!(text.contains(needle), "fixture contains `{needle}`");
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("hostile-{file}"));
+    std::fs::write(&path, text.replacen(needle, replacement, 1)).expect("write fixture");
+    path
+}
+
+#[test]
+fn extract_rejects_control_characters_from_artifact_text() {
+    let cases = [
+        (
+            "clipperz",
+            hostile_artifact(
+                "clipperz",
+                "sample.html",
+                "alice@example.com",
+                "alice\x1b]0;PWNED\x07\x1b[2J\nINJECTED:$dummy$",
+            ),
+            "contains control character U+001B",
+        ),
+        (
+            "putty",
+            hostile_artifact(
+                "putty",
+                "key.ppk",
+                "Comment: omniex-test",
+                "Comment: x\x1b]8;;http://evil.example/\x07click\x1b]8;;\x07\x1b[1A\x1b[2K",
+            ),
+            "contains control character U+001B",
+        ),
+    ];
+
+    for (slug, path, message) in &cases {
+        for detected in [false, true] {
+            for format in ["hash", "json", "human"] {
+                let mut command = omniex();
+                command.arg("extract").arg(path);
+                if !detected {
+                    command.args(["--type", slug]);
+                }
+                let output = command
+                    .args(["--format", format, "--tool", "john"])
+                    .output()
+                    .expect("run omniex");
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                assert_eq!(output.status.code(), Some(1), "{slug} {format}: {stderr}");
+                assert!(output.stdout.is_empty(), "{slug} {format} wrote output");
+                assert!(stderr.contains(message), "{slug} {format}: {stderr}");
+                assert!(!stderr.contains('\x1b'), "{slug} {format}: raw escape");
+                assert_eq!(stderr.lines().count(), 1, "{slug} {format}: {stderr}");
+            }
+        }
+    }
+}
+
+#[test]
+fn extract_escapes_control_characters_in_the_artifact_path() {
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("hostile-paths");
+    std::fs::create_dir_all(&directory).expect("create directory");
+
+    let unknown = directory.join("evil\x1b]0;title\x07\x1b[2J\nline.zzz");
+    std::fs::write(&unknown, b"not a recognized artifact").expect("write artifact");
+    let output = omniex()
+        .arg("extract")
+        .arg(&unknown)
+        .output()
+        .expect("run omniex");
+    let stderr = String::from_utf8(output.stderr).expect("UTF-8 stderr");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr.contains(r"evil\u{1b}]0;title\u{7}\u{1b}[2J\nline.zzz"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains(['\x1b', '\x07']));
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/artifacts/dpapi/masterkey.bin");
+    let masterkey = directory.join("key\x1b[31m\u{9b}2J.bin");
+    std::fs::copy(source, &masterkey).expect("copy artifact");
+    let output = omniex()
+        .args(["extract", "--type", "dpapi"])
+        .arg(&masterkey)
+        .args(["--format", "human"])
+        .output()
+        .expect("run omniex");
+    let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
+    assert!(output.status.success());
+    assert!(stdout.contains(r"key\u{1b}[31m\u{9b}2J.bin"), "{stdout}");
+    assert!(!stdout.contains(['\x1b', '\u{9b}']));
+}
+
+#[test]
+fn parse_escapes_control_characters_and_never_renders_them() {
+    let input = "3d83c8e717ff0e7ecfe187f088d69954:a\x1b[2Jb";
+
+    omniex()
+        .args(["parse", input, "--type", "salted-md5", "--format", "hash"])
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr("omniex: serialization contains control character U+001B at byte 34\n");
+
+    let output = omniex()
+        .args(["parse", input, "--type", "salted-md5"])
+        .output()
+        .expect("run omniex");
+    let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
+    assert!(output.status.success());
+    assert!(stdout.contains(r"a\u{1b}[2Jb"), "{stdout}");
+    assert!(!stdout.contains('\x1b'));
+
+    omniex()
+        .args(["parse", "nothing\x1b[2J"])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains(r"nothing\u{1b}[2J"))
+        .stderr(predicate::str::contains("\x1b").not());
+}
+
+#[cfg(unix)]
+#[test]
+fn extract_rejects_fifo_inputs_without_blocking() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli-fifo");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let fifo = dir.join("input.bin");
+    let status = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let timeout = std::time::Duration::from_secs(30);
+
+    omniex()
+        .arg("extract")
+        .arg(&fifo)
+        .timeout(timeout)
+        .assert()
+        .failure()
+        .stdout("")
+        .stderr(predicate::str::contains("not a regular file"));
+
+    let companion = format!("salt={}", fifo.display());
+    omniex()
+        .args([
+            "extract",
+            "Cargo.toml",
+            "--type",
+            "kwallet",
+            "--companion",
+            &companion,
+        ])
+        .timeout(timeout)
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("cannot read companion"))
+        .stderr(predicate::str::contains("not a regular file"));
+}
+
+#[test]
+fn extract_rejects_a_directory_input() {
+    omniex()
+        .args(["extract", "src"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("not a regular file"));
+}
+
+#[test]
+fn extract_survives_reversed_json_braces_during_auto_detection() {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("reversed-braces.txt");
+    std::fs::write(&path, "note } then {").unwrap();
+    omniex()
+        .arg("extract")
+        .arg(&path)
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("no extractor recognized"))
+        .stderr(predicate::str::contains("panicked").not());
 }

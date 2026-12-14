@@ -1890,3 +1890,86 @@ fn john_only_container_types_require_their_serialization() {
         }
     }
 }
+
+#[test]
+fn fixed_offset_types_reject_a_multibyte_character_at_a_field_boundary() {
+    let slugs = [
+        "android-fde-samsung",
+        "aruba-sha1",
+        "cisco-ios9",
+        "cisco-ise-sha256",
+        "citrix-netscaler-pbkdf2-sha256",
+        "citrix-netscaler-sha1",
+        "citrix-netscaler-sha512",
+        "cram-md5-dovecot",
+        "drupal7",
+        "hmailserver",
+        "krb5pa23",
+        "macos-sha1",
+        "macos-sha512",
+        "mssql-2000",
+        "mssql-2005",
+        "mssql-2012",
+        "phpass",
+        "phpass-md5",
+        "pwsafe-v2",
+        "pwsafe-v3",
+        "ssha1-aix",
+        "ssha256-aix",
+        "ssha512-aix",
+        "sybase-ase",
+        "truecrypt-legacy",
+        "veracrypt-legacy",
+        "wordpress-bcrypt",
+    ];
+    for slug in slugs {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        let vector = vector_for(descriptor).expect("vector");
+        let text = vector.hashcat[0].text();
+        let start = if matches!(slug, "krb5pa23" | "wordpress-bcrypt") {
+            text.rfind('$').expect("fixed-length tail") + 1
+        } else {
+            0
+        };
+        for index in start..text.len() - 1 {
+            let mutated = format!("{}\u{e9}{}", &text[..index], &text[index + 2..]);
+            assert!(
+                registry::parse(descriptor, &mutated, &ParseOptions::default()).is_err(),
+                "`{slug}` accepted `{mutated}`"
+            );
+        }
+    }
+}
+
+#[test]
+fn aix_ssha_rejects_a_multibyte_character_in_the_exponent() {
+    for (slug, input) in [
+        (
+            "ssha1-aix",
+            "{ssha1}0\u{e9}$5586485655847243$V5f1Ff1y4dr7AWeVSSdv6N52..Y",
+        ),
+        ("ssha256-aix", "{ssha256}\u{e9}$2715084824104660$x"),
+        ("ssha512-aix", "{ssha512}\u{20ac}$4653718755856803$x"),
+    ] {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        let error = registry::parse(descriptor, input, &ParseOptions::default())
+            .err()
+            .expect("non-digit exponent is rejected");
+        assert_eq!(error.kind, ParseErrorKind::InvalidCharacter, "{slug}");
+    }
+}
+
+#[test]
+fn krb5asrep23_requires_the_account_separator() {
+    let descriptor = registry::by_slug("krb5asrep23").expect("registered");
+    for input in [
+        "$krb5asrep$23$7ac7a*090a6e36e$RAR3+*0*45109af8ab2f297a*090e13181d22272c3(363b40454a4f54",
+        "$krb5asrep$23$3e156ada591263b8aab0965f5aebd837$007497cb51b6c8116d6407a782ea0e1c",
+        "$krb5asrep$23$user$realm",
+    ] {
+        assert!(
+            registry::parse(descriptor, input, &ParseOptions::default()).is_err(),
+            "accepted `{input}`"
+        );
+    }
+}

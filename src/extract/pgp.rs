@@ -135,10 +135,14 @@ impl Extractor for PgpExtractor {
             Ok(data) => data,
             Err(error) => return Probe::maybe(error.to_string()),
         };
+        let (framed, framing_error) = match check_framing(&data) {
+            Ok(()) => (data.as_slice(), None),
+            Err(error) => (&data[..error.offset], Some(error)),
+        };
 
         let mut saw_packet = false;
         let mut saw_symmetric_session = false;
-        for packet in PacketParser::new(data.as_slice()) {
+        for packet in PacketParser::new(framed) {
             match packet {
                 Ok(Packet::SecretKey(_) | Packet::SecretSubkey(_)) => {
                     return Probe::yes("OpenPGP secret-key packet");
@@ -159,7 +163,12 @@ impl Extractor for PgpExtractor {
                 Err(_) => return Probe::No,
             }
         }
-        Probe::No
+        match framing_error {
+            Some(error) if armored || saw_packet => {
+                Probe::maybe(format!("invalid OpenPGP packet: {error}"))
+            }
+            _ => Probe::No,
+        }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
@@ -170,6 +179,8 @@ impl Extractor for PgpExtractor {
             return Ok(vec![Box::new(hash) as Box<dyn HashValue>]);
         }
         let data = dearmor(&data)?;
+        check_framing(&data)
+            .map_err(|error| ExtractError::Invalid(format!("invalid OpenPGP packet: {error}")))?;
         let mut hashes = Vec::new();
         let mut pending_symmetric = None;
 
@@ -298,6 +309,80 @@ fn symmetric_hash(session: SymmetricSession, usage: u8, data: &[u8]) -> Result<P
     })
 }
 
+struct FramingError {
+    offset: usize,
+    reason: &'static str,
+}
+
+impl std::fmt::Display for FramingError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{} at offset {}", self.reason, self.offset)
+    }
+}
+
+/// Walks the RFC 9580 section 4.2 packet framing so that no header can make
+/// the `pgp` crate allocate a body larger than the input that remains.
+fn check_framing(data: &[u8]) -> Result<(), FramingError> {
+    let mut pos = 0;
+    while pos < data.len() {
+        let offset = pos;
+        let fail = |reason| FramingError { offset, reason };
+        let tag = data[pos];
+        pos += 1;
+        if tag & 0x80 == 0 {
+            return Err(fail("missing packet tag marker"));
+        }
+        if tag & 0x40 == 0 {
+            let width = match tag & 3 {
+                0 => 1,
+                1 => 2,
+                2 => 4,
+                _ => return Ok(()),
+            };
+            let len = data
+                .get(pos..pos + width)
+                .ok_or_else(|| fail("truncated packet header"))?
+                .iter()
+                .fold(0usize, |len, byte| len << 8 | usize::from(*byte));
+            pos = body_end(data, pos + width, len)
+                .ok_or_else(|| fail("packet length exceeds the input"))?;
+            continue;
+        }
+        loop {
+            let (len, partial, next) =
+                new_length(data, pos).ok_or_else(|| fail("truncated packet header"))?;
+            pos =
+                body_end(data, next, len).ok_or_else(|| fail("packet length exceeds the input"))?;
+            if !partial {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn new_length(data: &[u8], pos: usize) -> Option<(usize, bool, usize)> {
+    let first = usize::from(*data.get(pos)?);
+    match first {
+        0..=191 => Some((first, false, pos + 1)),
+        192..=223 => {
+            let second = usize::from(*data.get(pos + 1)?);
+            Some((((first - 192) << 8) + 192 + second, false, pos + 2))
+        }
+        224..=254 => Some((1 << (first & 0x1f), true, pos + 1)),
+        _ => {
+            let bytes = data.get(pos + 1..pos + 5)?;
+            let len = u32::from_be_bytes(bytes.try_into().ok()?);
+            Some((usize::try_from(len).ok()?, false, pos + 5))
+        }
+    }
+}
+
+fn body_end(data: &[u8], start: usize, len: usize) -> Option<usize> {
+    let end = start.checked_add(len)?;
+    (end <= data.len()).then_some(end)
+}
+
 const ARMOR_BEGIN: &[u8] = b"-----BEGIN PGP ";
 
 fn armor_start(data: &[u8]) -> Option<usize> {
@@ -420,5 +505,56 @@ fn symmetric_algorithm(algorithm: pgp::crypto::sym::SymmetricKeyAlgorithm) -> u8
         SymmetricKeyAlgorithm::Camellia192 => 12,
         SymmetricKeyAlgorithm::Camellia256 => 13,
         _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn offset(data: &[u8]) -> Option<usize> {
+        check_framing(data).err().map(|error| error.offset)
+    }
+
+    #[test]
+    fn framing_accepts_every_length_encoding() {
+        let mut data = vec![0xb4, 0x02, 0xaa, 0xbb];
+        data.extend_from_slice(&[0xb5, 0x00, 0x01, 0xcc]);
+        data.extend_from_slice(&[0xb6, 0x00, 0x00, 0x00, 0x00]);
+        data.extend_from_slice(&[0xcd, 0x01, 0xdd]);
+        data.extend_from_slice(&[0xcd, 0xc0, 0x00]);
+        data.extend(std::iter::repeat_n(0, 192));
+        data.extend_from_slice(&[0xcd, 0xff, 0x00, 0x00, 0x00, 0x01, 0xee]);
+        data.push(0xcb);
+        data.push(0xe9);
+        data.extend(std::iter::repeat_n(0, 512));
+        data.push(0xe0);
+        data.push(0);
+        data.push(0x01);
+        data.push(0);
+        data.extend_from_slice(&[0xab, 0x01, 0x02, 0x03]);
+        assert_eq!(offset(&data), None);
+        assert_eq!(offset(&[]), None);
+    }
+
+    #[test]
+    fn framing_rejects_lengths_beyond_the_input() {
+        assert_eq!(offset(&[0xfe, 0xff, 0x38, 0x38, 0x39, 0x62, 0x00]), Some(0));
+        assert_eq!(offset(&[0xaa, 0x3a, 0xaa, 0xaa, 0xaa, 0x00]), Some(0));
+        assert_eq!(offset(&[0xb4, 0x01, 0x00, 0xb4, 0x02, 0x00]), Some(3));
+        assert_eq!(offset(&[0xcd, 0xc1, 0x00, 0x00]), Some(0));
+        assert_eq!(offset(&[0xcb, 0xfe, 0x00, 0x00]), Some(0));
+        let mut partial = vec![0xcb, 0xe9];
+        partial.extend(std::iter::repeat_n(0, 512));
+        partial.push(0xfe);
+        assert_eq!(offset(&partial), Some(0));
+    }
+
+    #[test]
+    fn framing_rejects_truncated_and_untagged_headers() {
+        assert_eq!(offset(&[0xb6, 0x00, 0x00]), Some(0));
+        assert_eq!(offset(&[0xcd, 0xff, 0x00]), Some(0));
+        assert_eq!(offset(&[0xcd]), Some(0));
+        assert_eq!(offset(&[0xb4, 0x00, 0x7f]), Some(2));
     }
 }

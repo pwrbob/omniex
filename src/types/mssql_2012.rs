@@ -35,6 +35,7 @@ impl Parse for Mssql2012 {
                 "MSSQL 2012 body must be 136 hexadecimal digits",
             ));
         }
+        parse::check_ascii(rest, 6, "hash")?;
 
         Ok(Self {
             salt: parse::decode_hex_field::<4>(&rest[..8], 6, "salt")?,

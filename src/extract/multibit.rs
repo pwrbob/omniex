@@ -16,7 +16,7 @@ fn decoded_key(data: &[u8]) -> Option<Vec<u8>> {
     if compact.len() < 64 {
         return None;
     }
-    STANDARD.decode(&compact[..64]).ok()
+    STANDARD.decode(&compact.as_bytes()[..64]).ok()
 }
 
 impl Extractor for MultibitKeyExtractor {

@@ -39,6 +39,16 @@ fn multibit_probes_distinguish_key_and_hd_files() {
 }
 
 #[test]
+fn multibit_probe_rejects_a_multibyte_character_at_the_key_boundary() {
+    let key = extract::by_slug("multibit").expect("MultiBit key extractor");
+    let text = format!("{}\u{e9}{}", "A".repeat(63), "A".repeat(8));
+    assert_eq!(
+        key.probe(&Artifact::from_bytes("wallet.key", text.into_bytes())),
+        Probe::No
+    );
+}
+
+#[test]
 fn multibit_extracts_classic_and_hd_serializations() {
     let key = extract::by_slug("multibit").expect("MultiBit key extractor");
     let hashes = key

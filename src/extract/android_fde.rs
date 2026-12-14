@@ -16,11 +16,9 @@ const SCAN_CHUNK: usize = 64 * 1024;
 const SUPPORTED_CIPHER: &str = "aes256/cbc-essiv:sha256";
 
 fn read(source: &dyn ReadAt, offset: u64, len: usize) -> Result<Vec<u8>, ExtractError> {
-    let mut data = vec![0; len];
     source
-        .read_exact_at(offset, &mut data)
-        .map_err(|error| ExtractError::Invalid(format!("cannot read Android FDE data: {error}")))?;
-    Ok(data)
+        .read_vec(offset, len as u64)
+        .map_err(|error| ExtractError::Invalid(format!("cannot read Android FDE data: {error}")))
 }
 
 fn footer_offsets(source: &dyn ReadAt, from: u64) -> Result<Vec<u64>, ExtractError> {

@@ -113,3 +113,114 @@ fn kwallet_extracts_a_modern_salted_wallet_with_its_sidecar() {
             .trim_end()
     );
 }
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(fixture("modern.kwl"), dir.join("wallet.kwl")).unwrap();
+    dir
+}
+
+#[test]
+fn kwallet_reports_the_attached_sidecar() {
+    omniex()
+        .arg("extract")
+        .arg(fixture("modern.kwl"))
+        .args(["--type", "kwallet", "--tool", "john"])
+        .assert()
+        .success()
+        .stderr(predicates::str::contains("modern.salt as companion `salt`"));
+}
+
+#[cfg(unix)]
+#[test]
+fn kwallet_does_not_attach_a_symlinked_sidecar() {
+    let dir = scratch("kwallet-symlinked-salt");
+    std::os::unix::fs::symlink(fixture("modern.salt"), dir.join("wallet.salt")).unwrap();
+
+    let (artifact, notices) = Artifact::open_file(&dir.join("wallet.kwl")).unwrap();
+    assert!(artifact.member("salt").is_none());
+    assert_eq!(notices.len(), 1);
+    assert!(
+        notices[0]
+            .skipped
+            .as_deref()
+            .unwrap()
+            .contains("symbolic link")
+    );
+
+    omniex()
+        .arg("extract")
+        .arg(dir.join("wallet.kwl"))
+        .args(["--type", "kwallet"])
+        .assert()
+        .failure()
+        .stdout("")
+        .stderr(predicates::str::contains("symbolic links are not attached"))
+        .stderr(predicates::str::contains("missing KWallet .salt sidecar"));
+
+    omniex()
+        .arg("extract")
+        .arg(dir.join("wallet.kwl"))
+        .args(["--type", "kwallet", "--tool", "john", "--companion"])
+        .arg(format!("salt={}", dir.join("wallet.salt").display()))
+        .assert()
+        .success()
+        .stdout(std::fs::read_to_string(fixture("modern.hash")).unwrap());
+}
+
+#[test]
+fn kwallet_does_not_attach_an_oversized_sidecar() {
+    let dir = scratch("kwallet-oversized-salt");
+    let salt = dir.join("wallet.salt");
+    let file = std::fs::File::create(&salt).unwrap();
+    file.set_len(extract::IMPLICIT_COMPANION_LIMIT + 1).unwrap();
+
+    let (artifact, notices) = Artifact::open_file(&dir.join("wallet.kwl")).unwrap();
+    assert!(artifact.member("salt").is_none());
+    assert!(notices[0].skipped.as_deref().unwrap().contains("limit"));
+
+    file.set_len(extract::IMPLICIT_COMPANION_LIMIT).unwrap();
+    let (artifact, notices) = Artifact::open_file(&dir.join("wallet.kwl")).unwrap();
+    assert!(artifact.member("salt").is_some());
+    assert_eq!(notices[0].skipped, None);
+}
+
+#[cfg(unix)]
+#[test]
+fn kwallet_does_not_attach_a_fifo_sidecar() {
+    let dir = scratch("kwallet-fifo-salt");
+    let status = std::process::Command::new("mkfifo")
+        .arg(dir.join("wallet.salt"))
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    omniex()
+        .arg("extract")
+        .arg(dir.join("wallet.kwl"))
+        .args(["--type", "kwallet"])
+        .timeout(std::time::Duration::from_secs(30))
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("not a regular file"))
+        .stderr(predicates::str::contains("missing KWallet .salt sidecar"));
+}
+
+#[test]
+fn kwallet_explicit_companion_replaces_the_implicit_sidecar() {
+    let dir = scratch("kwallet-explicit-salt");
+    std::fs::write(dir.join("wallet.salt"), b"wrong").unwrap();
+    let artifact = Artifact::from_file(&dir.join("wallet.kwl"))
+        .unwrap()
+        .with_member(
+            "salt",
+            extract::FileSource::open(&fixture("modern.salt")).unwrap(),
+        );
+    assert_eq!(artifact.members().len(), 2);
+    assert_eq!(
+        artifact.member("salt").unwrap().len(),
+        std::fs::metadata(fixture("modern.salt")).unwrap().len()
+    );
+}

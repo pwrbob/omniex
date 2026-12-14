@@ -50,6 +50,11 @@ fn transit_message(value: &Value) -> Option<&str> {
 
 fn parse_message(text: &str) -> Result<Terra, ExtractError> {
     let trimmed = text.trim();
+    if !trimmed.is_ascii() {
+        return Err(ExtractError::Invalid(
+            "Terra encrypted key is not ASCII".to_owned(),
+        ));
+    }
     if trimmed.len() < 64 {
         return Err(ExtractError::Invalid(
             "Terra encrypted key is too short".to_owned(),

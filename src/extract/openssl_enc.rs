@@ -84,11 +84,9 @@ struct Payload {
 }
 
 fn read_range(source: &dyn ReadAt, offset: u64, length: u64) -> Result<Vec<u8>, ExtractError> {
-    let mut data = vec![0; usize::try_from(length).unwrap_or(usize::MAX)];
     source
-        .read_exact_at(offset, &mut data)
-        .map_err(|error| ExtractError::Invalid(format!("cannot read OpenSSL payload: {error}")))?;
-    Ok(data)
+        .read_vec(offset, length)
+        .map_err(|error| ExtractError::Invalid(format!("cannot read OpenSSL payload: {error}")))
 }
 
 fn envelope(artifact: &Artifact) -> Result<Payload, ExtractError> {

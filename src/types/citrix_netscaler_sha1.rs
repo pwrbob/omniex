@@ -33,6 +33,7 @@ impl Parse for CitrixNetScalerSha1 {
                 "Citrix NetScaler SHA1 values are 49 characters",
             ));
         }
+        parse::check_ascii(input, 0, "hash")?;
         if !input.starts_with('1') {
             return Err(parse::error(
                 ParseErrorKind::InvalidCharacter,

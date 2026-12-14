@@ -39,22 +39,12 @@ impl Parse for Krb5AsRep23 {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$krb5asrep$23$", 0)?;
-        let (username, realm, rest, rest_offset) = if rest.contains(':') {
-            let (account, rest, rest_offset) = parse::split_once(rest, ':', 14)?;
-            let (username, realm) = account.split_once('@').unwrap_or((account, ""));
-            (username.to_owned(), realm.to_owned(), rest, rest_offset)
-        } else {
-            let fields = parse::split_fields(rest, '$', 2)?;
-            let username = fields[0].0.to_owned();
-            let realm = fields[1].0.to_owned();
-            let rest_offset = fields[1].1 + realm.len() + 1;
-            let rest = &rest[rest_offset..];
-            (username, realm, rest, rest_offset)
-        };
+        let (account, rest, rest_offset) = parse::split_once(rest, ':', 14)?;
+        let (username, realm) = account.split_once('@').unwrap_or((account, ""));
         let (checksum, ciphertext, ciphertext_offset) = parse::split_once(rest, '$', rest_offset)?;
         Ok(Self {
-            username,
-            realm,
+            username: username.to_owned(),
+            realm: realm.to_owned(),
             checksum: parse::decode_hex_field::<16>(checksum, rest_offset, "checksum")?,
             ciphertext: parse::decode_hex(ciphertext, ciphertext_offset)?,
         })

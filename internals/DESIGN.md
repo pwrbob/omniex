@@ -228,6 +228,17 @@ omniex extract <artifact> [--type <slug>|--all] [--format human|hash|json] [--to
   detection time stays bounded regardless of artifact size. Probes inspect
   signatures, headers, and tails rather than reading the artifact; a fixture
   test checks that detection reads a bounded number of bytes.
+- The read budget does not limit what compressed data expands to. Extractors
+  that decompress ZIP entries, LZMA streams, or similar data read through the
+  helpers in `src/extract/bounded.rs` with a per-site output limit, or stream
+  the output with constant memory and a scan limit, and fail with
+  `ExtractError::Invalid` rather than buffering past it.
+- A probe that panics is a bug, but it must not stop detection for every other
+  format. `extract::detect` catches it, treats it as `Probe::No`, and reports
+  the extractor; the CLI prints one warning per panicking probe. A panic in
+  `extract` becomes a normal error with exit code `1`. Release builds keep
+  `overflow-checks` on, so arithmetic overflow on hostile input is caught this
+  way instead of wrapping into a wrong offset. Do not set `panic = "abort"`.
 - `extract --opt NAME[=VALUE]` passes an extractor-specific option. Each
   extractor declares its options through `Extractor::options`; the CLI rejects
   unknown names, missing values, and values supplied to flags. `show` prints
@@ -238,7 +249,15 @@ omniex extract <artifact> [--type <slug>|--all] [--format human|hash|json] [--to
   extractor declares through `Extractor::companions`. It may be repeated, and
   `show` marks the companions extraction requires. Missing or unknown role
   names are usage errors, and an artifact that needs a companion fails rather
-  than guessing its parameters.
+  than guessing its parameters. An explicit companion may follow symlinks but
+  must be a regular file, and it replaces an implicit sibling with the same
+  role.
+- `Artifact::open_file` attaches `<artifact>.salt`, `<artifact>.keyfile`, and
+  `<artifact>.key` only when they are regular files that are not symlinks and
+  are at most `IMPLICIT_COMPANION_LIMIT` (1 MiB). A hostile archive must not be
+  able to point a sidecar at an unrelated local file, a FIFO, or a device and
+  have its bytes copied into a hash. The CLI reports every attached or ignored
+  sibling on stderr. The artifact itself must also be a regular file.
 - `extract` values whose payload streams from the artifact, such as a PKZIP
   data record above hashcat's 320 KiB limit, require `--format hash`; JSON and
   human output reject them instead of buffering the payload.
@@ -261,6 +280,14 @@ omniex extract <artifact> [--type <slug>|--all] [--format human|hash|json] [--to
   in the envelope. See [`JSON.md`](JSON.md).
 - `parse --format hash` prints only the rendered hash, which keeps it usable in
   a pipeline.
+- Shell completion is environment-activated, not a subcommand. With
+  `COMPLETE=<shell>` set, `omniex` writes a completion script for that shell
+  (bash, zsh, fish, elvish, powershell) and exits 0; the script is sourced at
+  shell startup and re-invokes the binary at completion time, so candidates
+  always match the installed build. With `COMPLETE` unset or set to `0`, the
+  CLI is unchanged. Candidates come from the same command definition, the
+  registry's slugs for `--type` and `show`, and `ValueHint::FilePath` for
+  artifact and `--file` arguments. An unknown shell name is a usage error.
 
 ## Extraction
 
@@ -285,16 +312,20 @@ pub trait Extractor: Sync {
 
 Probing and extraction are separate. `Probe::Yes` requires evidence such as a
 file signature or a validated structure. `Probe::Maybe` covers formats without a
-reliable signature. An extractor that accepts arbitrary bytes must not claim
-`Yes`, because that would make every input look recognized.
+reliable signature. `Probe::Unsupported` reports a format the extractor
+recognizes but cannot turn into a hash, such as a document whose key is held by
+a service; the CLI prints that reason instead of a candidate list. An extractor
+that accepts arbitrary bytes must not claim `Yes`, because that would make every
+input look recognized.
 
 An extractor is registered once in `EXTRACTORS`. `--type <slug>` selects the
 extractor with the same slug as the hash type and bypasses probe selection.
 There is no separate extractor-slug namespace: `Extractor::slug` reports the
 hash type slug that the extractor produces.
 Without `--type`, auto-detection succeeds only when exactly one extractor
-returns `Yes`. Multiple `Yes` results are ambiguous. With no `Yes`, any `Maybe`
-results are reported as unconfirmed candidates and also require `--type`.
+returns `Yes`. Multiple `Yes` results are ambiguous. With no `Yes`, a single
+`Unsupported` result is reported as an error, and otherwise any `Maybe` results
+are reported as unconfirmed candidates and also require `--type`.
 `ExtractError` separates `Unsupported` artifacts from malformed `Invalid` ones.
 
 `Artifact` replaces the raw byte slice. It has a label and one or more members,

@@ -7,9 +7,37 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- Auto-detection no longer aborts when one extractor's probe panics: the probe
+  is treated as not recognizing the artifact and `omniex extract` prints a
+  warning naming the extractor. A panic during extraction is reported as a
+  normal error instead of a raw panic.
+- Fixed probe panics and unchecked offset arithmetic on hostile input in the
+  1Password cloudkeychain and `onepassword-cloud` profiles (a `}` before the
+  first `{`), APFS and FileVault 2 block offsets, and 7-Zip header ranges.
+- Release builds enable `overflow-checks`.
+- Fixed panics when a multi-byte UTF-8 character lands on a fixed field
+  offset: `omniex parse` on 27 fixed-layout hash types (AIX `{ssha*}`,
+  Citrix NetScaler, MSSQL, phpass, Password Safe, legacy TrueCrypt and
+  VeraCrypt, and others) now reports a parse error, and the MultiBit, Terra,
+  and VMX probes reject such input. `krb5asrep23` no longer panics on values
+  without the `user@realm:` account field and rejects them. Cisco-IOS `$9$`
+  now requires the `$` between salt and digest.
+
+## [0.2.3] - 2026-12-02
+
+- Shell completion is activated by the environment instead of a subcommand:
+  sourcing `COMPLETE=bash omniex` (also `zsh`, `fish`, `elvish`,
+  `powershell`) installs a script that the binary itself generates and answers
+  at completion time. It completes subcommands and flags, registered hash
+  type slugs for `--type` and `show`, and file paths for artifacts and
+  `--file`. `COMPLETE=0` disables the engine.
 - The completed hashcat and John mode checklist is gone. The registry and its
   conformance vectors are now the only record of mode coverage, and the README
   badges are checked against fixed upstream mode counts.
+- `RUSTSEC-2026-0620` (curve25519-dalek AVX-512 scalar multiplication) is
+  documented and ignored: it arrives through `pgp`, which still pins the 4.x
+  series, and omniex only parses key material, so no scalar multiplication runs
+  on any input.
 
 ## [0.2.2] - 2026-11-18
 

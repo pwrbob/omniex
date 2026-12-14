@@ -32,6 +32,7 @@ impl Parse for CiscoIseSha256 {
                 "Cisco-ISE values are 128 hexadecimal digits",
             ));
         }
+        parse::check_ascii(input, 0, "hash")?;
         Ok(Self {
             digest: parse::decode_hex_field::<32>(&input[..64], 0, "digest")?,
             salt: parse::decode_hex_field::<32>(&input[64..], 64, "salt")?,

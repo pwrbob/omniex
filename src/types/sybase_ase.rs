@@ -33,6 +33,7 @@ impl Parse for SybaseAse {
                 "Sybase ASE values are `0xc007` plus 80 hexadecimal digits",
             ));
         }
+        parse::check_ascii(rest, 2, "hash")?;
         Ok(Self {
             salt: parse::decode_hex_field::<8>(&rest[4..20], 6, "salt")?,
             digest: parse::decode_hex_field::<32>(&rest[20..], 22, "digest")?,

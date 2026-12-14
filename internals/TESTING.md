@@ -212,14 +212,14 @@ enough.
 | --- | --- | --- |
 | `lint` | formatting and clippy | yes |
 | `docs` | documentation build | yes |
-| `tests` | unit, property, CLI, and macro tests | yes |
+| `tests` | unit, property, CLI, and macro tests; archives the test binaries | yes |
 | `ui` | `trybuild` derive diagnostics | yes |
 | `msrv` | compile check with Rust 1.90 | yes |
 | `audit` | dependency audit against RustSec | yes |
 | `secret-scan` | full-history gitleaks scan | yes |
-| `hashcat` | conformance against `8.0.0`, four shards | yes |
+| `hashcat` | conformance against `8.0.0`; two shards on pull requests, four on `main` | yes |
 | `john` | conformance against pinned jumbo | yes |
-| `external-samples` | extraction against external corpora, four shards | yes |
+| `external-samples` | extraction against external corpora, four shards; real-file tests in `fixtures` | yes |
 
 The fast suite must run without hashcat or John. Missing reference tools are a
 failure when a conformance test is run; an explicit
@@ -229,6 +229,13 @@ warning.
 `cargo check --workspace --all-targets --locked` runs on the declared MSRV.
 Every job runs on every push and pull request; the conformance and
 external-sample jobs wait for the fast jobs first through `needs`.
+
+Only `lint`, `docs`, `tests`, `ui`, and `msrv` compile. `tests` uploads a
+`cargo nextest archive` of every test binary plus the `omniex` binary, and the
+conformance and sample jobs run those without a Rust toolchain. Cargo caches
+are saved from `main` only; pull requests restore them. The hashcat and John
+builds target a CPU baseline, so their caches are keyed by the build script
+alone.
 
 ## Definition of done for a mode
 

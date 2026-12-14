@@ -33,6 +33,7 @@ impl Parse for HmailServer {
                 "hMailServer hash must contain a 6-character salt and 64 hex digits",
             ));
         }
+        parse::check_ascii(input, 0, "hash")?;
 
         Ok(Self {
             salt: input.as_bytes()[..6].try_into().expect("6-byte salt"),

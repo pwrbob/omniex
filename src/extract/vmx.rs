@@ -18,6 +18,8 @@ fn percent_decode(value: &str) -> Vec<u8> {
     while index < bytes.len() {
         if bytes[index] == b'%'
             && index + 2 < bytes.len()
+            && bytes[index + 1].is_ascii_hexdigit()
+            && bytes[index + 2].is_ascii_hexdigit()
             && let Ok(decoded) = u8::from_str_radix(&value[index + 1..index + 3], 16)
         {
             out.push(decoded);

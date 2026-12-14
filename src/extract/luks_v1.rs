@@ -32,12 +32,10 @@ fn text(data: &[u8], offset: usize, len: usize) -> Result<String, ExtractError> 
 }
 
 fn read(artifact: &Artifact, offset: u64, len: usize, what: &str) -> Result<Vec<u8>, ExtractError> {
-    let mut data = vec![0; len];
     artifact
         .primary()
-        .read_exact_at(offset, &mut data)
-        .map_err(|error| ExtractError::Invalid(format!("cannot read {what}: {error}")))?;
-    Ok(data)
+        .read_vec(offset, len as u64)
+        .map_err(|error| ExtractError::Invalid(format!("cannot read {what}: {error}")))
 }
 
 fn parse(artifact: &Artifact) -> Result<Vec<LuksV1>, ExtractError> {

@@ -32,6 +32,7 @@ impl Parse for CitrixNetScalerPbkdf2Sha256 {
                 "Citrix PBKDF2 values are 129 characters starting with `5`",
             ));
         }
+        parse::check_ascii(input, 0, "hash")?;
         Ok(Self {
             salt: parse::decode_hex_field::<32>(&input[1..65], 1, "salt")?,
             digest: parse::decode_hex_field::<32>(&input[65..], 65, "digest")?,

@@ -291,11 +291,9 @@ pub(super) fn read_exact(
     len: usize,
     what: &str,
 ) -> Result<Vec<u8>, ExtractError> {
-    let mut data = vec![0; len];
     source
-        .read_exact_at(offset, &mut data)
-        .map_err(|error| ExtractError::Invalid(format!("cannot read {what}: {error}")))?;
-    Ok(data)
+        .read_vec(offset, len as u64)
+        .map_err(|error| ExtractError::Invalid(format!("cannot read {what}: {error}")))
 }
 
 fn candidates(source: &dyn ReadAt) -> io::Result<Vec<u64>> {
@@ -462,8 +460,9 @@ fn volume(source: &dyn ReadAt, offset: u64) -> Result<Vec<FileVault2>, ExtractEr
     xts_key[..16].copy_from_slice(&key);
     xts_key[16..].copy_from_slice(&tweak_key);
 
-    let metadata_offset = offset
-        .checked_add(metadata_block * block_size)
+    let metadata_offset = metadata_block
+        .checked_mul(block_size)
+        .and_then(|bytes| offset.checked_add(bytes))
         .ok_or_else(|| ExtractError::Invalid("CoreStorage metadata offset overflow".to_owned()))?;
     let metadata = read_exact(source, metadata_offset, HEADER_SIZE, "CoreStorage metadata")?;
     if LittleEndian::read_u16(&metadata[8..10]) != 1 {
@@ -522,8 +521,9 @@ fn volume(source: &dyn ReadAt, offset: u64) -> Result<Vec<FileVault2>, ExtractEr
             "invalid CoreStorage encrypted metadata size".to_owned(),
         ));
     }
-    let encrypted_offset = offset
-        .checked_add(primary * block_size)
+    let encrypted_offset = primary
+        .checked_mul(block_size)
+        .and_then(|bytes| offset.checked_add(bytes))
         .ok_or_else(|| ExtractError::Invalid("CoreStorage metadata offset overflow".to_owned()))?;
     let encrypted = read_exact(
         source,

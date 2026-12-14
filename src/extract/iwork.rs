@@ -1,14 +1,16 @@
 //! Apple iWork 2009 and 2013/2014 password verifier extraction.
 
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 
 use byteorder::{ByteOrder, LittleEndian};
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, bounded};
 use crate::types::Iwork;
 use crate::{HashType, HashValue};
 
 pub struct IworkExtractor;
+
+const VERIFIER_LENGTH: usize = 104;
 
 enum Format {
     Modern,
@@ -33,18 +35,18 @@ fn parse(artifact: &Artifact) -> Result<(Iwork, Format), ExtractError> {
     };
     let mut verifier = None;
     for index in 0..archive.len() {
-        let mut entry = archive
+        let entry = archive
             .by_index(index)
             .map_err(|error| ExtractError::Invalid(format!("invalid iWork entry: {error}")))?;
         let name = entry
             .name()
             .map_err(|error| ExtractError::Invalid(format!("invalid iWork entry name: {error}")))?;
         if name.ends_with(".iwpv2") {
-            let mut data = Vec::new();
-            entry.read_to_end(&mut data).map_err(|error| {
-                ExtractError::Invalid(format!("cannot read iWork verifier: {error}"))
-            })?;
-            verifier = Some(data);
+            verifier = Some(bounded::read_limited(
+                entry,
+                VERIFIER_LENGTH as u64,
+                "iWork password verifier",
+            )?);
             break;
         }
     }
@@ -55,7 +57,7 @@ fn parse(artifact: &Artifact) -> Result<(Iwork, Format), ExtractError> {
 }
 
 fn parse_modern(data: &[u8]) -> Result<Iwork, ExtractError> {
-    if data.len() != 104 {
+    if data.len() != VERIFIER_LENGTH {
         return Err(ExtractError::Invalid(
             "iWork password verifier has the wrong length".to_owned(),
         ));

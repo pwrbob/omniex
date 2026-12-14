@@ -3,12 +3,15 @@
 
 //! `omniex` command-line interface.
 
+use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::io::{IsTerminal, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, CommandFactory as _, Parser, Subcommand, ValueEnum, ValueHint};
+use clap_complete::{ArgValueCandidates, CompleteEnv, CompletionCandidate};
 use omniex::extract;
 use omniex::json::{encoding_name, hash_document, role_name};
 use omniex::registry;
@@ -49,7 +52,12 @@ struct InputArgs {
     hash: Option<String>,
 
     /// Read one hash per line from a file.
-    #[arg(long, value_name = "FILE", conflicts_with = "hash")]
+    #[arg(
+        long,
+        value_name = "FILE",
+        value_hint = ValueHint::FilePath,
+        conflicts_with = "hash"
+    )]
     file: Option<PathBuf>,
 }
 
@@ -59,7 +67,11 @@ struct ParseArgs {
     input: InputArgs,
 
     /// Hash type slug.
-    #[arg(long = "type", value_name = "SLUG")]
+    #[arg(
+        long = "type",
+        value_name = "SLUG",
+        add = ArgValueCandidates::new(slug_candidates)
+    )]
     type_slug: Option<String>,
 
     /// Output format.
@@ -95,6 +107,7 @@ struct TypesArgs {
 #[derive(Args)]
 struct ShowArgs {
     /// Hash type slug.
+    #[arg(value_name = "SLUG", add = ArgValueCandidates::new(slug_candidates))]
     slug: String,
 
     /// Print one JSON object.
@@ -105,10 +118,16 @@ struct ShowArgs {
 #[derive(Args)]
 struct ExtractArgs {
     /// Artifact to extract from.
+    #[arg(value_hint = ValueHint::FilePath)]
     artifact: PathBuf,
 
     /// Hash type slug.
-    #[arg(long = "type", value_name = "SLUG", conflicts_with = "all")]
+    #[arg(
+        long = "type",
+        value_name = "SLUG",
+        conflicts_with = "all",
+        add = ArgValueCandidates::new(slug_candidates)
+    )]
     type_slug: Option<String>,
 
     /// Extract every hash type that confidently matches.
@@ -194,15 +213,61 @@ impl CliError {
 }
 
 fn main() -> ExitCode {
+    // Must run before any stdout write: with COMPLETE set it answers the
+    // completion request and exits, otherwise it is a no-op.
+    CompleteEnv::with_factory(Cli::command).complete();
+
     let cli = Cli::parse();
+    install_panic_hook();
 
     match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("omniex: {error}");
+            eprintln!("omniex: {}", ui::escape_control(&error.to_string()));
             ExitCode::from(error.exit_code())
         }
     }
+}
+
+thread_local! {
+    static QUIET_PANICS: Cell<bool> = const { Cell::new(false) };
+    static CAUGHT_PANICS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Keeps the default panic report for real CLI bugs, but records panics raised
+/// inside extractor calls so they can be reported as one clean diagnostic.
+fn install_panic_hook() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if QUIET_PANICS.with(Cell::get) {
+            let payload = info.payload();
+            let message = payload
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                .unwrap_or("unknown panic");
+            let message = match info.location() {
+                Some(location) => format!("{message} at {location}"),
+                None => message.to_owned(),
+            };
+            CAUGHT_PANICS.with(|caught| caught.borrow_mut().push(message));
+        } else {
+            default(info);
+        }
+    }));
+}
+
+/// Runs extractor code with quiet panics, returning the panic messages raised.
+fn catch_extractor_panic<T>(call: impl FnOnce() -> T) -> (Option<T>, Vec<String>) {
+    QUIET_PANICS.with(|quiet| quiet.set(true));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(call));
+    QUIET_PANICS.with(|quiet| quiet.set(false));
+    let messages = CAUGHT_PANICS.with(|caught| std::mem::take(&mut *caught.borrow_mut()));
+    (result.ok(), messages)
+}
+
+fn panic_detail(messages: &[String], index: usize) -> &str {
+    messages.get(index).map_or("unknown panic", String::as_str)
 }
 
 fn run(cli: Cli) -> Result<(), CliError> {
@@ -500,7 +565,7 @@ fn run_identify(args: IdentifyArgs) -> Result<(), CliError> {
             .into_iter()
             .map(|(descriptor, value)| table_row(descriptor, &value.modes()))
             .collect::<Vec<_>>();
-        let mut block = ui::title(&context, &format!("Input: {text}"));
+        let mut block = ui::title(&context, &format!("Input: {}", ui::escape_control(text)));
         block.push('\n');
         block.push_str(&ui::table(
             &context,
@@ -523,6 +588,25 @@ fn run_identify(args: IdentifyArgs) -> Result<(), CliError> {
     }
 }
 
+fn detect(artifact: &extract::Artifact) -> Result<extract::Selection, CliError> {
+    let (detection, messages) =
+        catch_extractor_panic(|| extract::detect(extract::EXTRACTORS, artifact));
+    let detection = detection.ok_or_else(|| {
+        CliError::Input(format!(
+            "auto-detection panicked: {}; please report this bug",
+            panic_detail(&messages, messages.len().saturating_sub(1))
+        ))
+    })?;
+    for (index, extractor) in detection.panicked.iter().enumerate() {
+        eprintln!(
+            "omniex: warning: extractor `{}` panicked while probing; please report this bug: {}",
+            extractor.slug(),
+            panic_detail(&messages, index)
+        );
+    }
+    Ok(detection.selection)
+}
+
 fn run_extract(args: ExtractArgs) -> Result<(), CliError> {
     if args.full && args.format != OutputFormat::Human {
         return Err(CliError::Usage("--full requires --format human".to_owned()));
@@ -542,15 +626,33 @@ fn run_extract(args: ExtractArgs) -> Result<(), CliError> {
         })
         .transpose()?;
     let options = parse_options(&args.options)?;
-    let mut artifact = extract::Artifact::from_file(&args.artifact)
-        .map_err(|error| {
-            CliError::Input(format!("cannot read {}: {error}", args.artifact.display()))
-        })?
-        .with_options(options.clone());
-    for companion in &args.companion {
-        let (name, path) = companion.split_once('=').ok_or_else(|| {
-            CliError::Input(format!("companion must be NAME=PATH, got `{companion}`"))
-        })?;
+    let explicit = args
+        .companion
+        .iter()
+        .map(|companion| {
+            companion.split_once('=').ok_or_else(|| {
+                CliError::Input(format!("companion must be NAME=PATH, got `{companion}`"))
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let (artifact, notices) = extract::Artifact::open_file(&args.artifact).map_err(|error| {
+        CliError::Input(format!("cannot read {}: {error}", args.artifact.display()))
+    })?;
+    let mut artifact = artifact.with_options(options.clone());
+    for notice in notices
+        .iter()
+        .filter(|notice| !explicit.iter().any(|(name, _)| *name == notice.role))
+    {
+        let path = notice.path.display();
+        match &notice.skipped {
+            None => eprintln!("omniex: attached {path} as companion `{}`", notice.role),
+            Some(reason) => eprintln!(
+                "omniex: ignored {path} as companion `{}`: {reason}; use --companion {}=PATH",
+                notice.role, notice.role
+            ),
+        }
+    }
+    for (name, path) in explicit {
         let source = extract::FileSource::open(std::path::Path::new(path))
             .map_err(|error| CliError::Input(format!("cannot read companion {path}: {error}")))?;
         artifact = artifact.with_member(name.to_owned(), source);
@@ -558,7 +660,7 @@ fn run_extract(args: ExtractArgs) -> Result<(), CliError> {
 
     let extractors = match extractor {
         Some((descriptor, extractor)) => vec![(descriptor.slug, extractor)],
-        None => match extract::select(extract::EXTRACTORS, &artifact) {
+        None => match detect(&artifact)? {
             extract::Selection::Unique(extractor) => vec![(extractor.slug(), extractor)],
             extract::Selection::Ambiguous(candidates) if args.all => candidates
                 .into_iter()
@@ -569,6 +671,9 @@ fn run_extract(args: ExtractArgs) -> Result<(), CliError> {
                     "ambiguous artifact; extractor candidates: {}; use --type or --all",
                     format_candidates(&candidates)
                 )));
+            }
+            extract::Selection::Unsupported(candidate) => {
+                return Err(CliError::Input(candidate.reason));
             }
             extract::Selection::Unconfirmed(candidates) => {
                 return Err(CliError::Input(format!(
@@ -590,12 +695,21 @@ fn run_extract(args: ExtractArgs) -> Result<(), CliError> {
     let mut outputs = Vec::new();
     let mut seen = HashSet::new();
     for (slug, extractor) in extractors {
-        let hashes = extractor.extract(&artifact).map_err(|error| {
-            CliError::Input(format!(
-                "cannot extract `{slug}` from {}: {error}",
-                args.artifact.display()
-            ))
-        })?;
+        let (hashes, messages) = catch_extractor_panic(|| extract::run(extractor, &artifact));
+        let hashes = hashes
+            .ok_or_else(|| {
+                CliError::Input(format!(
+                    "extractor `{slug}` panicked while extracting {}; please report this bug: {}",
+                    args.artifact.display(),
+                    panic_detail(&messages, messages.len().saturating_sub(1))
+                ))
+            })?
+            .map_err(|error| {
+                CliError::Input(format!(
+                    "cannot extract `{slug}` from {}: {error}",
+                    args.artifact.display()
+                ))
+            })?;
         for value in hashes {
             let key = serde_json::to_string(&json_fields(value.as_ref()))
                 .expect("JSON values always serialize");
@@ -626,7 +740,6 @@ fn run_extract(args: ExtractArgs) -> Result<(), CliError> {
                         "type": slug,
                         "tool": used.name(),
                         "hash": hash,
-                        "fields": json_fields(value.as_ref()),
                     }))
                 })
                 .collect::<Result<Vec<_>, CliError>>()?;
@@ -660,7 +773,10 @@ fn run_extract(args: ExtractArgs) -> Result<(), CliError> {
             }
             write_stdout(&format!(
                 "{}\n\n{}\n",
-                context.bold(&format!("Artifact: {}", args.artifact.display())),
+                context.bold(&format!(
+                    "Artifact: {}",
+                    ui::escape_control(&args.artifact.display().to_string())
+                )),
                 blocks.join("\n\n")
             ))
         }
@@ -683,6 +799,15 @@ fn select_type(
             .ok_or_else(|| CliError::Usage(format!("unknown hash type `{slug}`")))
     })
     .transpose()
+}
+
+fn slug_candidates() -> Vec<CompletionCandidate> {
+    registry::all()
+        .iter()
+        .map(|descriptor| {
+            CompletionCandidate::new(descriptor.slug).help(Some(descriptor.name.into()))
+        })
+        .collect()
 }
 
 fn matches(
@@ -1167,11 +1292,15 @@ fn verbose_value(
         .max(serialized.map_or(0, |(label, _)| label.len()))
         .max(5);
     if let Some((label, input)) = serialized {
-        let (spans, _) = field_spans(&fields, input);
+        let escaped = ui::escape_control(input);
+        let spans = match escaped {
+            Cow::Borrowed(_) => field_spans(&fields, input).0,
+            Cow::Owned(_) => Vec::new(),
+        };
         block.push_str(&ui::key_value_accented(
             context,
             label,
-            input,
+            &escaped,
             &spans,
             label_width,
             full,
@@ -1191,7 +1320,7 @@ fn verbose_value(
                 entry.field.name.to_owned(),
                 role_name(entry.field.role).to_owned(),
                 encoding_name(entry.field.encoding).to_owned(),
-                entry.value.clone(),
+                ui::escape_control(&entry.value).into_owned(),
                 entry.field.description.to_owned(),
             ]
         })

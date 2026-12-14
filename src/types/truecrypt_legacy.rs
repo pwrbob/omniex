@@ -32,6 +32,7 @@ impl Parse for TrueCryptLegacy {
                 "legacy TrueCrypt header must be 1024 hexadecimal digits",
             ));
         }
+        parse::check_ascii(input, 0, "header")?;
         Ok(Self {
             salt: parse::decode_hex_field::<64>(&input[..128], 0, "salt")?,
             data: parse::decode_hex_field::<448>(&input[128..], 128, "data")?,

@@ -110,3 +110,13 @@ fn new_extractors_auto_detect_or_require_type() {
         assert!(output.status.success(), "{slug}");
     }
 }
+
+#[test]
+fn onepassword_profiles_reject_reversed_braces() {
+    for slug in ["cloudkeychain", "onepassword-cloud"] {
+        let extractor = extract::by_slug(slug).expect("1Password extractor");
+        let reversed = Artifact::from_bytes("profile.js", b"note } then {".to_vec());
+        assert_eq!(extractor.probe(&reversed), Probe::No, "{slug}");
+        assert!(extractor.extract(&reversed).is_err(), "{slug}");
+    }
+}

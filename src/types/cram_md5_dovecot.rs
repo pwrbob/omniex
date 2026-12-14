@@ -32,6 +32,7 @@ impl Parse for CramMd5Dovecot {
                 "Dovecot CRAM-MD5 values are 74 characters",
             ));
         }
+        parse::check_ascii(input, 0, "hash")?;
         let rest = parse::strip_prefix(input, "{CRAM-MD5}", 0)?;
         Ok(Self {
             challenge: parse::decode_hex_field::<16>(&rest[..32], 10, "challenge")?,

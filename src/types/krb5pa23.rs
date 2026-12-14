@@ -49,6 +49,11 @@ impl Parse for Krb5pa23 {
                 "Kerberos timestamp and checksum must be 72 and 32 hex digits",
             ));
         }
+        parse::check_ascii(
+            tail,
+            "$krb5pa$23$".len() + fields[3].1,
+            "timestamp and checksum",
+        )?;
         Ok(Self {
             username: fields[0].0.to_owned(),
             realm: fields[1].0.to_owned(),

@@ -120,7 +120,7 @@ omniex extract artifact --all --format json
 
 ```json
 {
-  "omniex_version": "0.2.2",
+  "omniex_version": "0.2.3",
   "command": "parse",
   "tool": "hashcat",
   "results": [

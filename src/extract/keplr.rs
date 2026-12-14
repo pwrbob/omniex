@@ -272,11 +272,20 @@ fn json_hashes(data: &[u8]) -> Result<Vec<Keplr>, ExtractError> {
 
 const TABLE_MAGIC: [u8; 8] = [0x57, 0xfb, 0x80, 0x8b, 0x24, 0x75, 0x47, 0xdb];
 
+/// Largest uncompressed LevelDB block accepted from a Snappy length prefix.
+///
+/// LevelDB writes blocks of about 4 KiB, and only a single oversized value
+/// makes one larger, so this is far above any keyring block.
+const BLOCK_LIMIT: u64 = 64 * 1024 * 1024;
+
 fn decompress_snappy(data: &[u8]) -> Option<Vec<u8>> {
     let mut position = 0;
     let length = varint(data, &mut position)?;
+    if length > BLOCK_LIMIT {
+        return None;
+    }
     let length = usize::try_from(length).ok()?;
-    let mut output = Vec::with_capacity(length);
+    let mut output = Vec::with_capacity(length.min(data.len()));
     while position < data.len() {
         let tag = *data.get(position)?;
         position += 1;
@@ -293,6 +302,9 @@ fn decompress_snappy(data: &[u8]) -> Option<Vec<u8>> {
                     }
                     position += extra;
                     run += 1;
+                }
+                if run > length - output.len() {
+                    return None;
                 }
                 output.extend_from_slice(data.get(position..position + run)?);
                 position += run;
@@ -326,7 +338,7 @@ fn decompress_snappy(data: &[u8]) -> Option<Vec<u8>> {
                         (usize::from(tag >> 2) + 1, offset as usize)
                     }
                 };
-                if offset == 0 || offset > output.len() {
+                if offset == 0 || offset > output.len() || run > length - output.len() {
                     return None;
                 }
                 let start = output.len() - offset;
