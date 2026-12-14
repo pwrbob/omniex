@@ -1275,7 +1275,7 @@ dependencies = [
 
 [[package]]
 name = "omniex"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "base64",
  "byteorder",
@@ -1300,7 +1300,7 @@ dependencies = [
 
 [[package]]
 name = "omniex-core"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "hex",
  "thiserror",
@@ -1316,7 +1316,7 @@ dependencies = [
 
 [[package]]
 name = "omniex-macros"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "proc-macro2",
  "quote",

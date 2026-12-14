@@ -7,6 +7,8 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-14
+
 - Added `registry::identify` and `registry::Identified` to the library API:
   they return every hash type that parses an input, in registry order, as
   `omniex identify` does. The README has a new "Using omniex as a library"
