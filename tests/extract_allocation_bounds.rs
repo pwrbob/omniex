@@ -338,3 +338,16 @@ fn ole_chains_that_loop_are_rejected_without_growing() {
         assert!(largest < 1 << 20, "{name} allocated {largest} bytes");
     }
 }
+
+#[test]
+fn pkzip_entry_count_does_not_size_the_mode_scan() {
+    use omniex::{ModeCompat, Parse, ParseOptions};
+
+    let input = "$pkzip2$9cc76a16*2e4d*54ea4dbc711026561485bbd191bf300ae2b0c*$/pkzip2$";
+    let largest = largest_allocation(|| {
+        if let Ok(value) = omniex::types::Pkzip::parse(input, &ParseOptions::default()) {
+            let _ = value.modes();
+        }
+    });
+    assert!(largest < 1 << 20, "largest allocation was {largest} bytes");
+}
