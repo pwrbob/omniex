@@ -230,9 +230,12 @@ warning.
 Every job runs on every push and pull request; the conformance and
 external-sample jobs wait for the fast jobs first through `needs`.
 
-Only `lint`, `docs`, `tests`, `ui`, and `msrv` compile. `tests` uploads a
-`cargo nextest archive` of every test binary plus the `omniex` binary, and the
-conformance and sample jobs run those without a Rust toolchain. Cargo caches
+Only `lint`, `docs`, `tests`, `ui`, and `msrv` compile. `tests` uploads two
+artifacts: the `omniex` binary, and a `cargo nextest archive` of only the test
+binaries later jobs run (`hashcat_conformance`, `john_conformance`,
+`extract_cracker_e2e`, and `extract_real_files`). The conformance and sample
+jobs run those without a Rust toolchain. A new test binary that a downstream
+job runs must be added to the archive step in `ci.yml`. Cargo caches
 are saved from `main` only; pull requests restore them. The hashcat and John
 builds target a CPU baseline, so their caches are keyed by the build script
 alone.
