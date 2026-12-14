@@ -402,6 +402,53 @@ Some formats need an explicit hash type, because they have no reliable
 signature and announcing `Probe::Yes` would turn a byte match into a guess.
 Those are counted in the `exact extractors` badge.
 
+## Using omniex as a library
+
+The `omniex` crate exposes everything the CLI does. It is not on crates.io, so
+depend on the repository:
+
+```toml
+[dependencies]
+omniex = { git = "https://github.com/pwrbob/omniex" }
+```
+
+Parse a hash as a known type and render it for John:
+
+```rust
+use omniex::{ParseOptions, RenderOptions, Tool, registry};
+
+let md5 = registry::by_slug("md5").expect("md5 is registered");
+let value = registry::parse(md5, "8743b52063cd84097a65d1633f5c74f5", &ParseOptions::default())?;
+let john = RenderOptions { tool: Tool::John, ..RenderOptions::default() };
+println!("{}", value.render(&john)?);
+```
+
+Identify every type that accepts an input. The result is in registry order and
+empty when nothing matches; several matches are normal for short hex digests:
+
+```rust
+for found in registry::identify("8743b52063cd84097a65d1633f5c74f5", &ParseOptions::default()) {
+    println!("{} ({})", found.descriptor.slug, found.descriptor.name);
+}
+```
+
+Extract hashes from an artifact, auto-detecting its format:
+
+```rust
+use omniex::extract::{self, Artifact, Selection};
+
+let artifact = Artifact::from_file(std::path::Path::new("protected.docx"))?;
+if let Selection::Unique(extractor) = extract::select(extract::EXTRACTORS, &artifact) {
+    for value in extract::run(extractor, &artifact)? {
+        println!("{}", value.render(&RenderOptions::default())?);
+    }
+}
+```
+
+`extract::by_slug` picks an extractor explicitly, like `--type`. Use
+`extract::run` rather than `Extractor::extract`: it also rejects values whose
+serialization would contain control characters.
+
 ## Testing
 
 Run the fast local CI mirror before sending or committing work:
