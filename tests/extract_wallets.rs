@@ -107,3 +107,38 @@ fn wallet_extractors_reject_wrong_variants_and_bad_fields() {
             .is_err()
     );
 }
+
+#[test]
+fn blockchain_v1_wallets_are_the_encrypted_blob_not_plaintext_json() {
+    use base64::Engine;
+    let extractor = extract::by_slug("blockchain").expect("blockchain extractor");
+    let blob: Vec<u8> = (0u8..48).collect();
+    let expected = format!("$blockchain$48${}", hex::encode(&blob));
+    let render = |artifact: &Artifact| {
+        extractor.extract(artifact).unwrap()[0]
+            .render(&RenderOptions {
+                tool: omniex::Tool::John,
+                ..RenderOptions::default()
+            })
+            .unwrap()
+    };
+
+    let text = base64::engine::general_purpose::STANDARD.encode(&blob);
+    let aes_json = Artifact::from_bytes("wallet.aes.json", format!("{text}\n").into_bytes());
+    assert_eq!(render(&aes_json), expected);
+    assert!(matches!(extractor.probe(&aes_json), Probe::Maybe(_)));
+
+    let raw = Artifact::from_bytes("wallet.bin", blob.clone());
+    assert_eq!(render(&raw), expected);
+    assert_eq!(extractor.probe(&raw), Probe::No, "raw blobs need --type");
+
+    for unusable in [
+        br#"{"guid":"0b3d8b7a-1111-2222-3333-444455556666","sharedKey":"x"}"#.to_vec(),
+        blob[..40].to_vec(),
+        blob[..16].to_vec(),
+    ] {
+        let artifact = Artifact::from_bytes("wallet", unusable);
+        assert_eq!(extractor.probe(&artifact), Probe::No);
+        assert!(extractor.extract(&artifact).is_err());
+    }
+}

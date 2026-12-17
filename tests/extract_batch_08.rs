@@ -180,12 +180,24 @@ fn wallet_files_auto_detect_without_type_hints() {
         );
     }
 
+    // A decrypted wallet JSON holds only the second-password hash; it is not
+    // a version 1 `blockchain` wallet, which is the encrypted blob.
     let wallet = omniex()
         .arg("extract")
         .arg(fixture("blockchain-second", "wallet.json"))
         .output()
         .unwrap();
-    assert!(!wallet.status.success());
+    assert!(
+        wallet.status.success(),
+        "{}",
+        String::from_utf8_lossy(&wallet.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(wallet.stdout).unwrap().trim_end(),
+        std::fs::read_to_string(fixture("blockchain-second", "wallet.hash"))
+            .unwrap()
+            .trim_end()
+    );
 }
 
 #[test]
