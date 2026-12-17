@@ -66,6 +66,9 @@ name = "filekey-hex-kdbx2"
 path = "tests/data/FileKeyHex.kdbx"
 slug = "keepass"
 reference = "john:keepass2john"
+args = ["-k", "{artifact_dir}/FileKeyHex.key"]
+companions = ["tests/data/FileKeyHex.key"]
+omniex_args = ["--companion", "keyfile={artifact_dir}/FileKeyHex.key"]
 format = "john"
 
 [[case]]
@@ -73,6 +76,9 @@ name = "filekey-xml-kdbx2"
 path = "tests/data/FileKeyXml.kdbx"
 slug = "keepass"
 reference = "john:keepass2john"
+args = ["-k", "{artifact_dir}/FileKeyXml.key"]
+companions = ["tests/data/FileKeyXml.key"]
+omniex_args = ["--companion", "keyfile={artifact_dir}/FileKeyXml.key"]
 format = "john"
 
 [[case]]
@@ -123,6 +129,9 @@ name = "kdb-filekey-binary"
 path = "tests/data/FileKeyBinary.kdb"
 slug = "keepass"
 reference = "john:keepass2john"
+args = ["-k", "{artifact_dir}/FileKeyBinary.key"]
+companions = ["tests/data/FileKeyBinary.key"]
+omniex_args = ["--companion", "keyfile={artifact_dir}/FileKeyBinary.key"]
 format = "john"
 
 [[case]]
@@ -130,6 +139,9 @@ name = "kdb-filekey-hashed"
 path = "tests/data/FileKeyHashed.kdb"
 slug = "keepass"
 reference = "john:keepass2john"
+args = ["-k", "{artifact_dir}/FileKeyHashed.key"]
+companions = ["tests/data/FileKeyHashed.key"]
+omniex_args = ["--companion", "keyfile={artifact_dir}/FileKeyHashed.key"]
 format = "john"
 
 [[case]]
@@ -137,8 +149,15 @@ name = "kdb-filekey-hex"
 path = "tests/data/FileKeyHex.kdb"
 slug = "keepass"
 reference = "john:keepass2john"
+args = ["-k", "{artifact_dir}/FileKeyHex.key"]
+companions = ["tests/data/FileKeyHex.key"]
+omniex_args = ["--companion", "keyfile={artifact_dir}/FileKeyHex.key"]
 format = "john"
 
+# Compared without its key file: the key file's root element carries
+# namespace attributes, which keepass2john does not recognize as XML, so it
+# hashes the whole file instead of reading <Data>. tests/extract_keepass.rs
+# covers the namespaced form.
 [[case]]
 name = "filekey-xml-v2-kdbx2"
 path = "tests/data/FileKeyXmlV2.kdbx"
@@ -214,4 +233,24 @@ name = "sync-database-kdbx2"
 path = "tests/data/SyncDatabase.kdbx"
 slug = "keepass"
 reference = "john:keepass2john"
+format = "john"
+
+[[case]]
+name = "filekey-binary-kdbx2"
+path = "tests/data/FileKeyBinary.kdbx"
+slug = "keepass"
+reference = "john:keepass2john"
+args = ["-k", "{artifact_dir}/FileKeyBinary.key"]
+companions = ["tests/data/FileKeyBinary.key"]
+omniex_args = ["--companion", "keyfile={artifact_dir}/FileKeyBinary.key"]
+format = "john"
+
+[[case]]
+name = "filekey-hashed-kdbx2"
+path = "tests/data/FileKeyHashed.kdbx"
+slug = "keepass"
+reference = "john:keepass2john"
+args = ["-k", "{artifact_dir}/FileKeyHashed.key"]
+companions = ["tests/data/FileKeyHashed.key"]
+omniex_args = ["--companion", "keyfile={artifact_dir}/FileKeyHashed.key"]
 format = "john"

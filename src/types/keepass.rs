@@ -44,14 +44,12 @@ pub struct Keepass {
 
 pub fn keepass_modes(value: &Keepass) -> Vec<crate::Mode> {
     match value.version {
-        2 if value.iv.len() == 24 => vec![crate::Mode::John("KeePass")],
-        2 => vec![
+        2 if value.algorithm == 0 && value.iv.len() == 32 => vec![
             crate::Mode::Hashcat(13400),
             crate::Mode::Hashcat(29700),
             crate::Mode::John("KeePass"),
         ],
-        1 => vec![crate::Mode::John("KeePass")],
-        _ => Vec::new(),
+        _ => vec![crate::Mode::John("KeePass")],
     }
 }
 

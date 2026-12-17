@@ -18,7 +18,7 @@ that understands both hashcat and John the Ripper serializations.
 ![John modes](https://img.shields.io/badge/John_modes-265%2F265-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-208%2F208-8957e5)
 ![exact extractors](https://img.shields.io/badge/exact_extractors-186%2F239-8957e5)
-![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_617_cases-8957e5)
+![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
 that describes a hash is implemented, and every artifact format on the
@@ -29,7 +29,7 @@ registry and its conformance vectors.
 - Over 500 hash types covering 720 hashcat modes and 265 John labels.
 - 239 extractors for 208 artifact formats, 186 of which recognise their input
   without being told the type.
-- 617 pinned external files across 65 formats extracted in CI from 23 upstream
+- 623 pinned external files across 65 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
 - One struct per logical hash type, so parsing, rendering, describing, and
   extracting agree by construction.
