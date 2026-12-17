@@ -89,3 +89,42 @@ fn ecryptfs_rejects_bad_signature_hex() {
             .is_err()
     );
 }
+
+#[test]
+fn ecryptfs_version_one_reads_the_signature_and_an_ecryptfsrc_salt() {
+    let extractor = extract::by_slug("ecryptfs").expect("eCryptfs extractor");
+    let mut wrapped = b"0123456789abcdef".to_vec();
+    wrapped.extend_from_slice(&[0x9c; 32]);
+    let hash = |artifact: &Artifact| {
+        extractor.extract(artifact).unwrap()[0]
+            .render(&RenderOptions::default())
+            .unwrap()
+    };
+
+    let plain = Artifact::from_bytes("wrapped-passphrase", wrapped.clone());
+    assert_eq!(
+        hash(&plain),
+        "$ecryptfs$0$1$0011223344556677$0123456789abcdef",
+        "a v1 file is the signature followed by the wrapped passphrase"
+    );
+    assert_eq!(extractor.probe(&plain), Probe::No, "v1 has no signature");
+
+    let rc = |text: &str| {
+        Artifact::from_bytes("wrapped-passphrase", wrapped.clone()).with_member(
+            "ecryptfsrc",
+            extract::MemorySource::from(text.as_bytes().to_vec()),
+        )
+    };
+    assert_eq!(
+        hash(&rc("key=passphrase\nsalt=a1b2c3d4e5f60718ffff\n")),
+        "$ecryptfs$0$1$a1b2c3d4e5f60718$0123456789abcdef"
+    );
+    assert_eq!(
+        hash(&rc("key=passphrase\n")),
+        "$ecryptfs$0$1$0011223344556677$0123456789abcdef"
+    );
+    assert!(matches!(
+        extractor.extract(&rc("salt=xyz\n")),
+        Err(extract::ExtractError::Invalid(_))
+    ));
+}
