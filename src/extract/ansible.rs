@@ -38,9 +38,20 @@ impl Extractor for AnsibleVaultExtractor {
         let header = header
             .strip_prefix("$ANSIBLE_VAULT;")
             .ok_or_else(|| ExtractError::Unsupported("missing Ansible Vault header".to_owned()))?;
-        let (_, cipher) = header
-            .split_once(';')
-            .ok_or_else(|| ExtractError::Invalid("malformed Ansible Vault header".to_owned()))?;
+        let mut fields = header.trim_end().split(';').map(str::trim);
+        let (Some(version), Some(cipher)) = (fields.next(), fields.next()) else {
+            return Err(ExtractError::Invalid(
+                "malformed Ansible Vault header".to_owned(),
+            ));
+        };
+        let vault_id = fields.next();
+        if fields.next().is_some()
+            || !matches!((version, vault_id), ("1.1", None) | ("1.2", Some(_)))
+        {
+            return Err(ExtractError::Unsupported(format!(
+                "unsupported Ansible Vault header version `{version}`"
+            )));
+        }
         if cipher != "AES256" {
             return Err(ExtractError::Unsupported(format!(
                 "unsupported Ansible Vault cipher `{cipher}`"
