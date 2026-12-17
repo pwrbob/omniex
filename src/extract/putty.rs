@@ -8,6 +8,13 @@ const PUTTY_MAX_BYTES: u64 = 4 * 1024 * 1024;
 const HEADER_V1: &str = "PuTTY-User-Key-File-1:";
 const HEADER_V2: &str = "PuTTY-User-Key-File-2:";
 
+/// Splits a `Name: value` header, keeping the value verbatim as PuTTY does.
+fn header(line: &str) -> Option<(String, String)> {
+    let (name, value) = line.split_once(':')?;
+    let value = value.strip_prefix(' ').unwrap_or(value);
+    Some((name.trim().to_owned(), value.to_owned()))
+}
+
 fn field<'a>(fields: &'a [(String, String)], name: &str) -> Option<&'a str> {
     fields
         .iter()
@@ -36,13 +43,13 @@ fn parse_key(lines: &[&str], start: usize) -> Result<(Option<Putty>, usize), Ext
     let mut cursor = start + 1;
     let mut fields = Vec::new();
     while cursor < lines.len() {
-        let line = lines[cursor];
-        let Some((name, value)) = line.split_once(':') else {
+        let Some((name, value)) = header(lines[cursor]) else {
             break;
         };
-        fields.push((name.trim().to_owned(), value.trim().to_owned()));
+        let last = name.eq_ignore_ascii_case("Public-Lines");
+        fields.push((name, value));
         cursor += 1;
-        if name.trim().eq_ignore_ascii_case("Public-Lines") {
+        if last {
             break;
         }
     }
@@ -57,13 +64,13 @@ fn parse_key(lines: &[&str], start: usize) -> Result<(Option<Putty>, usize), Ext
 
     let mut private_fields = Vec::new();
     while cursor < lines.len() {
-        let line = lines[cursor];
-        let Some((name, value)) = line.split_once(':') else {
+        let Some((name, value)) = header(lines[cursor]) else {
             break;
         };
-        private_fields.push((name.trim().to_owned(), value.trim().to_owned()));
+        let last = name.eq_ignore_ascii_case("Private-Lines");
+        private_fields.push((name, value));
         cursor += 1;
-        if name.trim().eq_ignore_ascii_case("Private-Lines") {
+        if last {
             break;
         }
     }
@@ -75,7 +82,9 @@ fn parse_key(lines: &[&str], start: usize) -> Result<(Option<Putty>, usize), Ext
         if let Some(value) = line.strip_prefix("Private-MAC:") {
             cursor += 1;
             (true, value.trim().to_owned())
-        } else if let Some(value) = line.strip_prefix("Private-Hash:") {
+        } else if let Some(value) = line.strip_prefix("Private-Hash:")
+            && old_format
+        {
             cursor += 1;
             (false, value.trim().to_owned())
         } else {
@@ -88,11 +97,12 @@ fn parse_key(lines: &[&str], start: usize) -> Result<(Option<Putty>, usize), Ext
             "missing PuTTY private key MAC".to_owned(),
         ));
     };
-    if mac.is_empty() {
+    if mac.len() != 40 || !mac.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(ExtractError::Invalid(
-            "empty PuTTY private key MAC".to_owned(),
+            "PuTTY private key MAC must be 40 hexadecimal digits".to_owned(),
         ));
     }
+    let mac = mac.to_ascii_lowercase();
 
     let (cipher, block) = match encryption.as_str() {
         "aes256-cbc" => (1, 16),
@@ -106,6 +116,16 @@ fn parse_key(lines: &[&str], start: usize) -> Result<(Option<Putty>, usize), Ext
 
     if cipher == 0 {
         return Ok((None, cursor));
+    }
+    if !private_blob.len().is_multiple_of(block) {
+        return Err(ExtractError::Invalid(
+            "PuTTY private blob is not a whole number of cipher blocks".to_owned(),
+        ));
+    }
+    if !old_format && (comment.contains('*') || algorithm.contains('*')) {
+        return Err(ExtractError::Invalid(
+            "PuTTY key comment contains `*`, which the hash serialization cannot carry".to_owned(),
+        ));
     }
 
     let mut value = format!(
@@ -160,7 +180,7 @@ fn keys_from_artifact(artifact: &Artifact) -> Result<Vec<Putty>, ExtractError> {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
     })?;
     let text = String::from_utf8_lossy(&data);
-    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let lines: Vec<&str> = text.lines().collect();
 
     let mut keys = Vec::new();
     let mut cursor = 0;
