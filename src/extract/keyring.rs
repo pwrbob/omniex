@@ -56,21 +56,81 @@ fn parse_at(data: &[u8], start: usize) -> Result<Keyring, ExtractError> {
         .ok_or_else(|| ExtractError::Invalid("truncated Keyring salt".to_owned()))?;
     offset += 8;
     offset = offset
-        .checked_add(16 + 8)
+        .checked_add(16)
         .filter(|offset| *offset <= data.len())
         .ok_or_else(|| ExtractError::Invalid("truncated Keyring header".to_owned()))?;
-    let digest = data
-        .get(offset..offset + 16)
-        .ok_or_else(|| ExtractError::Invalid("truncated Keyring digest".to_owned()))?;
+    let mut reader = Reader { data, offset };
+    let items = reader.u32()?;
+    for _ in 0..items {
+        reader.u32()?;
+        reader.u32()?;
+        let attributes = reader.u32()?;
+        for _ in 0..attributes {
+            reader.string()?;
+            match reader.u32()? {
+                0 => reader.string()?,
+                1 => {
+                    reader.u32()?;
+                }
+                other => {
+                    return Err(ExtractError::Invalid(format!(
+                        "unknown Keyring attribute type {other}"
+                    )));
+                }
+            }
+        }
+    }
+    let size = reader.u32()? as usize;
+    if size < 16 || !size.is_multiple_of(16) {
+        return Err(ExtractError::Invalid(
+            "Keyring encrypted data is not whole AES blocks".to_owned(),
+        ));
+    }
+    let encrypted = reader.take(size)?;
     Ok(Keyring {
         fields: format!(
             "{}*{}*{}*0*{}",
             crate::format::hex(salt),
             iterations,
-            digest.len(),
-            crate::format::hex(digest)
+            encrypted.len(),
+            crate::format::hex(encrypted)
         ),
     })
+}
+
+/// Reads the big-endian fields of the keyring's item table, which lists
+/// each item's id, type and hashed attributes ahead of the encrypted data.
+struct Reader<'a> {
+    data: &'a [u8],
+    offset: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, len: usize) -> Result<&'a [u8], ExtractError> {
+        let end = self
+            .offset
+            .checked_add(len)
+            .filter(|end| *end <= self.data.len())
+            .ok_or_else(|| ExtractError::Invalid("truncated Keyring item table".to_owned()))?;
+        let value = &self.data[self.offset..end];
+        self.offset = end;
+        Ok(value)
+    }
+
+    fn u32(&mut self) -> Result<u32, ExtractError> {
+        Ok(u32::from_be_bytes(
+            self.take(4)?.try_into().expect("four bytes"),
+        ))
+    }
+
+    /// A length-prefixed string; a length of all ones marks a null string.
+    fn string(&mut self) -> Result<(), ExtractError> {
+        let len = self.u32()?;
+        if len != u32::MAX {
+            self.take(len as usize)?;
+        }
+        Ok(())
+    }
 }
 
 fn parse(artifact: &Artifact) -> Result<Vec<Keyring>, ExtractError> {

@@ -795,3 +795,58 @@ fn malformed_network_captures_probe_maybe() {
         Probe::Maybe(_)
     ));
 }
+
+#[test]
+fn gnome_keyring_hash_carries_the_whole_encrypted_block() {
+    fn string(out: &mut Vec<u8>, value: &[u8]) {
+        out.extend_from_slice(&(value.len() as u32).to_be_bytes());
+        out.extend_from_slice(value);
+    }
+    let encrypted: Vec<u8> = (0u8..64).collect();
+    let mut data = b"GnomeKeyring\n\r\0\n\0\0\0\0".to_vec();
+    string(&mut data, b"login");
+    data.extend_from_slice(&[0; 24]);
+    data.extend_from_slice(&1000u32.to_be_bytes());
+    data.extend_from_slice(&[7; 8]);
+    data.extend_from_slice(&[0; 16]);
+    data.extend_from_slice(&2u32.to_be_bytes());
+    for (id, attribute) in [(1u32, 0u32), (2, 1)] {
+        data.extend_from_slice(&id.to_be_bytes());
+        data.extend_from_slice(&0u32.to_be_bytes());
+        data.extend_from_slice(&1u32.to_be_bytes());
+        string(&mut data, b"name");
+        data.extend_from_slice(&attribute.to_be_bytes());
+        if attribute == 0 {
+            string(&mut data, b"hashed value");
+        } else {
+            data.extend_from_slice(&4242u32.to_be_bytes());
+        }
+    }
+    data.extend_from_slice(&(encrypted.len() as u32).to_be_bytes());
+    data.extend_from_slice(&encrypted);
+
+    let extractor = omniex::extract::by_slug("keyring").expect("keyring extractor");
+    let values = extractor
+        .extract(&Artifact::from_bytes("login.keyring", data.clone()))
+        .unwrap();
+    let hash = values[0]
+        .render(&RenderOptions {
+            tool: Tool::John,
+            ..RenderOptions::default()
+        })
+        .unwrap();
+    assert_eq!(
+        hash,
+        format!(
+            "$keyring$0707070707070707*1000*64*0*{}",
+            hex::encode(&encrypted)
+        )
+    );
+
+    let partial = data[..data.len() - 8].to_vec();
+    assert!(
+        extractor
+            .extract(&Artifact::from_bytes("login.keyring", partial))
+            .is_err()
+    );
+}

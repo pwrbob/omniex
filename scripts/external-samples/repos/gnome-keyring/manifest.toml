@@ -6,9 +6,13 @@ notes = "Login keyring fixture from the gnome-keyring D-Bus tests"
 [fetch]
 mode = "file"
 
+# keyring2john slices 16 bytes after the item count, which only matches
+# keyrings without items; this one has items, so its hash is uncrackable.
+# omniex reads the item table and the whole encrypted block, and John
+# cracks the result with the fixture's password `booo`.
 [[case]]
 name = "test-keyring"
 path = "daemon/dbus/fixtures/test.keyring"
 slug = "keyring"
-reference = "john:keyring2john.py"
+reference = "structural"
 format = "john"
