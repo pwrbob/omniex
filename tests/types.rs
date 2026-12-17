@@ -1398,6 +1398,83 @@ fn as400_des_modes_follow_the_user_id_length() {
 }
 
 #[test]
+fn keepass_rejects_malformed_fields_and_keeps_rendering_stable() {
+    use omniex::types::Keepass;
+    use omniex::{Mode, Render, Tool};
+
+    let opts = ParseOptions::default();
+    let seed = "c40432355cce7348c48053ceea0a28e7d18859c4ea47e3a799c6300861f64b95";
+    let transform = "265dafcc42e1537ff42e97e1e283c70014133be0fe2d420b4d24c6d57c9d2207";
+    let iv = "a00e20a852694c15aabb074d61b902fa";
+    let hash = "48dd553fb96f7996635f2414bfe6a1a8429ef0ffb71a1752abbef31853172c35";
+    let keyfile = "5a26ea376cc5afc955104c334571d30486acbac512a94b75ca82a9e31dd97bf7";
+    let v2 = format!("$keepass$*2*24569*0*{seed}*{transform}*{iv}*{hash}*{hash}");
+
+    assert!(Keepass::parse(&v2, &opts).is_ok());
+    assert!(Keepass::parse(&format!("{v2}*1*64*{keyfile}"), &opts).is_ok());
+    let v1 = format!(
+        "$keepass$*1*50000*0*{}*{transform}*{iv}*{hash}*1*16*{}",
+        &seed[..32],
+        &hash[..32]
+    );
+    assert!(Keepass::parse(&v1, &opts).is_ok());
+
+    for bad in [
+        format!("{v2}*"),
+        format!("{v2}*1*64"),
+        format!("{v2}*2*64*{keyfile}"),
+        format!(
+            "$keepass$*2*24569*0*{}*{transform}*{iv}*{hash}*{hash}",
+            &seed[..32]
+        ),
+        format!("$keepass$*2*24569*0*{seed}*{transform}*{iv}*{hash}"),
+        format!(
+            "$keepass$*2*24569*0*{seed}*{transform}*{iv}*{hash}*zz{}",
+            &hash[2..]
+        ),
+        format!(
+            "$keepass$*1*50000*0*{}*{transform}*{iv}*{hash}*1*17*{}",
+            &seed[..32],
+            &hash[..32]
+        ),
+        format!(
+            "$keepass$*1*50000*0*{}*{transform}*{iv}*{hash}*0*16*{}",
+            &seed[..32],
+            &hash[..32]
+        ),
+        format!(
+            "$keepass$*1*50000*0*{}*{transform}*{iv}*{hash}",
+            &seed[..32]
+        ),
+    ] {
+        assert!(Keepass::parse(&bad, &opts).is_err(), "{bad}");
+    }
+    assert!(
+        Keepass::parse(
+            "$keepass$*2*24569*0*32355cce7348c48053cefcd2e97e1e283c70014133be/0fe2d420{x-is6, }Xb4d24c6d57c9d2207*a5f2414bfe6a1a8429ef0ffb71a16523bbfb2z*8*",
+            &opts
+        )
+        .is_err(),
+        "fuzz regression: an empty trailing field must not parse"
+    );
+
+    let chacha = Keepass::parse(
+        &format!(
+            "$keepass$*2*24569*2*{seed}*{transform}*{}*{hash}*{hash}",
+            &iv[..24]
+        ),
+        &opts,
+    )
+    .unwrap();
+    assert_eq!(chacha.modes(), vec![Mode::John("KeePass")]);
+    let hashcat = RenderOptions {
+        tool: Tool::Hashcat,
+        ..RenderOptions::default()
+    };
+    assert!(chacha.render(&hashcat).is_err());
+}
+
+#[test]
 fn pgp_modes_follow_the_string_to_key_and_cipher() {
     use omniex::Mode;
     use omniex::types::Pgp;
