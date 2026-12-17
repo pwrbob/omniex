@@ -6,6 +6,9 @@ use crate::{HashType, HashValue};
 
 pub struct CardanoExtractor;
 
+/// Secret key, public key and chain code: 64 + 32 + 32 bytes.
+const ESK_LEN: usize = 128;
+
 enum Cbor {
     Bytes(Vec<u8>),
     Array(Vec<Cbor>),
@@ -189,6 +192,12 @@ fn parse(artifact: &Artifact) -> Result<Vec<CardanoJohn>, ExtractError> {
             let Some(Cbor::Bytes(esk)) = key.first() else {
                 continue;
             };
+            if esk.len() != ESK_LEN {
+                return Err(ExtractError::Invalid(format!(
+                    "Cardano encrypted secret key is {} bytes, expected {ESK_LEN}",
+                    esk.len()
+                )));
+            }
             hashes.push(CardanoJohn {
                 fields: format!("1${}", crate::format::hex(esk)),
             });

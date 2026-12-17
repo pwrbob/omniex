@@ -167,3 +167,33 @@ fn truncated_wallets_are_rejected() {
         );
     }
 }
+
+#[test]
+fn cardano_keys_must_have_the_encrypted_secret_key_length() {
+    let extractor = extract::by_slug("cardano-payload").expect("Cardano extractor");
+    let secret = |esk_len: usize| {
+        let mut esk = vec![0x58];
+        if esk_len > 0xff {
+            unreachable!();
+        }
+        esk.push(esk_len as u8);
+        esk.extend(std::iter::repeat_n(0x11, esk_len));
+        let mut data = vec![0x84, 0x00, 0x00];
+        data.extend_from_slice(&[0x81, 0x82]);
+        data.extend_from_slice(&esk);
+        data.push(0x40);
+        data.push(0x80);
+        Artifact::from_bytes("secret.key", data)
+    };
+    let values = extractor.extract(&secret(128)).unwrap();
+    assert_eq!(values.len(), 1);
+    for len in [64, 127, 129] {
+        assert!(
+            matches!(
+                extractor.extract(&secret(len)),
+                Err(extract::ExtractError::Invalid(_))
+            ),
+            "{len}-byte key"
+        );
+    }
+}
