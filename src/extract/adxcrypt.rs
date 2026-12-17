@@ -6,33 +6,44 @@ use crate::{HashType, HashValue};
 
 pub struct AdxcryptExtractor;
 
+fn user_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
+}
+
+/// Whether the file looks like the space-padded ADXEPW0F layout, which
+/// adxcsouf2john reads as a different record type.
+fn padded_layout(data: &[u8]) -> bool {
+    let head = &data[..data.len().min(2048)];
+    head.iter().filter(|byte| matches!(byte, b' ' | 0)).count() > 128
+}
+
+/// Finds `<user> <8 digits>` records with the leftmost-first semantics of
+/// adxcsouf2john's `([a-zA-Z0-9_-]{3,9})\ (\d{8})` search.
 fn pairs(data: &[u8]) -> Vec<(String, String)> {
+    if padded_layout(data) {
+        return Vec::new();
+    }
+    let record = |start: usize| {
+        (3..=9).rev().find_map(|len| {
+            let user = data.get(start..start + len)?;
+            let hash = data.get(start + len + 1..start + len + 9)?;
+            (user.iter().all(|byte| user_byte(*byte))
+                && data[start + len] == b' '
+                && hash.iter().all(u8::is_ascii_digit))
+            .then_some(len)
+        })
+    };
     let mut result = Vec::new();
     let mut index = 0;
-    while index + 12 <= data.len() {
-        if !data[index].is_ascii_alphanumeric() && !matches!(data[index], b'_' | b'-') {
+    while index < data.len() {
+        let Some(len) = record(index) else {
             index += 1;
             continue;
-        }
-        let start = index;
-        while index < data.len()
-            && (data[index].is_ascii_alphanumeric() || matches!(data[index], b'_' | b'-'))
-            && index - start < 9
-        {
-            index += 1;
-        }
-        if index - start < 3
-            || index >= data.len()
-            || data[index] != b' '
-            || index + 9 > data.len()
-            || !data[index + 1..index + 9].iter().all(u8::is_ascii_digit)
-        {
-            continue;
-        }
-        let user = std::str::from_utf8(&data[start..index]).expect("ASCII user");
-        let hash = std::str::from_utf8(&data[index + 1..index + 9]).expect("ASCII hash");
-        result.push((user.to_owned(), hash.to_owned()));
-        index += 9;
+        };
+        let user = String::from_utf8_lossy(&data[index..index + len]).into_owned();
+        let hash = String::from_utf8_lossy(&data[index + len + 1..index + len + 9]).into_owned();
+        result.push((user, hash));
+        index += len + 9;
     }
     result
 }
