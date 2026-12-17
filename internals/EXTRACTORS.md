@@ -15,7 +15,8 @@ This file documents the extractors currently registered in
 - `ansible-vault` - Ansible Vault files (hashcat `16900`).
 - `filezilla-server` - FileZilla Server XML configurations (hashcat `15000`).
 - `enpass` - Enpass databases (John only), selected by the `.enpassdb`
-  extension and requiring `--type`.
+  extension and requiring `--type` and `--opt version=<5|6|6.8>`, since the
+  database does not record its KDF parameters.
 - `fernet` - Fernet tokens whose version, timestamp, IV, ciphertext, and HMAC
   layout is valid.
 - `jwt` - HMAC JSON Web Tokens whose header, payload, algorithm, and signature

@@ -90,6 +90,8 @@ name = "enpass"
 path = "tests/fixtures/artifacts/enpass/test.enpassdb"
 slug = "enpass"
 reference = "john:enpass2john.py"
+# enpass2john assumes Enpass 6; omniex needs the release spelled out.
+omniex_args = ["--opt", "version=6"]
 format = "john"
 
 [[case]]

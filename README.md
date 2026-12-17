@@ -350,6 +350,10 @@ error. `omniex show <slug>` lists the options a type's extractor accepts.
 - `--opt cipher=<aes-256|aes-128>` and `--opt digest=<md5|sha1|sha256>`
   (OpenSSL `enc`) set the cipher and digest the envelope does not record. Only
   AES block sizes are serialized; non-AES payloads are refused.
+- `--opt version=<5|6|6.8>` (Enpass) names the release that wrote the
+  database, which sets the KDF version and iteration count (24000, 100000 or
+  320000) the file does not record; `--opt iterations=N` overrides the count.
+  It is required.
 - `--opt checksum-only` (PKZIP) emits only checksum records, matching
   `zip2john -c`. The hash embeds no entry data and cracks only through the
   2-byte checksum, which hashcat exposes as mode 17230 for three or more
