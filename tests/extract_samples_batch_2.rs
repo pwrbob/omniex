@@ -241,3 +241,43 @@ fn strip_requires_an_explicit_type() {
         .unwrap();
     assert_eq!(wrong.status.code(), Some(1));
 }
+
+#[test]
+fn keystore_with_only_trusted_certificates_still_yields_the_store_mac() {
+    fn utf(out: &mut Vec<u8>, value: &[u8]) {
+        out.extend_from_slice(&(value.len() as u16).to_be_bytes());
+        out.extend_from_slice(value);
+    }
+    let mut body = Vec::new();
+    for value in [0xfeed_feedu32, 2, 1, 2] {
+        body.extend_from_slice(&value.to_be_bytes());
+    }
+    utf(&mut body, b"trusted-ca");
+    body.extend_from_slice(&[0; 8]);
+    utf(&mut body, b"X.509");
+    body.extend_from_slice(&3u32.to_be_bytes());
+    body.extend_from_slice(b"crt");
+    let mut data = body.clone();
+    data.extend_from_slice(&[0xab; 20]);
+
+    let extractor = extract::by_slug("keystore").expect("keystore extractor");
+    let values = extractor
+        .extract(&Artifact::from_bytes("cacerts", data))
+        .expect("a truststore is crackable through its MAC");
+    assert_eq!(values.len(), 1);
+    let hash = values[0]
+        .render(&RenderOptions {
+            tool: Tool::John,
+            ..RenderOptions::default()
+        })
+        .unwrap();
+    assert_eq!(
+        hash,
+        format!(
+            "$keystore$0${}${}${}$0$0$",
+            body.len(),
+            hex::encode(&body),
+            "ab".repeat(20)
+        )
+    );
+}
