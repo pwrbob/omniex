@@ -678,3 +678,20 @@ fn iphone_passcode_probe_and_errors() {
     assert!(matches!(iphone.probe(&truncated), Probe::Maybe(_)));
     assert!(iphone.extract(&truncated).is_err());
 }
+
+#[test]
+fn itunes_backup_ignores_salt_bytes_that_are_not_a_keybag_tag() {
+    let itunes = extractor("itunes-backup");
+    let mut data = std::fs::read(fixture("itunes-backup", "backup-v9.plist")).unwrap();
+    data.extend_from_slice(b"\x00\x00SALT\x00\x00\x00\x07padding");
+    let hashes = itunes
+        .extract(&Artifact::from_bytes("Manifest.plist", data))
+        .expect("stray SALT bytes do not abort extraction");
+    assert_eq!(
+        hashes
+            .iter()
+            .map(|hash| rendered(hash.as_ref(), Tool::Hashcat))
+            .collect::<Vec<_>>(),
+        expected("itunes-backup", "backup-v9.hash")
+    );
+}

@@ -146,6 +146,13 @@ fn offsets_range(source: &dyn ReadAt, from: u64, end: u64) -> Result<Vec<u64>, E
     Ok(found)
 }
 
+/// Whether `SALT` at `offset` is a keybag tag, with the 20-byte length a
+/// salt carries, rather than the same four bytes inside other data.
+fn salt_tag(source: &dyn ReadAt, offset: u64) -> Result<bool, ExtractError> {
+    let header = read_prefix(source, offset, 8)?;
+    Ok(header.len() == 8 && BigEndian::read_u32(&header[4..]) == 20)
+}
+
 fn has_plist_magic(source: &dyn ReadAt) -> bool {
     let mut magic = [0; 8];
     source.read_exact_at(0, &mut magic).is_ok() && magic == PLIST_MAGIC
@@ -194,8 +201,16 @@ impl Extractor for ItunesBackupExtractor {
         }
         let mut hashes = Vec::with_capacity(found.len());
         for offset in found {
+            if !salt_tag(source, offset)? {
+                continue;
+            }
             let value = parse_record(source, offset)?;
             hashes.push(Box::new(value) as Box<dyn HashValue>);
+        }
+        if hashes.is_empty() {
+            return Err(ExtractError::Unsupported(
+                "no iTunes backup keybag record".to_owned(),
+            ));
         }
         Ok(hashes)
     }
