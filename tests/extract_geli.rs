@@ -82,17 +82,69 @@ fn geli_rejects_unsupported_and_truncated_metadata() {
     let data = std::fs::read(fixture("sample.img")).unwrap();
 
     let mut bad_ealgo = data.clone();
-    bad_ealgo[3200 + 24] = 99;
+    bad_ealgo[3584 + 24] = 99;
     assert!(
         extractor
             .extract(&Artifact::from_bytes("bad", bad_ealgo))
             .is_err()
     );
 
-    let truncated = data[..3300].to_vec();
+    let truncated = data[..3700].to_vec();
     assert!(
         extractor
             .extract(&Artifact::from_bytes("short", truncated))
             .is_err()
     );
+}
+
+/// The fixture's metadata with `edit` applied and its MD5 recomputed.
+fn metadata(edit: impl FnOnce(&mut [u8])) -> Vec<u8> {
+    let data = std::fs::read(fixture("sample.img")).unwrap();
+    let mut sector = data[3584..4096].to_vec();
+    edit(&mut sector);
+    let mut hasher = pgp::crypto::hash::HashAlgorithm::MD5.new_hasher().unwrap();
+    hasher.update(&sector[..495]);
+    sector[495..511].copy_from_slice(&hasher.finish());
+    sector
+}
+
+#[test]
+fn geli_finds_the_metadata_wherever_geli_writes_it() {
+    let extractor = extract::by_slug("geli").expect("GELI extractor");
+    let expected = extractor.extract(&artifact()).unwrap()[0]
+        .render(&RenderOptions::default())
+        .unwrap();
+    let render = |data: Vec<u8>| {
+        extractor
+            .extract(&Artifact::from_bytes("disk", data))
+            .map(|values| values[0].render(&RenderOptions::default()).unwrap())
+    };
+
+    let mut four_k = vec![0u8; 16 * 4096];
+    let start = four_k.len() - 4096;
+    four_k[start..start + 512].copy_from_slice(&metadata(|_| {}));
+    assert_eq!(render(four_k).unwrap(), expected, "4 KiB sector provider");
+
+    let mut backup = metadata(|_| {});
+    backup.resize(512, 0);
+    assert_eq!(render(backup).unwrap(), expected, "geli backup file");
+
+    let mut damaged = metadata(|_| {});
+    damaged[100] ^= 1;
+    assert!(matches!(
+        extractor.extract(&Artifact::from_bytes("disk", damaged)),
+        Err(extract::ExtractError::Invalid(reason)) if reason.contains("MD5")
+    ));
+
+    let keyfile_only = metadata(|sector| sector[43..47].copy_from_slice(&(-1i32).to_le_bytes()));
+    let no_keys = metadata(|sector| sector[42] = 0);
+    for refused in [keyfile_only, no_keys] {
+        assert!(matches!(
+            extractor.extract(&Artifact::from_bytes("disk", refused)),
+            Err(extract::ExtractError::Unsupported(_))
+        ));
+    }
+
+    let camellia = metadata(|sector| sector[24..26].copy_from_slice(&21u16.to_le_bytes()));
+    assert!(render(camellia).unwrap().starts_with("$geli$0$7$21$"));
 }
