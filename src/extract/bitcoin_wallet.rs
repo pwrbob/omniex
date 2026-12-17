@@ -7,6 +7,7 @@ use crate::{HashType, HashValue};
 pub struct BitcoinWalletExtractor;
 
 const PAGE_HEADER: usize = 26;
+const BTREE_MAGIC: u32 = 0x0005_3162;
 const P_LBTREE: u8 = 5;
 const B_KEYDATA: u8 = 1;
 const B_OVERFLOW: u8 = 3;
@@ -249,6 +250,11 @@ fn page_size(source: &dyn ReadAt) -> Result<usize, ExtractError> {
     source
         .read_exact_at(0, &mut header)
         .map_err(|_| ExtractError::Invalid("Bitcoin wallet is too short".to_owned()))?;
+    if u32_at(&header, 12) != Some(BTREE_MAGIC) {
+        return Err(ExtractError::Unsupported(
+            "not a Berkeley DB btree or SQLite wallet".to_owned(),
+        ));
+    }
     let size = usize::try_from(
         u32_at(&header, 20)
             .ok_or_else(|| ExtractError::Invalid("Bitcoin wallet has no page size".to_owned()))?,

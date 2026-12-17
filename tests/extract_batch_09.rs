@@ -711,3 +711,33 @@ fn network_extractors_claim_only_their_own_captures() {
         }
     }
 }
+
+#[test]
+fn bitcoin_wallet_renders_john_placeholders_and_needs_the_bdb_magic() {
+    let extractor = bitcoin_wallet::BitcoinWalletExtractor;
+    let values = extractor
+        .extract(&artifact("bitcoin-wallet", "wallet.dat"))
+        .unwrap();
+    let render = |tool| {
+        values[0]
+            .render(&RenderOptions {
+                tool,
+                ..RenderOptions::default()
+            })
+            .unwrap()
+    };
+    assert!(
+        render(Tool::John).ends_with("$2$00$2$00"),
+        "John rejects empty ckey and public key fields"
+    );
+    assert!(render(Tool::Hashcat).ends_with("$0$$0$"));
+
+    let mut data = std::fs::read(fixture("bitcoin-wallet", "wallet.dat")).unwrap();
+    data[12..16].copy_from_slice(&[0; 4]);
+    let unsigned = Artifact::from_bytes("wallet.dat", data);
+    assert_eq!(extractor.probe(&unsigned), Probe::No);
+    assert!(matches!(
+        extractor.extract(&unsigned),
+        Err(ExtractError::Unsupported(_))
+    ));
+}

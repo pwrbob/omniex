@@ -91,11 +91,19 @@ impl Parse for BitcoinWallet {
 }
 
 impl Render for BitcoinWallet {
-    fn render_value(&self, _opts: &RenderOptions) -> String {
+    fn render_value(&self, opts: &RenderOptions) -> String {
         let master = crate::format::hex(&self.master);
         let salt = crate::format::hex(&self.salt);
-        let ckey = crate::format::hex(&self.ckey);
-        let public_key = crate::format::hex(&self.public_key);
+        // John rejects empty hex fields; bitcoin2john writes `00` placeholders.
+        let placeholder = |value: &[u8]| {
+            if value.is_empty() && opts.tool == crate::Tool::John {
+                "00".to_owned()
+            } else {
+                crate::format::hex(value)
+            }
+        };
+        let ckey = placeholder(&self.ckey);
+        let public_key = placeholder(&self.public_key);
         format!(
             "$bitcoin${}${}${}${}${}${}${}${}${}",
             master.len(),
