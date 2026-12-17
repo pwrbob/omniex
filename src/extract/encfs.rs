@@ -51,6 +51,7 @@ fn values(document: &Document) -> Result<Values, ExtractError> {
     let decode = |tag: &str| -> Result<Vec<u8>, ExtractError> {
         let value = text(document, tag)
             .ok_or_else(|| ExtractError::Invalid(format!("missing EncFS {tag}")))?;
+        let value: String = value.split_whitespace().collect();
         STANDARD
             .decode(value)
             .map_err(|_| ExtractError::Invalid(format!("invalid EncFS {tag} base64")))
