@@ -93,3 +93,92 @@ fn dmg_rejects_truncated_and_oversized_parameters() {
             .is_err()
     );
 }
+
+/// Builds an encrcdsa v2 image whose key table lists `keys` as
+/// `(header type, password header bytes)`, each stored after the table.
+fn v2_image(keys: &[(u32, Vec<u8>)]) -> Vec<u8> {
+    let table_end = 76 + 20 * keys.len();
+    let mut headers = Vec::new();
+    let mut pointers = Vec::new();
+    for (kind, header) in keys {
+        let offset = table_end + 32 + headers.len();
+        pointers.extend_from_slice(&kind.to_be_bytes());
+        pointers.extend_from_slice(&0u32.to_be_bytes());
+        pointers.extend_from_slice(&(offset as u32).to_be_bytes());
+        pointers.extend_from_slice(&0u32.to_be_bytes());
+        pointers.extend_from_slice(&(header.len() as u32).to_be_bytes());
+        headers.extend_from_slice(header);
+    }
+    let data_offset: u64 = 4096;
+    let mut image = b"encrcdsa".to_vec();
+    image.extend_from_slice(&2u32.to_be_bytes());
+    image.resize(56, 0);
+    image.extend_from_slice(&8192u64.to_be_bytes());
+    image.extend_from_slice(&data_offset.to_be_bytes());
+    image.extend_from_slice(&(keys.len() as u32).to_be_bytes());
+    image.extend_from_slice(&pointers);
+    image.resize(table_end + 32, 0);
+    image.extend_from_slice(&headers);
+    image.resize(data_offset as usize, 0);
+    image.extend(std::iter::repeat_n(0x5a, 8192));
+    image
+}
+
+fn password_header(iterations: u32, salt: &[u8], keyblob: &[u8]) -> Vec<u8> {
+    let mut header = vec![0; 104];
+    header[8..12].copy_from_slice(&iterations.to_be_bytes());
+    header[12..16].copy_from_slice(&(salt.len() as u32).to_be_bytes());
+    header[16..16 + salt.len()].copy_from_slice(salt);
+    header[48..52].copy_from_slice(&32u32.to_be_bytes());
+    header[52..84].copy_from_slice(&[0x1f; 32]);
+    header[100..104].copy_from_slice(&(keyblob.len() as u32).to_be_bytes());
+    header.extend_from_slice(keyblob);
+    header
+}
+
+#[test]
+fn dmg_follows_the_key_table_to_the_password_header() {
+    let extractor = extract::by_slug("dmg-payload").expect("dmg extractor");
+    let salt = [0xa5; 20];
+    let keyblob = [0xc3; 48];
+    let other = vec![0xee; 200];
+    let image = v2_image(&[(2, other), (1, password_header(250_000, &salt, &keyblob))]);
+    let values = extractor
+        .extract(&Artifact::from_bytes("multi.dmg", image))
+        .expect("password key after a certificate key");
+    let hash = values[0]
+        .render(&RenderOptions {
+            tool: Tool::John,
+            ..RenderOptions::default()
+        })
+        .unwrap();
+    assert!(
+        hash.starts_with(&format!(
+            "$dmg$2*20*{}*32*{}*48*{}*",
+            hex::encode(salt),
+            "1f".repeat(32),
+            hex::encode(keyblob)
+        )),
+        "{hash}"
+    );
+    assert!(hash.ends_with("*250000"), "{hash}");
+
+    let no_password = v2_image(&[(2, vec![0xee; 200])]);
+    assert!(matches!(
+        extractor.extract(&Artifact::from_bytes("cert.dmg", no_password)),
+        Err(extract::ExtractError::Unsupported(_))
+    ));
+    for (salt_len, keyblob_len) in [(21, 48), (20, 129)] {
+        let image = v2_image(&[(
+            1,
+            password_header(1000, &vec![1; salt_len], &vec![2; keyblob_len]),
+        )]);
+        assert!(
+            matches!(
+                extractor.extract(&Artifact::from_bytes("big.dmg", image)),
+                Err(extract::ExtractError::Unsupported(_))
+            ),
+            "salt {salt_len}, key blob {keyblob_len}"
+        );
+    }
+}
