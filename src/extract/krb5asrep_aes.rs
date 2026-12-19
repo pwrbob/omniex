@@ -26,10 +26,17 @@ fn values(artifact: &Artifact) -> Result<Vec<Krb5AsrepAes>, ExtractError> {
             .ok_or_else(|| ExtractError::Invalid("short Kerberos checksum".to_owned()))?;
         let etype = u8::try_from(message.etype)
             .map_err(|_| ExtractError::Invalid("invalid Kerberos etype".to_owned()))?;
+        let salt = message
+            .salts
+            .iter()
+            .find(|(salt_etype, _)| *salt_etype == message.etype)
+            .map(|(_, salt)| salt.clone())
+            .unwrap_or_default();
         records.insert((
             etype,
             message.username,
             message.realm,
+            salt,
             checksum,
             message.cipher[..split].to_vec(),
         ));
@@ -37,10 +44,11 @@ fn values(artifact: &Artifact) -> Result<Vec<Krb5AsrepAes>, ExtractError> {
     Ok(records
         .into_iter()
         .map(
-            |(etype, username, realm, checksum, ciphertext)| Krb5AsrepAes {
+            |(etype, username, realm, salt, checksum, ciphertext)| Krb5AsrepAes {
                 etype,
                 username,
                 realm,
+                salt,
                 checksum,
                 ciphertext,
             },

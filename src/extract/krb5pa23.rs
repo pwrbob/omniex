@@ -226,6 +226,32 @@ pub(crate) mod asreq {
         Some(salts)
     }
 
+    /// Salts announced by PA-ETYPE-INFO2 and PA-ETYPE-INFO entries in a
+    /// METHOD-DATA or padata sequence.
+    pub(crate) fn padata_salts(entries: &[u8]) -> Option<Vec<(i32, String)>> {
+        let mut salts = Vec::new();
+        for (tag, entry) in fields(entries)? {
+            if tag != 0x30 {
+                continue;
+            }
+            let mut kind = None;
+            let mut value = None;
+            for (field_tag, field) in fields(entry)? {
+                match field_tag {
+                    0xa1 => kind = integer(single(field, 0x02)?),
+                    0xa2 => value = Some(single(field, 0x04)?),
+                    _ => {}
+                }
+            }
+            match (kind, value) {
+                (Some(PA_ETYPE_INFO2), Some(value)) => salts.extend(etype_info(value, true)?),
+                (Some(PA_ETYPE_INFO), Some(value)) => salts.extend(etype_info(value, false)?),
+                _ => {}
+            }
+        }
+        Some(salts)
+    }
+
     /// Reads the salts from a KRB-ERROR's e-data, such as the
     /// KDC_ERR_PREAUTH_REQUIRED reply that precedes a pre-authenticated
     /// AS-REQ.
@@ -247,26 +273,7 @@ pub(crate) mod asreq {
                 _ => {}
             }
         }
-        let mut salts = Vec::new();
-        for (tag, entry) in fields(single(edata?, 0x30)?)? {
-            if tag != 0x30 {
-                continue;
-            }
-            let mut kind = None;
-            let mut value = None;
-            for (field_tag, field) in fields(entry)? {
-                match field_tag {
-                    0xa1 => kind = integer(single(field, 0x02)?),
-                    0xa2 => value = Some(single(field, 0x04)?),
-                    _ => {}
-                }
-            }
-            match (kind, value) {
-                (Some(PA_ETYPE_INFO2), Some(value)) => salts.extend(etype_info(value, true)?),
-                (Some(PA_ETYPE_INFO), Some(value)) => salts.extend(etype_info(value, false)?),
-                _ => {}
-            }
-        }
+        let salts = padata_salts(single(edata?, 0x30)?)?;
         let realm = crealm.or(realm)?;
         (!salts.is_empty()).then_some(SaltHint {
             realm,

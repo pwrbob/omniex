@@ -32,6 +32,8 @@ pub(crate) mod kerberos {
         pub(crate) username: String,
         pub(crate) spn: Option<String>,
         pub(crate) cipher: Vec<u8>,
+        /// Salts an AS-REP announces in its padata, by etype.
+        pub(crate) salts: Vec<(i32, String)>,
     }
 
     fn tlv(data: &[u8], offset: usize) -> Option<(u8, &[u8], usize)> {
@@ -126,13 +128,25 @@ pub(crate) mod kerberos {
         })
     }
 
-    fn ticket_spn(content: &[u8]) -> Option<String> {
-        for (tag, value) in fields(content)? {
-            if tag == 0xa2 {
-                return principal(single(value, 0x30)?);
+    /// The service name and encrypted part of a Ticket, `[APPLICATION 1]
+    /// SEQUENCE { tkt-vno [0], realm [1], sname [2], enc-part [3] }`.
+    fn ticket(value: &[u8]) -> Option<(Option<String>, Option<Encrypted>)> {
+        let (tag, content, _) = tlv(value, 0)?;
+        let content = match tag {
+            0x61 => single(content, 0x30)?,
+            0x30 => content,
+            _ => return None,
+        };
+        let mut spn = None;
+        let mut enc = None;
+        for (tag, field) in fields(content)? {
+            match tag {
+                0xa2 => spn = principal(single(field, 0x30)?),
+                0xa3 => enc = encrypted(single(field, 0x30)?),
+                _ => {}
             }
         }
-        None
+        Some((spn, enc))
     }
 
     pub(crate) fn parse_message(data: &[u8]) -> Option<Message> {
@@ -145,18 +159,31 @@ pub(crate) mod kerberos {
         let content = single(content, 0x30)?;
         let mut realm = None;
         let mut username = None;
-        let mut spn = None;
+        let mut ticket_part = None;
         let mut enc = None;
+        let mut salts = Vec::new();
         for (field, value) in fields(content)? {
             match field {
+                0xa2 => {
+                    salts = super::super::krb5pa23::asreq::padata_salts(single(value, 0x30)?)
+                        .unwrap_or_default();
+                }
                 0xa3 => realm = string(value),
                 0xa4 => username = principal(single(value, 0x30)?),
-                0xa5 if kind == Kind::TgsRep => spn = ticket_spn(single(value, 0x30)?),
+                0xa5 => ticket_part = ticket(value),
                 0xa6 => enc = encrypted(single(value, 0x30)?),
                 _ => {}
             }
         }
-        let enc = enc?;
+        // A TGS-REP is cracked through its ticket, which the service
+        // account's key protects; the reply's own part uses the session key.
+        let (spn, enc) = match kind {
+            Kind::TgsRep => {
+                let (spn, enc) = ticket_part?;
+                (spn, enc?)
+            }
+            Kind::AsRep => (None, enc?),
+        };
         Some(Message {
             kind,
             etype: enc.etype,
@@ -164,6 +191,7 @@ pub(crate) mod kerberos {
             username: username?,
             spn,
             cipher: enc.cipher,
+            salts,
         })
     }
 
