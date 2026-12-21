@@ -243,6 +243,36 @@ fn artifact_cases() -> Vec<Case> {
         .collect()
 }
 
+/// A manifest whose artifact cannot be resolved (no `artifact`, and not
+/// exactly one candidate file in its directory) used to be skipped without
+/// a word, so its fixtures never reached a cracker.
+#[test]
+fn every_fixture_manifest_yields_an_e2e_case() {
+    let root = Path::new("tests/fixtures/artifacts");
+    let mut manifests = Vec::new();
+    collect_manifests(root, &mut manifests);
+    manifests.sort();
+    let mut silent = Vec::new();
+    for path in &manifests {
+        let text = fs::read_to_string(path).expect("manifest");
+        let root = toml::from_str::<Value>(&text).expect("manifest TOML");
+        let opted_out = |entry: &Value| entry.get("e2e").and_then(Value::as_bool) == Some(false);
+        let all_opted_out = opted_out(&root)
+            || root
+                .get("case")
+                .and_then(Value::as_array)
+                .is_some_and(|cases| cases.iter().all(opted_out));
+        if root.get("type").is_some() && !all_opted_out && parse_manifest(path).is_empty() {
+            silent.push(path.display().to_string());
+        }
+    }
+    assert!(
+        silent.is_empty(),
+        "manifests that yield no E2E case; name the `artifact`, list `[[case]]`s, or set `e2e = false` with `e2e_reason`:\n{}",
+        silent.join("\n")
+    );
+}
+
 fn hashcat_modes(case: &Case) -> Vec<u32> {
     case.descriptor
         .all_modes
@@ -765,62 +795,16 @@ where
 }
 
 const PENDING_E2E: &[&str] = &[
-    "android-backup",
-    "android-fde",
-    "apple-dmg",
-    "apple-secure-notes",
     "armory",
-    "bitcoin-wif",
-    "bitshares",
-    "bks",
     "blockchain",
-    "chap",
-    "cloudkeychain",
-    "dashlane",
-    "diskcryptor",
-    "eigrp",
     "ethereum-pbkdf2",
     "ethereum-presale",
     "ethereum-scrypt",
     "fernet",
-    "pgp",
-    "hsrp",
-    "iphone-passcode",
-    "itunes-backup",
     "jwt",
-    "krb4",
-    "krb5asrep-aes",
-    "krb5asrep23",
-    "krb5pa17",
-    "krb5pa18",
-    "krb5pa23",
-    "krb5tgs17",
-    "krb5tgs18",
-    "krb5tgs23",
-    "kwallet",
-    "luks-v1",
-    "luks-v2",
-    "mozilla-aes",
-    "mschapv2-naive",
-    "multibit",
-    "netntlmv1",
-    "netntlmv2",
     "odf",
-    "office",
     "office2016-sheetprotection",
-    "oldoffice",
-    "openbsd-softraid",
-    "openssl-enc",
-    "ospf-md5",
-    "pdf",
-    "pkcs12",
-    "pst",
     "pwsafe-v2",
-    "rar5",
-    "sappse",
-    "truecrypt",
-    "veracrypt",
-    "wpa-pmkid",
 ];
 
 fn manifest_has_tool(root: &Value, tool: &str) -> bool {

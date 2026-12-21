@@ -1,3 +1,24 @@
 type = "chap"
 generator = "synthetic PPP and iSCSI CHAP challenges in packet captures"
 notes = "Synthetic challenge and response; no real credentials."
+
+[[case]]
+artifact = "ppp.pcap"
+john = "$chap$0*cc7e5247514551acdcbf782c4027bfb1*fdfdad5277812ae40956a66f3db23308"
+
+[[case]]
+artifact = "iscsi.pcap"
+john = "$chap$0*cc7e5247514551acdcbf782c4027bfb1*fdfdad5277812ae40956a66f3db23308"
+
+[[case]]
+artifact = "multi.pcap"
+john = [
+  "$chap$0*cc7e5247514551acdcbf782c4027bfb1*fdfdad5277812ae40956a66f3db23308",
+  "$chap$1*11111111111111111111111111111111*22222222222222222222222222222222",
+]
+
+[[case]]
+artifact = "crack.pcap"
+john = "$chap$42*303132333435363738393a3b3c3d3e3f*762bfb727bbb5579f6b87f291b44f88d"
+generator = "tests/fixtures/generate_network_captures.py"
+password = "omniex-net"

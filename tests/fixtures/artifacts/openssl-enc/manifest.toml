@@ -1,4 +1,12 @@
 type = "openssl-enc"
-password = "secret"
+password = "password"
 generator = "openssl enc -aes-256-cbc -md sha256 -salt -pass pass:password"
 notes = "OpenSSL salted payload. The envelope does not record its cipher or digest; the fixture uses the OpenSSL 1.1 default pair AES-256-CBC and SHA-256."
+
+[[case]]
+artifact = "secret-b64.enc"
+john = "$openssl$0$2$8$93981b4f297653d6$b53f1d891e863d06dd8827004104a6c53e66e1eddbda85ce0ceeda6e61ff4c06$0$48$9f0f7873d53db43173b6e4b3fecbffadb53f1d891e863d06dd8827004104a6c53e66e1eddbda85ce0ceeda6e61ff4c06$0"
+
+[[case]]
+artifact = "secret.enc"
+john = "$openssl$0$2$8$9d2dd630ff5253a8$b34ee77ea5e75c0721eb99eaad4b7c73a4740f305d4d7b6bc5e381c1dbeaca84$0$48$b19499e3ab630d4c6deb09e2af042907b34ee77ea5e75c0721eb99eaad4b7c73a4740f305d4d7b6bc5e381c1dbeaca84$0"

@@ -1,3 +1,14 @@
 type = "netntlmv1"
 generator = "synthetic NTLMSSP challenge/authenticate exchange in a packet capture"
 notes = "Synthetic challenge and responses; no real credentials."
+
+[[case]]
+artifact = "exchange.pcap"
+hashcat = "user::DOMAIN:ada06359242920a500000000000000000000000000000000:0556d5297b5daa70eaffde82ef99293a3f3bb59b7c9704ea:9c23f6c094853920"
+
+[[case]]
+artifact = "multi.pcap"
+hashcat = [
+  "other::DOMAIN:ada06359242920a500000000000000000000000000000000:111111111111111111111111111111111111111111111111:2222222222222222",
+  "user::DOMAIN:ada06359242920a500000000000000000000000000000000:0556d5297b5daa70eaffde82ef99293a3f3bb59b7c9704ea:9c23f6c094853920",
+]

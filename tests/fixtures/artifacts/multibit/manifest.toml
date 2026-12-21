@@ -1,3 +1,8 @@
 type = "multibit"
 generator = "synthetic MultiBit Classic and HD wallet fixtures"
 notes = "Synthetic wallet data; no real keys."
+
+[[case]]
+artifact = "classic.key"
+hashcat = "$multibit$1*0102030405060708*00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9"
+john = "$multibit$1*0102030405060708*00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9"

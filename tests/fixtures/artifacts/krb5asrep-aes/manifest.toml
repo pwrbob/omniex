@@ -1,3 +1,37 @@
 type = "krb5asrep-aes"
 generator = "synthetic Kerberos AS-REP etype 17 and 18 messages"
 notes = "Synthetic ciphertext; no real credentials."
+
+[[case]]
+artifact = "asrep.der"
+e2e = false
+e2e_reason = "Synthetic enc-part shorter than the 40 bytes John's krb5asrep format requires. Open finding: omniex accepts shorter ones."
+hashcat = "$krb5asrep$17$bob$EXAMPLE.COM$1415161718191a1b1c1d1e1f$505152535455565758595a5b5c5d5e5f60616263"
+john = "$krb5asrep$17$EXAMPLE.COMbob$505152535455565758595a5b5c5d5e5f60616263$1415161718191a1b1c1d1e1f"
+
+[[case]]
+artifact = "asrep.pcap"
+e2e = false
+e2e_reason = "Synthetic enc-part shorter than the 40 bytes John's krb5asrep format requires. Open finding: omniex accepts shorter ones."
+hashcat = "$krb5asrep$17$bob$EXAMPLE.COM$1415161718191a1b1c1d1e1f$505152535455565758595a5b5c5d5e5f60616263"
+john = "$krb5asrep$17$EXAMPLE.COMbob$505152535455565758595a5b5c5d5e5f60616263$1415161718191a1b1c1d1e1f"
+
+[[case]]
+artifact = "asrep18.der"
+e2e = false
+e2e_reason = "Synthetic enc-part shorter than the 40 bytes John's krb5asrep format requires. Open finding: omniex accepts shorter ones."
+hashcat = "$krb5asrep$18$erin$EXAMPLE.ORG$48494a4b4c4d4e4f50515253$28292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647"
+john = "$krb5asrep$18$EXAMPLE.ORGerin$28292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647$48494a4b4c4d4e4f50515253"
+
+[[case]]
+artifact = "multi.pcap"
+e2e = false
+e2e_reason = "Synthetic enc-part shorter than the 40 bytes John's krb5asrep format requires. Open finding: omniex accepts shorter ones."
+hashcat = [
+  "$krb5asrep$17$bob$EXAMPLE.COM$1415161718191a1b1c1d1e1f$505152535455565758595a5b5c5d5e5f60616263",
+  "$krb5asrep$18$erin$EXAMPLE.ORG$48494a4b4c4d4e4f50515253$28292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647",
+]
+john = [
+  "$krb5asrep$17$EXAMPLE.COMbob$505152535455565758595a5b5c5d5e5f60616263$1415161718191a1b1c1d1e1f",
+  "$krb5asrep$18$EXAMPLE.ORGerin$28292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647$48494a4b4c4d4e4f50515253",
+]

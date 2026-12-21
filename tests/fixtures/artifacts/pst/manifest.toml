@@ -1,4 +1,20 @@
 type = "pst"
-password = "openwall"
+crack = false
+crack_reason = "Synthetic headers; the stored CRC-32 values are not computed from a recorded password."
 generator = "synthetic PST 32-bit headers with PidTagPstPassword record entries"
 notes = "Synthetic message-store headers. The password checksum is CRC-32 over the password, not the password itself."
+
+[[case]]
+artifact = "checksum-32bit.pst"
+john = [
+  "$pst$a9290513",
+  "$pst$50e099bc",
+]
+
+[[case]]
+artifact = "checksum-64bit.pst"
+john = "$pst$e3da3318"
+
+[[case]]
+artifact = "checksum-compressible.pst"
+john = "$pst$50e099bc"

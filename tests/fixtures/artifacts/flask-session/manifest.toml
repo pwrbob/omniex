@@ -1,4 +1,14 @@
 type = "flask-session"
-hashcat = "eyJ1c2VybmFtZSI6ImFsaWNlIiwicm9sZSI6ImFkbWluIn0.Zx20gA.AAECAwQFBgcICQoLDA0ODxAREhM"
 generator = "synthetic Flask session request"
 notes = "Synthetic cookie; signature bytes are fixed test data."
+
+[[case]]
+artifact = "multi.txt"
+hashcat = [
+  "eyJ1c2VybmFtZSI6ImFsaWNlIiwicm9sZSI6ImFkbWluIn0.Zx20gA.AAECAwQFBgcICQoLDA0ODxAREhM",
+  "eyJ1c2VybmFtZSI6ImJvYiJ9.Zx20gA.FBUWFxgZGhscHR4fICEiIyQlJic",
+]
+
+[[case]]
+artifact = "request.txt"
+hashcat = "eyJ1c2VybmFtZSI6ImFsaWNlIiwicm9sZSI6ImFkbWluIn0.Zx20gA.AAECAwQFBgcICQoLDA0ODxAREhM"
