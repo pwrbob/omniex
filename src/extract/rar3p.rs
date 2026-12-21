@@ -21,8 +21,9 @@ const FLAG_ADD_SIZE: u16 = 0x8000;
 const FLAG_HEADER_ENCRYPTED: u16 = 0x0080;
 
 const BASE_FILE_HEAD_SIZE: usize = 32;
-const PACK_SIZE_MAX: u32 = 327_680;
-const UNPACK_SIZE_MAX: u32 = 655_360;
+/// Largest encrypted file embedded in a hash. hashcat takes up to 320 KiB
+/// and John any size; the hash holds the whole packed stream.
+const PACK_SIZE_MAX: u32 = 64 * 1024 * 1024;
 
 fn locate_markers(data: &[u8]) -> Vec<usize> {
     let mut markers = Vec::new();
@@ -86,7 +87,7 @@ fn parse_file(data: &[u8], offset: usize, head_size: usize, flags: u16) -> Optio
     if pack_size == 0 || pack_size > PACK_SIZE_MAX || pack_size % 16 != 0 {
         return None;
     }
-    if unpack_size == 0 || unpack_size > UNPACK_SIZE_MAX {
+    if unpack_size == 0 {
         return None;
     }
 

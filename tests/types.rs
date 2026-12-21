@@ -2087,3 +2087,33 @@ fn krb5asrep23_requires_the_account_separator() {
         );
     }
 }
+
+#[test]
+fn rar3p_modes_follow_the_storage_method_and_hashcat_limits() {
+    use omniex::types::Rar3p;
+    use omniex::{Mode, ModeCompat};
+
+    let opts = ParseOptions::default();
+    let modes = |pack: u32, unpack: u32, method: &str| {
+        let data = "00".repeat(pack as usize);
+        Rar3p::parse(
+            &format!("$RAR3$*1*0011223344556677*01020304*{pack}*{unpack}*1*{data}*{method}"),
+            &opts,
+        )
+        .unwrap()
+        .modes()
+    };
+    let john = Mode::John("rar");
+    assert_eq!(modes(16, 14, "30"), vec![Mode::Hashcat(23700), john]);
+    assert_eq!(
+        modes(16, 40, "30"),
+        vec![john],
+        "stored data larger than the stream"
+    );
+    assert_eq!(modes(32, 64, "33"), vec![Mode::Hashcat(23800), john]);
+    assert_eq!(
+        modes(400_000, 400_000, "33"),
+        vec![john],
+        "above hashcat's 320 KiB"
+    );
+}

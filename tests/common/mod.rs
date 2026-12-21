@@ -3297,7 +3297,10 @@ pub const VECTORS: &[Vector] = &[
                 "$RAR3$*1*ad56eb40219c9da2*834064ce*32*13*1*eb47b1abe17a1a75bce6c92ab1cef3f4126035ea95deaf08b3f32a0c7b8078e1*33"
             ),
         ],
-        john: &[],
+        john: &[john!(
+            "rar",
+            "$RAR3$*1*c47c5bef0bbd1e98*965f1453*48*47*1*c5e987f81d316d9dcfdb6a1b27105ce63fca2c594da5aa2f6fdf2f65f50f0d66314f8a09da875ae19d6c15636b65c815*30"
+        )],
     },
     Vector {
         slug: "cram-md5",

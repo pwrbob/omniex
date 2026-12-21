@@ -298,8 +298,11 @@ fn rar3p_extracts_the_entry() {
         .extract(&artifact("rar3p", "archive.rar"))
         .expect("extract");
     assert_eq!(rendered(&hashes), [expected("rar3p")]);
-    assert!(hashes[0].modes().contains(&Mode::Hashcat(23700)));
-    assert!(hashes[0].modes().contains(&Mode::Hashcat(23800)));
+    assert_eq!(
+        hashes[0].modes(),
+        vec![Mode::Hashcat(23800), Mode::John("rar")],
+        "a compressed entry is for 23800 only"
+    );
 }
 
 #[test]
