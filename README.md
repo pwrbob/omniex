@@ -354,6 +354,10 @@ error. `omniex show <slug>` lists the options a type's extractor accepts.
   database, which sets the KDF version and iteration count (24000, 100000 or
   320000) the file does not record; `--opt iterations=N` overrides the count.
   It is required.
+- `--opt offset=<bootable|hidden|bootable+hidden|N>` (TrueCrypt and VeraCrypt)
+  reads the volume header at a system drive's boot-loader offset, a hidden
+  volume's offset, or a byte offset, as `truecrypt2hashcat.py` and
+  `veracrypt2hashcat.py` do. The default is the outer volume at 0.
 - `--opt checksum-only` (PKZIP) emits only checksum records, matching
   `zip2john -c`. The hash embeds no entry data and cracks only through the
   2-byte checksum, which hashcat exposes as mode 17230 for three or more

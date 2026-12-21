@@ -443,3 +443,51 @@ fn diskcryptor_extracts_the_volume_header_without_autodetection() {
         assert!(DISKCRYPTOR.extract(&artifact).is_err(), "{name}");
     }
 }
+
+#[test]
+fn truecrypt_and_veracrypt_read_hidden_and_system_headers_at_their_offsets() {
+    let mut image = vec![0u8; 62 * 512 + 64 * 1024 + 512];
+    for (index, byte) in image.iter_mut().enumerate() {
+        *byte = (index % 251) as u8 + 1;
+    }
+    let header = |offset: usize| -> String {
+        format!(
+            "{}${}",
+            hex::encode(&image[offset..offset + 64]),
+            hex::encode(&image[offset + 64..offset + 512])
+        )
+    };
+    let render = |extractor: &dyn Extractor, offset: Option<&str>| {
+        let mut options = omniex::extract::ExtractOptions::new();
+        if let Some(offset) = offset {
+            options.set("offset", Some(offset.to_owned()));
+        }
+        let artifact = Artifact::from_bytes("volume.img", image.clone()).with_options(options);
+        extractor
+            .extract(&artifact)
+            .map(|values| values[0].render(&RenderOptions::default()).unwrap())
+    };
+    for (extractor, tag) in [
+        (&TRUECRYPT as &dyn Extractor, "$truecrypt$"),
+        (&VERACRYPT as &dyn Extractor, "$veracrypt$"),
+    ] {
+        for (name, offset) in [
+            (None, 0),
+            (Some("bootable"), 62 * 512),
+            (Some("hidden"), 64 * 1024),
+            (Some("bootable+hidden"), 62 * 512 + 64 * 1024),
+            (Some("4096"), 4096),
+        ] {
+            assert_eq!(
+                render(extractor, name).unwrap(),
+                format!("{tag}{}", header(offset)),
+                "{tag} {name:?}"
+            );
+        }
+        assert!(render(extractor, Some("middle")).is_err());
+        assert!(
+            render(extractor, Some("999999999")).is_err(),
+            "past the end"
+        );
+    }
+}

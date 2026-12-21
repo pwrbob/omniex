@@ -1,6 +1,6 @@
 //! TrueCrypt volume header extraction.
 
-use omniex::extract::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use omniex::extract::{Artifact, ExtractError, Extracted, Extractor, OptionSpec, Probe};
 use omniex::types::TrueCrypt;
 use omniex::{HashType, HashValue};
 
@@ -8,12 +8,38 @@ pub struct TrueCryptExtractor;
 
 const HEADER_SIZE: usize = 512;
 const SALT_SIZE: usize = 64;
+/// Where the boot loader keeps a system-encrypted drive's header, and how far
+/// into the volume a hidden volume's header sits.
+const BOOTABLE_OFFSET: u64 = 62 * 512;
+const HIDDEN_OFFSET: u64 = 64 * 1024;
+
+const OPTIONS: &[OptionSpec] = &[OptionSpec::value(
+    "offset",
+    "header offset: `bootable` (system drive), `hidden`, `bootable+hidden`, or a byte count; default 0",
+)];
+
+/// The header offset, as truecrypt2hashcat and veracrypt2hashcat take it.
+fn offset(artifact: &Artifact) -> Result<u64, ExtractError> {
+    let Some(text) = artifact.option("offset") else {
+        return Ok(0);
+    };
+    match text.trim() {
+        "bootable" => Ok(BOOTABLE_OFFSET),
+        "hidden" => Ok(HIDDEN_OFFSET),
+        "bootable+hidden" => Ok(BOOTABLE_OFFSET + HIDDEN_OFFSET),
+        other => other.parse::<u64>().map_err(|_| {
+            ExtractError::Unsupported(format!(
+                "invalid header offset `{other}`; expected bootable, hidden, bootable+hidden or a byte count"
+            ))
+        }),
+    }
+}
 
 fn parse(artifact: &Artifact) -> Result<TrueCrypt, ExtractError> {
     let mut header = [0u8; HEADER_SIZE];
     artifact
         .primary()
-        .read_exact_at(0, &mut header)
+        .read_exact_at(offset(artifact)?, &mut header)
         .map_err(|error| ExtractError::Invalid(format!("cannot read TrueCrypt header: {error}")))?;
     if header.iter().all(|byte| *byte == 0) {
         return Err(ExtractError::Unsupported(
@@ -30,6 +56,10 @@ fn parse(artifact: &Artifact) -> Result<TrueCrypt, ExtractError> {
 impl Extractor for TrueCryptExtractor {
     fn slug(&self) -> &'static str {
         TrueCrypt::SLUG
+    }
+
+    fn options(&self) -> &'static [OptionSpec] {
+        OPTIONS
     }
 
     fn exact(&self) -> bool {

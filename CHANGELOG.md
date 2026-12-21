@@ -35,6 +35,11 @@ version is zero, a minor release may change the CLI or a serialization.
   - DMG v2 follows the key table to the password header.
   - OpenBSD softraid metadata is located and validated like
     openbsd_softraid2hashcat.
+  - 7-Zip: preprocessing filters (BCJ, Delta, ARM and others) are encoded
+    as John reads them, each encrypted folder uses its own first file's CRC,
+    and hashcat 11600 is offered only for archives it accepts.
+  - TrueCrypt and VeraCrypt take `--opt offset=` for hidden volumes and
+    system drives.
   - Agile Office documents that also have a certificate encryptor, V4 PDFs
     that state their key length only in the crypt filter, eCryptfs v1 files
     and `.ecryptfsrc` salts, EncFS wrapped base64, 1Password, Cardano and
