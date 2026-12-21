@@ -192,6 +192,8 @@ struct Folder {
     coders: Vec<Coder>,
     main_stream: usize,
     output_streams: usize,
+    /// Pack streams the folder reads, one unless coders such as BCJ2 take more.
+    packed_streams: usize,
 }
 
 struct PackInfo {
@@ -210,6 +212,11 @@ struct UnpackInfo {
 struct SubstreamsInfo {
     unpack_sizes: Vec<u64>,
     digests: Vec<Option<u32>>,
+    /// Per folder, the index of its first file in `unpack_sizes`.
+    first_file: Vec<Option<usize>>,
+    /// Per folder, the index of its first file's CRC in `digests`, when the
+    /// CRC is listed there rather than in the folder.
+    first_digest: Vec<Option<usize>>,
 }
 
 struct StreamsInfo {
@@ -291,6 +298,7 @@ fn read_folder(cursor: &mut Cursor<'_>) -> Result<Folder, ExtractError> {
     }
 
     let mut main_stream = 0;
+    let mut packed_streams = 1;
     if input_streams != 1 || output_streams != 1 {
         let limit = cursor.remaining().saturating_add(1);
         if output_streams == 0 || input_streams > limit || output_streams > limit {
@@ -317,6 +325,7 @@ fn read_folder(cursor: &mut Cursor<'_>) -> Result<Folder, ExtractError> {
         let packed = input_streams.checked_sub(bind_pairs).ok_or_else(|| {
             ExtractError::Invalid("7-Zip folder has too few input streams".to_owned())
         })?;
+        packed_streams = packed;
         if packed != 1 {
             for _ in 0..packed {
                 cursor.number()?;
@@ -332,6 +341,7 @@ fn read_folder(cursor: &mut Cursor<'_>) -> Result<Folder, ExtractError> {
         coders,
         main_stream,
         output_streams,
+        packed_streams,
     })
 }
 
@@ -471,9 +481,17 @@ fn read_substreams_info(
     }
 
     let mut number_digests = 0usize;
+    let mut first_file = Vec::with_capacity(number_folders);
+    let mut first_digest = Vec::with_capacity(number_folders);
+    let mut files = 0usize;
     for (folder, count) in unpack_stream_numbers.iter().copied().enumerate() {
+        first_file.push((count > 0).then_some(files));
+        files = files.saturating_add(count);
         if count != 1 || unpack.digests.get(folder).copied().flatten().is_none() {
+            first_digest.push((count > 0).then_some(number_digests));
             number_digests = number_digests.saturating_add(count);
+        } else {
+            first_digest.push(None);
         }
     }
 
@@ -493,6 +511,8 @@ fn read_substreams_info(
     Ok(SubstreamsInfo {
         unpack_sizes,
         digests: digests_vec,
+        first_file,
+        first_digest,
     })
 }
 
@@ -747,17 +767,95 @@ fn aes_attributes(attributes: &[u8]) -> Result<AesAttributes, ExtractError> {
     })
 }
 
-fn compression_type(codec: &[u8]) -> Option<u8> {
-    match codec {
-        [0x03, 0x01, 0x01] => Some(1),
-        [0x21] => Some(2),
-        [0x03, 0x04, 0x01] => Some(3),
-        [0x03, 0x03, 0x01, 0x03] => Some(4),
-        [0x03, 0x03, 0x01, 0x1b] => Some(5),
-        [0x04, 0x02, 0x02] => Some(6),
-        [0x04, 0x01, 0x08] => Some(7),
-        _ => None,
+/// What 7z2john makes of a coder that follows AES in a folder.
+enum Step {
+    Compressor(u8),
+    Preprocessor(u8),
+    Copy,
+}
+
+fn step(codec: &[u8]) -> Option<Step> {
+    Some(match codec {
+        [0x03, 0x01, 0x01] => Step::Compressor(1),
+        [0x21] => Step::Compressor(2),
+        [0x03, 0x04, 0x01] => Step::Compressor(3),
+        [0x04, 0x02, 0x02] => Step::Compressor(6),
+        [0x04, 0x01, 0x08] => Step::Compressor(7),
+        [0x03, 0x03, 0x01, 0x03] => Step::Preprocessor(1),
+        [0x03, 0x03, 0x01, 0x1b] => Step::Preprocessor(2),
+        [0x03, 0x03, 0x02, 0x05] => Step::Preprocessor(3),
+        [0x03, 0x03, 0x04, 0x01] => Step::Preprocessor(4),
+        [0x03, 0x03, 0x05, 0x01] => Step::Preprocessor(5),
+        [0x03, 0x03, 0x07, 0x01] => Step::Preprocessor(6),
+        [0x03, 0x03, 0x08, 0x05] => Step::Preprocessor(7),
+        // 7z2john writes Delta as 9, which John's format does not load;
+        // John decodes Delta as preprocessor 8.
+        [0x03] => Step::Preprocessor(8),
+        [0x00] => Step::Copy,
+        _ => return None,
+    })
+}
+
+/// The data type and attribute fields 7z2john writes for the coders after
+/// AES: the first compressor and the first preprocessor are named by the
+/// type, `(preprocessor << 4) | compressor`; further ones join a
+/// comma-separated list as `<type << 4 | position>_<attributes>`.
+fn coder_fields(coders: &[Coder]) -> Option<(u8, String)> {
+    let mut compressor = 0u8;
+    let mut preprocessor = 0u8;
+    let mut compressors = String::new();
+    let mut preprocessors = String::new();
+    let mut compressor_count = 0;
+    let mut preprocessor_count = 0;
+    let mut position = 0u32;
+    for coder in coders {
+        let attributes = crate::format::hex(&coder.attributes);
+        match step(&coder.codec_id)? {
+            Step::Copy => continue,
+            Step::Compressor(kind) => {
+                compressor_count += 1;
+                if compressor_count == 1 {
+                    compressor = kind;
+                    compressors = if preprocessor_count == 0 {
+                        attributes
+                    } else {
+                        format!(",{}_{attributes}", (u32::from(kind) << 4) + position)
+                    };
+                } else {
+                    compressors.push_str(&format!(
+                        ",{}_{attributes}",
+                        (u32::from(kind) << 4) + position
+                    ));
+                }
+            }
+            Step::Preprocessor(kind) => {
+                preprocessor_count += 1;
+                if preprocessor_count == 1 {
+                    preprocessor = kind;
+                    preprocessors = attributes;
+                } else {
+                    preprocessors.push_str(&format!(
+                        ",{}_{attributes}",
+                        (u32::from(kind) << 4) + position
+                    ));
+                }
+            }
+        }
+        position += 1;
+        if position >= 16 {
+            return None;
+        }
     }
+    // Preprocessor 8 alone would read as the truncation marker 0x80.
+    if preprocessor == 8 && compressor == 0 {
+        return None;
+    }
+    let mut fields = compressors;
+    if !preprocessors.is_empty() {
+        fields.push('$');
+        fields.push_str(&preprocessors);
+    }
+    Some(((preprocessor << 4) | compressor, fields))
 }
 
 fn hashes(data: &[u8]) -> Result<Vec<SevenZip>, ExtractError> {
@@ -782,18 +880,33 @@ fn hashes(data: &[u8]) -> Result<Vec<SevenZip>, ExtractError> {
     }
 
     let mut hashes = Vec::new();
+    let mut skipped = None;
     let mut pack_index = 0usize;
     for (folder_index, folder) in unpack.folders.iter().enumerate() {
+        let first_pack = pack_index;
+        pack_index = pack_index.saturating_add(folder.packed_streams);
         let aes = folder.coders.iter().position(|coder| coder.codec_id == AES);
         let Some(aes_index) = aes else {
-            pack_index += 1;
+            continue;
+        };
+        if folder.packed_streams != 1 {
+            skipped.get_or_insert(ExtractError::Unsupported(
+                "7-Zip encrypted folder reads several pack streams".to_owned(),
+            ));
+            continue;
+        }
+        let Some((data_type, coder_attributes)) = coder_fields(&folder.coders[aes_index + 1..])
+        else {
+            skipped.get_or_insert(ExtractError::Unsupported(
+                "7-Zip encrypted folder uses an unsupported coder".to_owned(),
+            ));
             continue;
         };
         let data_size = *pack
             .pack_sizes
-            .get(pack_index)
+            .get(first_pack)
             .ok_or_else(|| ExtractError::Invalid("7-Zip pack index".to_owned()))?;
-        let data_offset = offsets[pack_index];
+        let data_offset = offsets[first_pack];
         let data_size_usize = usize::try_from(data_size)
             .map_err(|_| ExtractError::Unsupported("7-Zip stream is too large".to_owned()))?;
         let data_offset_usize = usize::try_from(data_offset).map_err(|_| {
@@ -804,16 +917,18 @@ fn hashes(data: &[u8]) -> Result<Vec<SevenZip>, ExtractError> {
             .ok_or_else(|| ExtractError::Invalid("truncated 7-Zip stream".to_owned()))?
             .to_vec();
 
+        // The folder's own CRC covers its single file; otherwise the CRC and
+        // length are those of the folder's first file.
+        let first_digest = substreams
+            .as_ref()
+            .and_then(|substreams| substreams.first_digest.get(folder_index).copied().flatten())
+            .and_then(|index| substreams.as_ref()?.digests.get(index).copied().flatten());
         let crc = unpack
             .digests
             .get(folder_index)
             .copied()
             .flatten()
-            .or_else(|| {
-                substreams
-                    .as_ref()
-                    .and_then(|substreams| substreams.digests.get(folder_index).copied().flatten())
-            })
+            .or(first_digest)
             .ok_or_else(|| {
                 ExtractError::Unsupported("7-Zip encrypted stream has no CRC checksum".to_owned())
             })?;
@@ -821,26 +936,19 @@ fn hashes(data: &[u8]) -> Result<Vec<SevenZip>, ExtractError> {
         let unpacked_size = coder_output_size(&unpack, folder_index, aes_index);
         let attributes = aes_attributes(&folder.coders[aes_index].attributes)?;
 
-        let mut data_type = 0u8;
-        let mut crc_len = 0u64;
-        let mut compression_attributes = Vec::new();
-        if let Some(coder) = folder.coders.get(aes_index + 1)
-            && let Some(kind) = compression_type(&coder.codec_id)
-        {
-            data_type = kind;
-            crc_len = substreams
-                .as_ref()
-                .and_then(|substreams| substreams.unpack_sizes.first().copied())
-                .unwrap_or(folder_size);
-            compression_attributes = coder.attributes.clone();
-        }
-
         let mut data_field = crate::format::hex(&ciphertext);
-        if data_type != 0 && data_type != 128 {
+        if data_type != 0 {
+            let crc_len = substreams
+                .as_ref()
+                .and_then(|substreams| {
+                    let file = substreams.first_file.get(folder_index).copied().flatten()?;
+                    substreams.unpack_sizes.get(file).copied()
+                })
+                .unwrap_or(folder_size);
             data_field.push('$');
             data_field.push_str(&crc_len.to_string());
             data_field.push('$');
-            data_field.push_str(&crate::format::hex(&compression_attributes));
+            data_field.push_str(&coder_attributes);
         }
 
         hashes.push(SevenZip {
@@ -855,7 +963,11 @@ fn hashes(data: &[u8]) -> Result<Vec<SevenZip>, ExtractError> {
             unpacked_size: u32::try_from(unpacked_size).unwrap_or(u32::MAX),
             data: data_field,
         });
-        pack_index += 1;
+    }
+    if hashes.is_empty()
+        && let Some(error) = skipped
+    {
+        return Err(error);
     }
     Ok(hashes)
 }

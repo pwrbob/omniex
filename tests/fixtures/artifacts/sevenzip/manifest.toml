@@ -1,3 +1,28 @@
 type = "sevenzip"
 generator = "7z a -t7z -p password123 -mhe=off -mx=0 archive.7z secret.txt; 7z a -t7z -p password123 -mhe=off -m0=lzma compressed.7z secret.txt"
 notes = "Synthetic archives containing one text file; no real credentials. `compressed.7z` adds an LZMA1 stage so the decrypted stream length differs from the file size."
+
+# Generated with py7zr (password `password123`): BCJ and Delta filters ahead of
+# LZMA2, and an archive whose second folder was appended. hashcat 11600 takes
+# no preprocessing filter, so only the multi-folder archive is for hashcat.
+
+[[case]]
+artifact = "bcj.7z"
+john = "$7z$18$19$0$$16$e8083464467d97301e57ebaf8aa80617$2377573066$32$29$05fffb8445c6a20c30b707b6dffa7595f67d6e3acc4c6b8bc147c83e4ccef356$480$16"
+hashcat = "-"
+
+[[case]]
+artifact = "delta.7z"
+john = "$7z$130$19$0$$16$058a0bfdd661b09529f007a88cad358d$1075558146$32$20$59c46ac0e58ef342e339fff4b4f5a1c7cae0f72311853e7c07abe3ab47b3b68e$512$16$03"
+hashcat = "-"
+
+[[case]]
+artifact = "multi.7z"
+john = """
+$7z$2$19$0$$16$21c7c504d9eb73638f37729965ab3928$1043136917$48$43$28eea9b41ddd40d389b423ac39a89fe0053de90bcccdea2c8079b7889f1b5116b2353dbdf96fb803a4bdef6281ddc031$100$16
+$7z$2$19$0$$16$6db5dc3cb5d378edcfa5fc957bc3d4c2$2683854048$48$48$5828f0a4b6dc14c014538f9350a36770d85c446c0e64e6d4fac093b58dc533786b7cea65e8c449dc167bfae604aa1b1e$170$16
+"""
+hashcat = """
+$7z$2$19$0$$16$21c7c504d9eb73638f37729965ab3928$1043136917$48$43$28eea9b41ddd40d389b423ac39a89fe0053de90bcccdea2c8079b7889f1b5116b2353dbdf96fb803a4bdef6281ddc031$100$16
+$7z$2$19$0$$16$6db5dc3cb5d378edcfa5fc957bc3d4c2$2683854048$48$48$5828f0a4b6dc14c014538f9350a36770d85c446c0e64e6d4fac093b58dc533786b7cea65e8c449dc167bfae604aa1b1e$170$16
+"""

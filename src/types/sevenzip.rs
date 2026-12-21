@@ -6,7 +6,13 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
 
 /// 7-Zip archive hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "7-Zip", slug = "sevenzip", hashcat = [11600], john = ["7z"])]
+#[hash(
+    name = "7-Zip",
+    slug = "sevenzip",
+    hashcat = [11600],
+    john = ["7z"],
+    modes_fn = sevenzip_modes
+)]
 pub struct SevenZip {
     /// Data type identifier
     #[field(role = other, encoding = decimal)]
@@ -47,6 +53,24 @@ pub struct SevenZip {
     /// Encrypted data and extras
     #[field(role = ciphertext, encoding = ascii)]
     pub data: String,
+}
+
+/// hashcat 11600 takes uncompressed, LZMA1, LZMA2, Deflate or Zstandard data
+/// without a preprocessing filter, no salt, at most 8 MiB of data, and coder
+/// attributes of at most five bytes.
+pub fn sevenzip_modes(value: &SevenZip) -> Vec<crate::Mode> {
+    let compressed = value.data_type != 0;
+    let attributes = value.data.splitn(3, '$').nth(2).unwrap_or_default();
+    let usable = matches!(value.data_type, 0 | 1 | 2 | 7 | 8)
+        && value.salt_size == 0
+        && value.data_size <= 0x80_0000
+        && value.unpacked_size <= value.data_size
+        && (!compressed || (attributes.len() <= 10 && !attributes.contains('$')));
+    if usable {
+        vec![crate::Mode::Hashcat(11600)]
+    } else {
+        Vec::new()
+    }
 }
 
 fn split_tail(input: &str) -> Result<Vec<(&str, usize)>, ParseError> {

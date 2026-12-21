@@ -745,7 +745,6 @@ const PENDING_E2E: &[&str] = &[
     "pwsafe-v2",
     "rar5",
     "sappse",
-    "sevenzip",
     "truecrypt",
     "veracrypt",
     "wpa-pmkid",
