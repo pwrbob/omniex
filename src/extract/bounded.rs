@@ -299,6 +299,54 @@ mod tests {
     }
 }
 
+/// A `Read + Seek` cursor over a source, for parsers such as `zip` that
+/// need one; reads go through `ReadAt` and are charged to its budget.
+pub(crate) struct SourceReader<'a> {
+    source: &'a dyn super::ReadAt,
+    position: u64,
+}
+
+impl<'a> SourceReader<'a> {
+    pub(crate) fn new(source: &'a dyn super::ReadAt) -> Self {
+        Self {
+            source,
+            position: 0,
+        }
+    }
+}
+
+impl Read for SourceReader<'_> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let available = self.source.len().saturating_sub(self.position);
+        let wanted = out
+            .len()
+            .min(usize::try_from(available).unwrap_or(usize::MAX));
+        if wanted == 0 {
+            return Ok(0);
+        }
+        let count = self.source.read_at(self.position, &mut out[..wanted])?;
+        self.position += count as u64;
+        Ok(count)
+    }
+}
+
+impl io::Seek for SourceReader<'_> {
+    fn seek(&mut self, position: io::SeekFrom) -> io::Result<u64> {
+        let target = match position {
+            io::SeekFrom::Start(offset) => Some(offset),
+            io::SeekFrom::End(delta) => self.source.len().checked_add_signed(delta),
+            io::SeekFrom::Current(delta) => self.position.checked_add_signed(delta),
+        };
+        self.position = target.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "seek before the start of the source",
+            )
+        })?;
+        Ok(self.position)
+    }
+}
+
 /// A view of at most the first `len` bytes of a source, for probes that
 /// look for a structure near the start.
 pub(crate) struct Prefix<'a> {

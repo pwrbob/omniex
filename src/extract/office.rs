@@ -6,13 +6,11 @@ use byteorder::{ByteOrder, LittleEndian};
 use roxmltree::Node;
 
 use super::oldoffice::Cfb;
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt};
 use crate::types::Office;
 use crate::{HashType, HashValue};
 
 pub struct OfficeExtractor;
-
-const CFB_SIGNATURE: &[u8] = &[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 
 const IRM_MESSAGE: &str = "Office document is protected with Information Rights Management (IRM/Purview); the content key is released by the Rights Management service, not derived from a password";
 
@@ -192,13 +190,14 @@ fn standard_hash(data: &[u8]) -> Result<Office, ExtractError> {
     })
 }
 
-fn hashes(data: Vec<u8>) -> Result<Vec<Office>, ExtractError> {
-    if data.starts_with(b"PK\x03\x04") {
+fn hashes(source: &dyn ReadAt) -> Result<Vec<Office>, ExtractError> {
+    let mut magic = [0u8; 4];
+    if source.read_exact_at(0, &mut magic).is_ok() && magic == *b"PK\x03\x04" {
         return Err(ExtractError::Unsupported(
             "Office Open XML document is not encrypted; no password hash to extract".to_owned(),
         ));
     }
-    let cfb = Cfb::parse(data)?;
+    let cfb = Cfb::parse(source)?;
     let Some(stream) = cfb.stream("EncryptionInfo") else {
         if is_irm(&cfb) {
             return Err(ExtractError::Unsupported(IRM_MESSAGE.to_owned()));
@@ -239,14 +238,7 @@ impl Extractor for OfficeExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        let data = match artifact.primary().read_all() {
-            Ok(data) => data,
-            Err(error) => return Probe::maybe(format!("cannot read artifact: {error}")),
-        };
-        if data.len() < 512 || &data[..8] != CFB_SIGNATURE {
-            return Probe::No;
-        }
-        match Cfb::parse(data) {
+        match Cfb::parse(artifact.primary()) {
             Ok(cfb) if cfb.has_stream("EncryptionInfo") => {
                 Probe::yes("OLE compound file with an EncryptionInfo stream")
             }
@@ -256,10 +248,7 @@ impl Extractor for OfficeExtractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let data = artifact.primary().read_all().map_err(|error| {
-            ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-        })?;
-        let hashes = hashes(data)?;
+        let hashes = hashes(artifact.primary())?;
         Ok(hashes
             .into_iter()
             .map(|hash| Box::new(hash) as Box<dyn HashValue>)

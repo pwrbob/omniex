@@ -20,9 +20,6 @@ fn noise(len: usize) -> Vec<u8> {
         .collect()
 }
 
-/// Probes still reading more than their budget; remove each as it is fixed.
-const PENDING: &[&str] = &["pdf", "office", "office2016-sheetprotection", "oldoffice"];
-
 #[test]
 fn large_unrelated_input_is_rejected_by_every_probe() {
     let artifact = Artifact::from_bytes("blob.noise", noise(4 << 20));
@@ -34,7 +31,6 @@ fn large_unrelated_input_is_rejected_by_every_probe() {
     let unexpected: Vec<String> = candidates
         .iter()
         .filter(|candidate| candidate.extractor.exact())
-        .filter(|candidate| !PENDING.contains(&candidate.extractor.slug()))
         .map(|candidate| format!("{}: {}", candidate.extractor.slug(), candidate.reason))
         .collect();
     assert!(
@@ -101,6 +97,63 @@ fn archives_larger_than_the_probe_budget_are_detected() {
     detected_when_large_with("rar5", "archive.rar", "rar5", 512 << 10, &rar5_end());
     detected_when_large("rar3p", "archive.rar", "rar3p", 512 << 10);
     detected_when_large("pst", "checksum-32bit.pst", "pst", 0);
+    detected_when_large("office", "agile-2013.docx", "office", 0);
+    detected_when_large("office", "standard.docx", "office", 0);
+    detected_when_large("oldoffice", "word.doc", "oldoffice", 0);
+    detected_when_large("oldoffice", "excel.xls", "oldoffice", 0);
+}
+
+/// A PDF whose page content pushes the start and the end apart.
+#[test]
+fn large_encrypted_pdfs_are_detected() {
+    for name in [
+        "encrypted-r2.pdf",
+        "encrypted-r3.pdf",
+        "encrypted-aes256.pdf",
+    ] {
+        let original = fixture("pdf", name);
+        let header = original.iter().position(|byte| *byte == b'\n').unwrap() + 1;
+        let mut data = original[..header].to_vec();
+        for _ in 0..(3 << 20) / 64 {
+            data.extend_from_slice(&[b'%'; 63]);
+            data.push(b'\n');
+        }
+        data.extend_from_slice(&original[header..]);
+        let artifact = Artifact::from_bytes(name, data);
+        match extract::select(extract::EXTRACTORS, &artifact) {
+            Selection::Unique(extractor) => assert_eq!(extractor.slug(), "pdf", "{name}"),
+            other => panic!("{name}: {}", describe(&other)),
+        }
+    }
+}
+
+/// A workbook whose media make it larger than the probe budget.
+#[test]
+fn large_protected_workbooks_are_detected() {
+    use std::io::{Read, Write};
+    let original = fixture("office2016-sheetprotection", "sheets.xlsx");
+    let mut input = zip::ZipArchive::new(std::io::Cursor::new(original)).unwrap();
+    let mut output = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    output.start_file("xl/media/image1.bin", stored).unwrap();
+    output.write_all(&noise(3 << 20)).unwrap();
+    for index in 0..input.len() {
+        let mut entry = input.by_index(index).unwrap();
+        let name = entry.name().unwrap().to_string();
+        let mut content = Vec::new();
+        entry.read_to_end(&mut content).unwrap();
+        output.start_file(name, stored).unwrap();
+        output.write_all(&content).unwrap();
+    }
+    let data = output.finish().unwrap().into_inner();
+    let artifact = Artifact::from_bytes("sheets.xlsx", data);
+    match extract::select(extract::EXTRACTORS, &artifact) {
+        Selection::Unique(extractor) => {
+            assert_eq!(extractor.slug(), "office2016-sheetprotection");
+        }
+        other => panic!("sheets.xlsx: {}", describe(&other)),
+    }
 }
 
 fn crc32(data: &[u8]) -> u32 {

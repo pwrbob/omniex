@@ -589,6 +589,18 @@ const PROBE_BUDGET: u64 = 2 * 1024 * 1024;
 /// room left for companions.
 pub const TEXT_PROBE_PREFIX: u64 = 1024 * 1024;
 
+const BUDGET_EXCEEDED: &str = "probe read budget exceeded; use --type for a full scan";
+
+/// Whether an error comes from a probe reading past its budget, for probes
+/// that answer `Maybe` rather than `No` when the evidence lies further in.
+pub(crate) fn budget_exceeded(error: &ExtractError) -> bool {
+    match error {
+        ExtractError::Invalid(message) | ExtractError::Unsupported(message) => {
+            message.contains(BUDGET_EXCEEDED)
+        }
+    }
+}
+
 /// Read budget applied to one probe.
 struct ProbeSource {
     inner: Arc<dyn ReadAt>,
@@ -609,9 +621,7 @@ impl ProbeSource {
             .lock()
             .map_err(|_| io::Error::other("probe read budget lock is poisoned"))?;
         if bytes > *remaining {
-            return Err(io::Error::other(
-                "probe read budget exceeded; use --type for a full scan",
-            ));
+            return Err(io::Error::other(BUDGET_EXCEEDED));
         }
         *remaining -= bytes;
         Ok(())
