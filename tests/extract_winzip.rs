@@ -86,3 +86,51 @@ fn winzip_rejects_truncated_and_plain_archives() {
             .is_err()
     );
 }
+
+#[test]
+fn winzip_reads_streamed_entries_from_the_central_directory() {
+    let extractor = extract::by_slug("winzip").expect("WinZip extractor");
+    let data = std::fs::read(fixture("streamed.zip")).unwrap();
+    let expected: Vec<String> = std::fs::read_to_string(fixture("streamed.hash"))
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let render = |data: Vec<u8>| {
+        extractor
+            .extract(&Artifact::from_bytes("streamed.zip", data))
+            .map(|values| {
+                values
+                    .iter()
+                    .map(|value| value.render(&RenderOptions::default()).unwrap())
+                    .collect::<Vec<_>>()
+            })
+    };
+    assert_eq!(
+        render(data.clone()).unwrap(),
+        expected,
+        "data descriptor sizes"
+    );
+
+    let central = data
+        .windows(4)
+        .position(|window| window == b"PK\x01\x02")
+        .unwrap();
+    assert_eq!(
+        render(data[..central].to_vec()).unwrap(),
+        expected,
+        "without a central directory the descriptors still give the sizes"
+    );
+
+    let mut stray = data.clone();
+    let first_data = 30
+        + u16::from_le_bytes([data[26], data[27]]) as usize
+        + u16::from_le_bytes([data[28], data[29]]) as usize;
+    stray[first_data + 40..first_data + 44].copy_from_slice(b"PK\x03\x04");
+    let stray_hashes = render(stray[..central].to_vec()).unwrap();
+    assert_eq!(
+        stray_hashes.len(),
+        2,
+        "a signature inside ciphertext is not a header"
+    );
+}

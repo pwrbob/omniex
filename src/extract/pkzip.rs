@@ -53,7 +53,7 @@ struct Entry {
     checksum: String,
 }
 
-fn at(source: &dyn ReadAt, offset: u64, length: u64) -> io::Result<Vec<u8>> {
+pub(super) fn at(source: &dyn ReadAt, offset: u64, length: u64) -> io::Result<Vec<u8>> {
     source.read_vec(offset, length)
 }
 
@@ -62,7 +62,7 @@ fn invalid(message: impl Into<String>) -> io::Error {
 }
 
 /// Finds `needle` from `start`, reading `CHUNK` bytes at a time.
-fn find(source: &dyn ReadAt, start: u64, needle: &[u8]) -> io::Result<Option<u64>> {
+pub(super) fn find(source: &dyn ReadAt, start: u64, needle: &[u8]) -> io::Result<Option<u64>> {
     let length = source.len();
     if needle.is_empty() || start >= length {
         return Ok(None);
@@ -102,10 +102,10 @@ fn end_of_central_directory(source: &dyn ReadAt) -> io::Result<Option<u64>> {
         .map(|position| length - tail + position as u64))
 }
 
-struct Directory {
-    offset: u64,
+pub(super) struct Directory {
+    pub(super) offset: u64,
     size: u64,
-    entries: u64,
+    pub(super) entries: u64,
 }
 
 fn zip64_directory(source: &dyn ReadAt, eocd: u64) -> io::Result<Option<Directory>> {
@@ -134,7 +134,7 @@ fn zip64_directory(source: &dyn ReadAt, eocd: u64) -> io::Result<Option<Director
     }))
 }
 
-fn central_directory(source: &dyn ReadAt) -> io::Result<Option<Directory>> {
+pub(super) fn central_directory(source: &dyn ReadAt) -> io::Result<Option<Directory>> {
     let Some(eocd) = end_of_central_directory(source)? else {
         return Ok(None);
     };
@@ -179,7 +179,7 @@ fn central_directory(source: &dyn ReadAt) -> io::Result<Option<Directory>> {
 }
 
 /// Reads the 64-bit fields of a zip64 extra field, in spec order.
-fn zip64_extra(
+pub(super) fn zip64_extra(
     extra: &[u8],
     decomp_len: &mut u64,
     cmp_len: &mut u64,
@@ -347,7 +347,10 @@ fn central_entries(source: &dyn ReadAt, directory: &Directory) -> io::Result<Vec
     Ok(entries)
 }
 
-fn descriptor_sizes(source: &dyn ReadAt, start: u64) -> io::Result<Option<(u32, u64, u64)>> {
+pub(super) fn descriptor_sizes(
+    source: &dyn ReadAt,
+    start: u64,
+) -> io::Result<Option<(u32, u64, u64)>> {
     let Some(position) = find(source, start, DATA_DESCRIPTOR)? else {
         return Ok(None);
     };

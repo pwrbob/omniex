@@ -5,3 +5,16 @@ hashcat = "$zip2$*0*3*0*39ecc5edb598c43aea2b706b93773d22*f767*d*6c41fe4ed2a50674
 john = "$zip2$*0*3*0*39ecc5edb598c43aea2b706b93773d22*f767*d*6c41fe4ed2a5067481e3cbc7fe*8be5dc8a8ba4c5ab7b70*$/zip2$"
 generator = "7z a -tzip -mem=AES256 -p password"
 notes = "Encrypted ZIP generated for extractor integration tests."
+
+# Written by pyzipper to a non-seekable stream (password `password`): the
+# local headers carry no sizes and each entry ends in a data descriptor.
+[[case]]
+artifact = "streamed.zip"
+john = """
+$zip2$*0*3*0*959415b024fc8ea2f8326c3952c04118*8579*1e*4fa594c86b4f72fb683bf1a990e47327776d7fe5df41be457b46564334b1*9a249cd26977a934fdce*$/zip2$
+$zip2$*0*3*0*fc67593aeaf12ffd800f05d97796daf3*c563*27*09daa38c4d4ac35bb888af304f532f922a51674d7c000075b51ffbd8abccbcfa7a187331d3685e*383ba2262d3125c0ca1d*$/zip2$
+"""
+hashcat = """
+$zip2$*0*3*0*959415b024fc8ea2f8326c3952c04118*8579*1e*4fa594c86b4f72fb683bf1a990e47327776d7fe5df41be457b46564334b1*9a249cd26977a934fdce*$/zip2$
+$zip2$*0*3*0*fc67593aeaf12ffd800f05d97796daf3*c563*27*09daa38c4d4ac35bb888af304f532f922a51674d7c000075b51ffbd8abccbcfa7a187331d3685e*383ba2262d3125c0ca1d*$/zip2$
+"""
