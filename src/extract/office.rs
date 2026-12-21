@@ -40,14 +40,19 @@ fn decode_base64(value: &str, name: &str) -> Result<Vec<u8>, ExtractError> {
         .map_err(|error| ExtractError::Invalid(format!("invalid Office {name}: {error}")))
 }
 
+/// Namespace of the password key encryptor; a certificate encryptor's
+/// `encryptedKey` sits in another namespace and holds no password data.
+const PASSWORD_ENCRYPTOR: &str = "http://schemas.microsoft.com/office/2006/keyEncryptor/password";
+
 fn agile_hashes(xml: &str) -> Result<Vec<Office>, ExtractError> {
     let document = roxmltree::Document::parse(xml)
         .map_err(|error| ExtractError::Invalid(format!("invalid Office XML: {error}")))?;
     let mut hashes = Vec::new();
-    for node in document
-        .descendants()
-        .filter(|node| node.is_element() && node.tag_name().name() == "encryptedKey")
-    {
+    for node in document.descendants().filter(|node| {
+        node.is_element()
+            && node.tag_name().name() == "encryptedKey"
+            && node.tag_name().namespace() == Some(PASSWORD_ENCRYPTOR)
+    }) {
         let spin_count = required(node, "spinCount")?
             .parse::<u32>()
             .map_err(|_| ExtractError::Invalid("invalid Office spin count".to_owned()))?;
@@ -259,5 +264,46 @@ impl Extractor for OfficeExtractor {
             .into_iter()
             .map(|hash| Box::new(hash) as Box<dyn HashValue>)
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::agile_hashes;
+
+    #[test]
+    fn certificate_encryptors_beside_a_password_are_skipped() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<encryption xmlns="http://schemas.microsoft.com/office/2006/encryption"
+    xmlns:p="http://schemas.microsoft.com/office/2006/keyEncryptor/password"
+    xmlns:c="http://schemas.microsoft.com/office/2006/keyEncryptor/certificate">
+  <keyEncryptors>
+    <keyEncryptor uri="http://schemas.microsoft.com/office/2006/keyEncryptor/certificate">
+      <c:encryptedKey encryptedKeyValue="AAAA" X509Certificate="AAAA" certVerifier="AAAA"/>
+    </keyEncryptor>
+    <keyEncryptor uri="http://schemas.microsoft.com/office/2006/keyEncryptor/password">
+      <p:encryptedKey spinCount="100000" saltSize="16" blockSize="16" keyBits="256"
+        hashSize="64" cipherAlgorithm="AES" cipherChaining="ChainingModeCBC"
+        hashAlgorithm="SHA512" saltValue="AAECAwQFBgcICQoLDA0ODw=="
+        encryptedVerifierHashInput="EBESExQVFhcYGRobHB0eHw=="
+        encryptedVerifierHashValue="ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw=="
+        encryptedKeyValue="AAAA"/>
+    </keyEncryptor>
+  </keyEncryptors>
+</encryption>"#;
+        let hashes = agile_hashes(xml).expect("the password encryptor is read");
+        assert_eq!(hashes.len(), 1);
+        assert_eq!(hashes[0].year, 2013);
+        assert_eq!(hashes[0].spin_count, 100_000);
+
+        let certificate_only = xml.replace(
+            r#"<keyEncryptor uri="http://schemas.microsoft.com/office/2006/keyEncryptor/password">"#,
+            "<!--",
+        );
+        let certificate_only = certificate_only.replace(
+            "</keyEncryptor>\n  </keyEncryptors>",
+            "-->\n  </keyEncryptors>",
+        );
+        assert!(agile_hashes(&certificate_only).is_err());
     }
 }
