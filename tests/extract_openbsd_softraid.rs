@@ -109,3 +109,69 @@ fn softraid_rejects_invalid_type_kdf_and_truncation() {
             .is_err()
     );
 }
+
+fn md5(data: &[u8]) -> Vec<u8> {
+    let mut hasher = pgp::crypto::hash::HashAlgorithm::MD5.new_hasher().unwrap();
+    hasher.update(data);
+    hasher.finish()
+}
+
+/// The fixture's metadata block, optionally byte-swapped and edited, with its
+/// MD5 recomputed.
+fn metadata(big_endian: bool, edit: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
+    let mut block = std::fs::read(fixture("pbkdf2.img")).unwrap()[..64 * 512].to_vec();
+    edit(&mut block);
+    if big_endian {
+        for offset in [
+            0usize, 8, 12, 32, 36, 40, 44, 48, 52, 260, 264, 284, 288, 292, 2412, 2416, 2420, 2668,
+        ] {
+            let width = if offset == 0 { 8 } else { 4 };
+            block[offset..offset + width].reverse();
+        }
+    }
+    let digest = md5(&block[..96]);
+    block[96..112].copy_from_slice(&digest);
+    block
+}
+
+#[test]
+fn softraid_finds_the_passphrase_volume_wherever_the_disk_holds_it() {
+    let extractor = extract::by_slug("openbsd-softraid").expect("softraid extractor");
+    let render = |data: Vec<u8>| {
+        extractor
+            .extract(&Artifact::from_bytes("disk.img", data))
+            .map(|values| values[0].render(&RenderOptions::default()).unwrap())
+    };
+    let expected = render(std::fs::read(fixture("pbkdf2.img")).unwrap()).unwrap();
+
+    let key_disk = metadata(false, |block| {
+        block[2416..2420].copy_from_slice(&2u32.to_le_bytes())
+    });
+    let mut disk = vec![0u8; 3 * 1024 * 1024];
+    disk[512 * 100..512 * 100 + key_disk.len()].copy_from_slice(&key_disk);
+    let volume = metadata(false, |_| {});
+    disk[512 * 2000..512 * 2000 + volume.len()].copy_from_slice(&volume);
+    assert_eq!(
+        render(disk).unwrap(),
+        expected,
+        "the key disk volume is passed over"
+    );
+
+    assert_eq!(
+        render(metadata(true, |_| {})).unwrap(),
+        expected,
+        "big-endian metadata"
+    );
+
+    let mut damaged = metadata(false, |_| {});
+    damaged[50] ^= 1;
+    assert!(
+        render(damaged).is_err(),
+        "metadata whose MD5 does not match"
+    );
+
+    assert!(matches!(
+        extractor.extract(&Artifact::from_bytes("keydisk.img", key_disk)),
+        Err(extract::ExtractError::Unsupported(reason)) if reason.contains("key disk")
+    ));
+}
