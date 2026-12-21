@@ -1457,6 +1457,15 @@ fn keepass_rejects_malformed_fields_and_keeps_rendering_stable() {
         .is_err(),
         "fuzz regression: an empty trailing field must not parse"
     );
+    for crash in [
+        "$keepass$*2*6000*0*111eUBoY*+v15161718121\"04**",
+        "$keepass$*2*6000*0*111eUBoY*+v2rH'$skein$\"09**",
+    ] {
+        assert!(
+            Keepass::parse(crash, &opts).is_err(),
+            "fuzz regression from the nightly main run: {crash}"
+        );
+    }
 
     let chacha = Keepass::parse(
         &format!(
