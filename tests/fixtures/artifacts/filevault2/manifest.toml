@@ -1,6 +1,7 @@
 type = "filevault2"
 artifact = "sample.img"
-password = "fixture"
+crack = false
+crack_reason = "Synthetic CoreStorage metadata; the wrapped KEK is not derived from a passphrase. \"fixture\" is its passphrase hint."
 hashcat = "$fvde$1$16$404142434445464748494a4b4c4d4e4f$20000$505152535455565758595a5b5c5d5e5f6061626364656667"
 john = "$fvde$1$16$404142434445464748494a4b4c4d4e4f$20000$505152535455565758595a5b5c5d5e5f6061626364656667"
 generator = "tests/fixtures/artifacts/filevault2/generate.py"
