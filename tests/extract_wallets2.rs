@@ -197,3 +197,54 @@ fn cardano_keys_must_have_the_encrypted_secret_key_length() {
         );
     }
 }
+
+#[test]
+fn metamask_vaults_keep_their_own_iteration_count() {
+    use base64::Engine;
+    let b64 = |len: usize, fill: u8| {
+        base64::engine::general_purpose::STANDARD.encode(
+            (0..len)
+                .map(|i| fill.wrapping_add(i as u8))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let vault = |iterations: Option<u32>| {
+        let mut vault = serde_json::json!({
+            "data": b64(200, 1),
+            "iv": b64(16, 2),
+            "salt": b64(32, 3),
+        });
+        if let Some(iterations) = iterations {
+            vault["keyMetadata"] =
+                serde_json::json!({"algorithm": "PBKDF2", "params": {"iterations": iterations}});
+        }
+        let text = serde_json::json!({"vault": vault.to_string()}).to_string();
+        Artifact::from_bytes("vault.json", text.into_bytes())
+    };
+    let extractor = extract::by_slug("metamask").expect("MetaMask extractor");
+    let hash = |artifact: Artifact| {
+        extractor
+            .extract(&artifact)
+            .map(|values| values[0].render(&RenderOptions::default()).unwrap())
+    };
+    assert!(
+        hash(vault(Some(600_000)))
+            .unwrap()
+            .starts_with("$metamask$rounds=600000$")
+    );
+    assert!(!hash(vault(None)).unwrap().contains("rounds="));
+    assert!(!hash(vault(Some(10_000))).unwrap().contains("rounds="));
+    assert!(hash(vault(Some(0))).is_err());
+
+    let rendered = hash(vault(Some(600_000))).unwrap();
+    let reparsed = omniex::registry::parse(
+        omniex::registry::by_slug("metamask").unwrap(),
+        &rendered,
+        &omniex::ParseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        reparsed.render(&RenderOptions::default()).unwrap(),
+        rendered
+    );
+}
