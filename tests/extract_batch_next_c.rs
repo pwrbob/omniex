@@ -194,19 +194,78 @@ fn bitlocker_finds_volumes_at_partition_starts() {
     }
 }
 
-#[test]
-fn bitlocker_accepts_the_recorded_volume_guid() {
+/// Metadata block copies in the synthetic volume, as its header records them.
+const BITLOCKER_BLOCKS: [usize; 3] = [0x400, 0x1000, 0x1c00];
+
+/// The same metadata in a BitLocker To Go volume: a FAT32 boot sector whose
+/// GUID at 0x1a8 marks BitLocker, followed by the three block offsets.
+fn bitlocker_to_go(guid: bool) -> Vec<u8> {
     let mut volume = std::fs::read(fixture("bitlocker", "recovery.img")).expect("fixture");
-    volume[13] = 8;
-    volume[0xa0..0xb0].copy_from_slice(&[
-        0x3b, 0xd6, 0x67, 0x49, 0x29, 0x2e, 0xd8, 0x4a, 0x83, 0x99, 0xf6, 0xa3, 0x39, 0xe3, 0xd0,
-        0x01,
-    ]);
-    volume[0xb0..0xb8].copy_from_slice(&0x400u64.to_le_bytes());
+    volume[..0x200].fill(0);
+    volume[3..11].copy_from_slice(b"MSWIN4.1");
+    if guid {
+        volume[0x1a8..0x1b8].copy_from_slice(&[
+            0x3b, 0xd6, 0x67, 0x49, 0x29, 0x2e, 0xd8, 0x4a, 0x83, 0x99, 0xf6, 0xa3, 0x39, 0xe3,
+            0xd0, 0x01,
+        ]);
+    }
+    for (index, block) in BITLOCKER_BLOCKS.iter().enumerate() {
+        let at = 0x1b8 + index * 8;
+        volume[at..at + 8].copy_from_slice(&(*block as u64).to_le_bytes());
+    }
+    volume
+}
+
+#[test]
+fn bitlocker_to_go_is_recognized_by_its_guid_not_the_oem_name() {
     let extractor = extract::by_slug("bitlocker").expect("bitlocker extractor");
-    let artifact = Artifact::from_bytes("mbr.img", mbr_disk(&volume, 8));
+    let to_go = Artifact::from_bytes("to-go.img", bitlocker_to_go(true));
+    assert!(matches!(extractor.probe(&to_go), Probe::Yes(_)));
+    assert_eq!(extractor.extract(&to_go).expect("extract").len(), 2);
+
+    // Windows writes the same OEM name on any FAT32 volume it formats.
+    let fat32 = Artifact::from_bytes("fat32.img", bitlocker_to_go(false));
+    assert_eq!(extractor.probe(&fat32), Probe::No);
+    assert!(extractor.extract(&fat32).is_err());
+}
+
+#[test]
+fn bitlocker_vista_volumes_record_the_first_block_as_a_cluster() {
+    let mut volume = std::fs::read(fixture("bitlocker", "recovery.img")).expect("fixture");
+    volume[0xa0..0xc8].fill(0);
+    volume[13] = 2;
+    volume[0x38..0x40].copy_from_slice(&1u64.to_le_bytes());
+    for block in BITLOCKER_BLOCKS {
+        volume[block + 10] = 1;
+    }
+    let extractor = extract::by_slug("bitlocker").expect("bitlocker extractor");
+    let artifact = Artifact::from_bytes("vista.img", volume);
     assert!(matches!(extractor.probe(&artifact), Probe::Yes(_)));
-    assert_eq!(extractor.extract(&artifact).expect("extract").len(), 2);
+    assert_eq!(
+        rendered("bitlocker", &artifact, Tool::John),
+        expected("bitlocker", "recovery.hash")
+    );
+}
+
+#[test]
+fn bitlocker_reads_every_volume_on_a_disk() {
+    let first = std::fs::read(fixture("bitlocker", "sample.img")).expect("fixture");
+    let mut second = std::fs::read(fixture("bitlocker", "recovery.img")).expect("fixture");
+    // Only the second volume has the recovery VMK; give its password VMK
+    // a different salt so both volumes contribute a distinct hash.
+    for block in BITLOCKER_BLOCKS {
+        second[block + 0x78 + 28 + 8 + 4] ^= 0xff;
+    }
+    let mut disk = mbr_disk(&first, 8);
+    let start = disk.len().div_ceil(512);
+    disk.resize(start * 512, 0);
+    disk.extend_from_slice(&second);
+    let entry = &mut disk[462..478];
+    entry[4] = 0x07;
+    entry[8..12].copy_from_slice(&(start as u32).to_le_bytes());
+    let extractor = extract::by_slug("bitlocker").expect("bitlocker extractor");
+    let artifact = Artifact::from_bytes("two-volumes.img", disk);
+    assert_eq!(extractor.extract(&artifact).expect("extract").len(), 3);
 }
 
 #[test]
@@ -229,9 +288,12 @@ fn bitlocker_requires_deep_for_embedded_volumes() {
 #[test]
 fn bitlocker_volume_without_crackable_vmk_is_possible() {
     let mut data = std::fs::read(fixture("bitlocker", "recovery.img")).expect("fixture");
-    for protection_offset in [0x478 + 26, 0x508 + 26] {
-        data[protection_offset] = 0x00;
-        data[protection_offset + 1] = 0x01;
+    for block in BITLOCKER_BLOCKS {
+        for entry in [0x78, 0x108] {
+            let protection = block + entry + 26;
+            data[protection] = 0x00;
+            data[protection + 1] = 0x01;
+        }
     }
     let artifact = Artifact::from_bytes("tpm.img", data);
     let extractor = extract::by_slug("bitlocker").expect("bitlocker extractor");
@@ -297,17 +359,11 @@ fn embedded_artifacts_are_found_after_other_data() {
 }
 
 #[test]
-fn bitlocker_scans_every_metadata_block() {
+fn bitlocker_falls_back_to_the_other_metadata_copies() {
     let mut data = std::fs::read(fixture("bitlocker", "recovery.img")).expect("fixture");
-    data.resize(8192, 0);
-    let metadata = data[0x400..0x800].to_vec();
-    data[0x800..0xC00].copy_from_slice(&metadata);
-    data[0x400 + 64] = 0xff;
-    data[0x400 + 65] = 0xff;
-    data[0x400 + 66] = 0xff;
-    data[0x400 + 67] = 0xff;
-    data[0xA8..0xB0].copy_from_slice(&0x800u64.to_le_bytes());
-    let artifact = Artifact::from_bytes("two-blocks.img", data);
+    data[BITLOCKER_BLOCKS[0] + 64..BITLOCKER_BLOCKS[0] + 68].fill(0xff);
+    data[BITLOCKER_BLOCKS[1]..BITLOCKER_BLOCKS[1] + 8].fill(0);
+    let artifact = Artifact::from_bytes("damaged.img", data);
     let extractor = extract::by_slug("bitlocker").expect("bitlocker extractor");
     assert!(matches!(extractor.probe(&artifact), Probe::Yes(_)));
     assert_eq!(
