@@ -730,3 +730,28 @@ fn pdf_v4_key_length_comes_from_the_crypt_filter_when_the_top_level_omits_it() {
         "some writers give bits"
     );
 }
+
+#[test]
+fn pst_large_stores_are_detected_and_scanned_without_loading_them() {
+    let small = std::fs::read(fixture("pst", "no-password.pst")).unwrap();
+    let mut large = small[..564].to_vec();
+    large.resize(5 << 20, 0);
+    let at = (1 << 20) - 3;
+    large[at..at + 4].copy_from_slice(&[0xff, 0x67, 0x03, 0x00]);
+    large[at + 4..at + 8].copy_from_slice(&0x1234_5678u32.to_le_bytes());
+    let artifact = Artifact::from_bytes("archive.pst", large);
+    assert!(
+        matches!(
+            extract::select(extract::EXTRACTORS, &artifact),
+            Selection::Unique(candidate) if candidate.slug() == "pst"
+        ),
+        "a store larger than the probe budget is still recognized from its header"
+    );
+    let hashes = extractor("pst").extract(&artifact).unwrap();
+    assert!(
+        hashes
+            .iter()
+            .any(|hash| rendered(hash.as_ref(), Tool::John).contains("12345678")),
+        "the property across a chunk boundary is found"
+    );
+}
