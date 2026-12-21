@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
-use omniex::extract::{self, Artifact, Probe};
+use omniex::extract::{self, Artifact, ExtractError, Probe};
 use omniex::{RenderOptions, Tool};
 
 fn fixture(slug: &str, name: &str) -> PathBuf {
@@ -100,6 +100,78 @@ fn dpapi_masterkey_file_rejects_several_sids() {
     let artifact = Artifact::from_bytes("masterkey.bin", data);
     let extractor = extract::by_slug("dpapi").expect("dpapi extractor");
     assert!(extractor.extract(&artifact).is_err());
+}
+
+/// The fixture without its SID string, as a masterkey file is on disk.
+fn dpapi_masterkey_without_sid() -> Vec<u8> {
+    let data = std::fs::read(fixture("dpapi", "masterkey.bin")).expect("fixture");
+    let wide: Vec<u8> = "S-1-5-21-1111111111-2222222222-3333333333-1001"
+        .bytes()
+        .flat_map(|byte| [byte, 0])
+        .collect();
+    let position = data
+        .windows(wide.len())
+        .position(|window| window == wide)
+        .expect("wide SID in fixture");
+    let mut copy = data;
+    copy.drain(position..position + wide.len());
+    copy
+}
+
+fn with_sid(artifact: Artifact, sid: &str) -> Artifact {
+    let mut options = omniex::extract::ExtractOptions::new();
+    options.set("sid", Some(sid.to_owned()));
+    artifact.with_options(options)
+}
+
+#[test]
+fn dpapi_masterkey_sid_comes_from_the_option_or_the_protect_folder() {
+    let extractor = extract::by_slug("dpapi").expect("dpapi extractor");
+    let sid = "S-1-5-21-1111111111-2222222222-3333333333-1001";
+
+    let given = with_sid(
+        Artifact::from_bytes("masterkey.bin", dpapi_masterkey_without_sid()),
+        sid,
+    );
+    assert!(matches!(extractor.probe(&given), Probe::Yes(_)));
+    assert_eq!(
+        rendered("dpapi", &given, Tool::John),
+        expected("dpapi", "masterkey.hash")
+    );
+
+    let folder = Artifact::from_bytes(
+        format!("Protect/{sid}/0b4f6b1e-1234-4abc-8def-0123456789ab"),
+        dpapi_masterkey_without_sid(),
+    );
+    assert_eq!(
+        rendered("dpapi", &folder, Tool::John),
+        expected("dpapi", "masterkey.hash")
+    );
+
+    let other = Artifact::from_bytes("Protect/not-a-sid/key", dpapi_masterkey_without_sid());
+    assert!(extractor.extract(&other).is_err());
+}
+
+#[test]
+fn dpapi_sid_option_resolves_several_sids_and_must_be_a_sid() {
+    let extractor = extract::by_slug("dpapi").expect("dpapi extractor");
+    let mut data = std::fs::read(fixture("dpapi", "masterkey.bin")).expect("fixture");
+    data.extend_from_slice(b"\nS-1-5-21-9999999999-1111111111-2222222222-1002\n");
+    let chosen = with_sid(
+        Artifact::from_bytes("masterkey.bin", data.clone()),
+        "S-1-5-21-1111111111-2222222222-3333333333-1001",
+    );
+    assert_eq!(
+        rendered("dpapi", &chosen, Tool::John),
+        expected("dpapi", "masterkey.hash")
+    );
+    for bad in ["1001", "S-1-5-21-", "S-1-5-21-1-x"] {
+        let artifact = with_sid(Artifact::from_bytes("masterkey.bin", data.clone()), bad);
+        assert!(
+            matches!(extractor.extract(&artifact), Err(ExtractError::Invalid(_))),
+            "{bad}"
+        );
+    }
 }
 
 #[test]

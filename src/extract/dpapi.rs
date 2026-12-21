@@ -2,14 +2,20 @@
 //! and Credential Manager vault data.
 //!
 //! A masterkey file does not store the account SID or the credential history
-//! context. The SID is taken from a SID string carried by the artifact, for
-//! example the Credential Manager vault policy next to the `Protect` folder.
+//! context. The SID comes from `--opt sid=`, otherwise from the folder that
+//! holds the file (`Protect\<SID>\<GUID>`), otherwise from a SID string the
+//! artifact carries, for example the Credential Manager vault policy.
 //! Files that reference a domain key are reported for both domain histories
 //! because the Windows build that selected the history is not recorded.
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, OptionSpec, Probe};
 use crate::types::Dpapi;
 use crate::{HashType, HashValue, Parse, ParseOptions};
+
+const OPTIONS: &[OptionSpec] = &[OptionSpec::value(
+    "sid",
+    "account SID that owns the masterkey file, such as S-1-5-21-...-1001",
+)];
 
 const PREFIX: &[u8] = b"$DPAPImk$";
 const SID_PREFIX: &[u8] = b"S-1-5-";
@@ -276,6 +282,30 @@ fn ascii_sid(data: &[u8], start: usize) -> Option<(String, usize)> {
         .then(|| (String::from_utf8_lossy(&data[start..end]).into_owned(), end))
 }
 
+/// Whether `text` is exactly one SID string.
+fn whole_sid(text: &str) -> bool {
+    text.as_bytes().starts_with(SID_PREFIX)
+        && ascii_sid(text.as_bytes(), 0).is_some_and(|(_, end)| end == text.len())
+}
+
+/// The SID named by `--opt sid=` or by the folder that holds the artifact.
+fn given_sid(artifact: &Artifact) -> Result<Option<String>, ExtractError> {
+    if let Some(sid) = artifact.option("sid") {
+        let sid = sid.trim();
+        if !whole_sid(sid) {
+            return Err(ExtractError::Invalid(format!(
+                "`sid` must be a SID string such as S-1-5-21-...-1001, not {sid:?}"
+            )));
+        }
+        return Ok(Some(sid.to_owned()));
+    }
+    let folder = std::path::Path::new(artifact.label())
+        .parent()
+        .and_then(std::path::Path::file_name)
+        .and_then(std::ffi::OsStr::to_str);
+    Ok(folder.filter(|name| whole_sid(name)).map(str::to_owned))
+}
+
 fn utf16_sid(data: &[u8], start: usize) -> Option<(String, usize)> {
     let mut text = "S-1-5-".to_owned();
     let mut index = start + SID_PREFIX.len() * 2;
@@ -339,19 +369,24 @@ fn extract(artifact: &Artifact) -> Result<Vec<Dpapi>, ExtractError> {
 
     let files = masterkey_files(&data);
     if !files.is_empty() {
-        let mut found = sids(&data);
+        let mut found = match given_sid(artifact)? {
+            Some(sid) => vec![sid],
+            None => sids(&data),
+        };
         found.sort();
         found.dedup();
         let sid = match found.len() {
             1 => found.remove(0),
             0 => {
                 return Err(ExtractError::Unsupported(
-                    "DPAPI masterkey file does not carry the account SID".to_owned(),
+                    "DPAPI masterkey file does not carry the account SID; pass `--opt sid=S-1-5-...`"
+                        .to_owned(),
                 ));
             }
             _ => {
                 return Err(ExtractError::Invalid(
-                    "DPAPI artifact contains several account SIDs".to_owned(),
+                    "DPAPI artifact contains several account SIDs; pass `--opt sid=S-1-5-...`"
+                        .to_owned(),
                 ));
             }
         };
@@ -401,6 +436,10 @@ impl Extractor for DpapiExtractor {
         Dpapi::SLUG
     }
 
+    fn options(&self) -> &'static [OptionSpec] {
+        OPTIONS
+    }
+
     fn probe(&self, artifact: &Artifact) -> Probe {
         match extract(artifact) {
             Ok(_) => Probe::yes("DPAPI master key record"),
@@ -411,7 +450,9 @@ impl Extractor for DpapiExtractor {
                 if masterkey_files(&data).is_empty() {
                     Probe::No
                 } else {
-                    Probe::maybe("DPAPI masterkey file without an account SID")
+                    Probe::maybe(
+                        "DPAPI masterkey file without an account SID; pass `--opt sid=S-1-5-...`",
+                    )
                 }
             }
         }

@@ -18,7 +18,7 @@ README badge counts checked lines in this file.
 - [x] SAM hive local account NT hashes (`ntlm`)
 - [x] SECURITY hive cached domain credentials (`dcc2`)
 - [x] SECURITY hive DPAPI masterkeys (`dpapi`)
-- [x] User DPAPI masterkey files (`dpapi`)
+- [x] User DPAPI masterkey files (`dpapi`; the account SID comes from `--opt sid=` or the `Protect\<SID>` folder)
 - [x] Windows Credential Manager vaults (`dpapi`)
 - [x] Windows Hello PIN and container data (`windows-hello`)
 - [x] BitLocker recovery keys and VMK material (`bitlocker`)
