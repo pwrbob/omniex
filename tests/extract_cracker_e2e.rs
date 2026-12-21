@@ -22,6 +22,13 @@
 //! artifact = "database-other.db"
 //! hashcat = "SQLCIPHER*..."
 //! ```
+//!
+//! Extractor options that the artifact cannot supply go in an `options`
+//! table, passed as `--opt NAME=VALUE`:
+//!
+//! ```toml
+//! options = { version = "6" }
+//! ```
 
 mod common;
 
@@ -33,7 +40,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::{reference, selected_modes, work_dir};
-use omniex::extract::{Artifact, MemorySource, by_slug};
+use omniex::extract::{Artifact, ExtractOptions, MemorySource, by_slug};
 use omniex::{HashTypeDescriptor, Mode, ParseOptions, RenderOptions, Tool, registry};
 use toml::Value;
 
@@ -41,6 +48,7 @@ struct Case {
     descriptor: &'static HashTypeDescriptor,
     artifact: PathBuf,
     companions: Vec<(String, PathBuf)>,
+    options: Vec<(String, String)>,
     hashcat: Option<Vec<String>>,
     john: Option<Vec<String>>,
 }
@@ -98,6 +106,21 @@ fn companions(case: &Value, root: &Value, base: &Path) -> Vec<(String, PathBuf)>
                 .map(|path| (name.clone(), resolve(base, path)))
         })
         .collect()
+}
+
+fn options(case: &Value, root: &Value) -> Vec<(String, String)> {
+    case.get("options")
+        .or_else(|| root.get("options"))
+        .and_then(Value::as_table)
+        .map(|table| {
+            table
+                .iter()
+                .filter_map(|(name, value)| {
+                    value.as_str().map(|value| (name.clone(), value.to_owned()))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn sole_artifact(directory: &Path) -> Option<PathBuf> {
@@ -186,6 +209,7 @@ fn parse_manifest(path: &Path) -> Vec<Case> {
             descriptor,
             artifact,
             companions: companions(entry, &root, base),
+            options: options(entry, &root),
             hashcat: hash_field(entry, &root, "hashcat"),
             john: hash_field(entry, &root, "john"),
         });
@@ -304,6 +328,9 @@ fn cli_extract(case: &Case, tool: Tool) -> Result<Vec<String>, String> {
             "json",
         ])
         .arg(&case.artifact);
+    for (name, value) in &case.options {
+        command.args(["--opt", &format!("{name}={value}")]);
+    }
     let output = common::timed_assert_output(&mut command)
         .map_err(|error| format!("run omniex extract --format json: {error}"))?;
     if !output.status.success() {
@@ -345,6 +372,11 @@ fn library_extract(case: &Case, tool: Tool) -> Result<Vec<String>, String> {
             .map_err(|error| format!("read companion {}: {error}", path.display()))?;
         artifact = artifact.with_member(name.clone(), MemorySource::new(data));
     }
+    let mut options = ExtractOptions::new();
+    for (name, value) in &case.options {
+        options.set(name.clone(), Some(value.clone()));
+    }
+    let artifact = artifact.with_options(options);
 
     let extractor = by_slug(case.descriptor.slug)
         .ok_or_else(|| format!("no extractor registered for `{}`", case.descriptor.slug))?;
@@ -713,7 +745,6 @@ const PENDING_E2E: &[&str] = &[
     "pwsafe-v2",
     "rar5",
     "sappse",
-    "sevenzip",
     "truecrypt",
     "veracrypt",
     "wpa-pmkid",

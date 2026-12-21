@@ -7,6 +7,47 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- Fixed KeePass hash parsing accepting malformed fields, which the
+  `parse_hash` fuzzer found as a value that did not render back.
+- Extraction fixes found by comparing each extractor with its John and hashcat
+  counterparts:
+  - KeePass: KDBX 2/3 key files are applied, key files follow KeePass's own
+    rules (XML, 32-byte raw, 64-character hex, otherwise SHA-256), and header
+    sizes are checked.
+  - SSH: hashcat 36800 is offered for `aes256-cbc` keys; zero bcrypt rounds
+    and IVs or bodies that do not fit the cipher are refused.
+  - PuTTY: comments are kept verbatim, as the MAC covers them.
+  - Ansible Vault 1.2 headers with a vault ID are read.
+  - Bitcoin wallets render the `$2$00$2$00` John form, which John loads.
+  - Blockchain.com v1 wallets are read from the encrypted blob.
+  - Electrum 2.8+ encrypted files, 1.x, upgraded, multisig and old imported
+    wallets are read; imported keys no longer panic.
+  - Enpass requires `--opt version=<5|6|6.8>`, since the iteration count is
+    not stored.
+  - GELI metadata is found at the start of the last sector for every sector
+    size and checked against its MD5.
+  - GNOME keyrings that hold items yield the whole encrypted block.
+  - Java keystores with only trusted certificates are extracted.
+  - Kerberos: AES pre-auth and AS-REP hashes use the salt the KDC announces;
+    John's AS-REP layout is rendered for John; TGS-REP hashes come from the
+    ticket's encrypted part.
+  - MetaMask vaults with any iteration count are extracted.
+  - DMG v2 follows the key table to the password header.
+  - OpenBSD softraid metadata is located and validated like
+    openbsd_softraid2hashcat.
+  - 7-Zip: preprocessing filters (BCJ, Delta, ARM and others) are encoded
+    as John reads them, each encrypted folder uses its own first file's CRC,
+    and hashcat 11600 is offered only for archives it accepts.
+  - TrueCrypt and VeraCrypt take `--opt offset=` for hidden volumes and
+    system drives.
+  - Kerberos database exports take `--opt realm=` for keys printed without a
+    salt (secretsdump, gosecretsdump, ntdissector); ntdissector records are
+    now recognized.
+  - Agile Office documents that also have a certificate encryptor, V4 PDFs
+    that state their key length only in the crypt filter, eCryptfs v1 files
+    and `.ecryptfsrc` salts, EncFS wrapped base64, 1Password, Cardano and
+    ADXCSOUF edge cases.
+
 ## [0.2.4] - 2026-12-14
 
 - Added `registry::identify` and `registry::Identified` to the library API:

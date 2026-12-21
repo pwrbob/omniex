@@ -86,6 +86,7 @@ reference = "john:dmg2john"
 reference_path = "{dir}/"
 format = "john"
 companions = ["{dir}/bands/0"]
+optional_companions = true
 omniex_args = ["--companion", "data={artifact_dir}/bands/0"]
 
 [[case]]
@@ -416,6 +417,7 @@ reference_path = "{dir}/"
 format = "hashcat"
 reference_format = "john"
 companions = ["{dir}/keychain.dat"]
+optional_companions = true
 omniex_args = ["--companion", "keychain={artifact_dir}/keychain.dat"]
 
 [[case]]
@@ -427,6 +429,7 @@ reference_path = "{dir}/"
 format = "hashcat"
 reference_format = "john"
 companions = ["{dir}/keychain.dat", "{dir}/enckey.dat"]
+optional_companions = true
 omniex_args = [
     "--companion",
     "keychain={artifact_dir}/keychain.dat",
@@ -455,6 +458,7 @@ slug = "kwallet"
 reference = "john:kwallet2john.py"
 format = "john"
 companions = ["{stem}.salt"]
+optional_companions = true
 
 [[case]]
 name = "krb5pa18-{base}"
@@ -474,6 +478,11 @@ format = "john"
 requires = ["python:lxml", "tool:tshark"]
 filter = ["tshark", "-r", "{artifact}", "-T", "pdml"]
 
+# The KDC's PREAUTH_REQUIRED reply announces the salt AD.EXAMPLE.COMaduser,
+# while the request uses the short realm `ad`. omniex emits that salt, with
+# which John cracks both captures (passwords from John's krb5pa-sha1 test
+# vectors); krb2john, run on CI's tshark output, leaves the salt empty, which
+# makes the default `adaduser` and cannot crack. The salt is not compared.
 [[case]]
 name = "krb5pa18-ad-{base}"
 glob = "Kerberos_v5/AD-capture-*.pcapng"
@@ -481,6 +490,7 @@ slug = "krb5pa18"
 reference = "john:krb2john.py"
 format = "hashcat"
 reference_format = "john"
+ignore_fields = ["salt"]
 requires = ["python:lxml", "tool:tshark"]
 filter = ["tshark", "-r", "{artifact}", "-T", "pdml"]
 
@@ -899,6 +909,7 @@ reference_path = "{dir}/"
 format = "hashcat"
 reference_format = "john"
 companions = ["{dir}/enckey.dat"]
+optional_companions = true
 omniex_args = ["--companion", "enckey={artifact_dir}/enckey.dat"]
 
 # Neither John nor hashcat ships an SNMPv3 extractor, so these only guard

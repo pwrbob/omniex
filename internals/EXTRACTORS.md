@@ -15,7 +15,8 @@ This file documents the extractors currently registered in
 - `ansible-vault` - Ansible Vault files (hashcat `16900`).
 - `filezilla-server` - FileZilla Server XML configurations (hashcat `15000`).
 - `enpass` - Enpass databases (John only), selected by the `.enpassdb`
-  extension and requiring `--type`.
+  extension and requiring `--type` and `--opt version=<5|6|6.8>`, since the
+  database does not record its KDF parameters.
 - `fernet` - Fernet tokens whose version, timestamp, IV, ciphertext, and HMAC
   layout is valid.
 - `jwt` - HMAC JSON Web Tokens whose header, payload, algorithm, and signature
@@ -156,7 +157,7 @@ This file documents the extractors currently registered in
 - `android-backup` - Android backups.
 - `android-fde`, `android-fde-samsung` - Android FDE footers.
 - `luks-v1`, `luks-v2` - LUKS volume headers.
-- `truecrypt`, `veracrypt` - TrueCrypt and VeraCrypt volume headers.
+- `truecrypt`, `veracrypt` - TrueCrypt and VeraCrypt volume headers; `--opt offset=bootable|hidden|bootable+hidden|N` selects a system drive's or hidden volume's header.
 - `diskcryptor` - DiskCryptor volumes.
 - `filevault2` - FileVault 2 volumes.
 - `apfs` - APFS volumes.
@@ -183,7 +184,7 @@ This file documents the extractors currently registered in
 - `eigrp` - EIGRP authentication.
 - `sntp-ms` - MS SNTP authenticated packets.
 - `pkcs8-pbes2` - PKCS#8 PBES2 private keys in the John serialization.
-- `krb5db17`, `krb5db18`, `krb5db-old` - Kerberos database extracts.
+- `krb5db17`, `krb5db18`, `krb5db-old` - Kerberos database extracts from mimikatz, DSInternals, secretsdump/gosecretsdump and ntdissector. Keys printed without a salt need `--opt realm=`, as krb5db2hashcat's `--realm`; machine accounts and password history are left out.
 - `ike-psk-md5`, `ike-psk-sha1`, `ike-payload` - IKE pre-shared-key exchanges.
 - `ntlm` - SAM registry hives and plain NTLM hash lists.
 - Plain hash lists for `md4`, `md5`, `lm`, `sha1`, `ripemd`, `sha224`, `sha256`, `sha384`, and `sha512`.

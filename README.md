@@ -15,10 +15,10 @@ that understands both hashcat and John the Ripper serializations.
 ![Rust 1.90](https://img.shields.io/badge/rust-1.90%2B-dea584)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
-![John modes](https://img.shields.io/badge/John_modes-265%2F265-1f6feb)
+![John modes](https://img.shields.io/badge/John_modes-266%2F266-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-208%2F208-8957e5)
 ![exact extractors](https://img.shields.io/badge/exact_extractors-186%2F239-8957e5)
-![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_617_cases-8957e5)
+![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
 that describes a hash is implemented, and every artifact format on the
@@ -26,10 +26,10 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 [`EXTRACTION.md`](EXTRACTION.md); hash type and mode coverage is enforced by the
 registry and its conformance vectors.
 
-- Over 500 hash types covering 720 hashcat modes and 265 John labels.
+- Over 500 hash types covering 720 hashcat modes and 266 John labels.
 - 239 extractors for 208 artifact formats, 186 of which recognise their input
   without being told the type.
-- 617 pinned external files across 65 formats extracted in CI from 23 upstream
+- 623 pinned external files across 65 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
 - One struct per logical hash type, so parsing, rendering, describing, and
   extracting agree by construction.
@@ -350,6 +350,17 @@ error. `omniex show <slug>` lists the options a type's extractor accepts.
 - `--opt cipher=<aes-256|aes-128>` and `--opt digest=<md5|sha1|sha256>`
   (OpenSSL `enc`) set the cipher and digest the envelope does not record. Only
   AES block sizes are serialized; non-AES payloads are refused.
+- `--opt version=<5|6|6.8>` (Enpass) names the release that wrote the
+  database, which sets the KDF version and iteration count (24000, 100000 or
+  320000) the file does not record; `--opt iterations=N` overrides the count.
+  It is required.
+- `--opt offset=<bootable|hidden|bootable+hidden|N>` (TrueCrypt and VeraCrypt)
+  reads the volume header at a system drive's boot-loader offset, a hidden
+  volume's offset, or a byte offset, as `truecrypt2hashcat.py` and
+  `veracrypt2hashcat.py` do. The default is the outer volume at 0.
+- `--opt realm=<REALM>` (Kerberos database exports) gives the realm for keys
+  printed without a salt, such as secretsdump and ntdissector output; the salt
+  is then the realm followed by the account name.
 - `--opt checksum-only` (PKZIP) emits only checksum records, matching
   `zip2john -c`. The hash embeds no entry data and cracks only through the
   2-byte checksum, which hashcat exposes as mode 17230 for three or more
@@ -671,7 +682,7 @@ checked against that command in CI.
 | `mongodb-scram-sha256` | MongoDB SCRAM-SHA-256 | 40053 | - |
 | `oracle-otm` | Oracle Transportation Management | 40045 | - |
 | `sap-codvn-h` | SAP CODVN H | 40023, 40078, 40081, 40082 | `saph` |
-| `krb5asrep-aes` | Kerberos 5, etype 17/18, AS-REP | 32100, 32200 | `krb5asrep-aes-opencl` |
+| `krb5asrep-aes` | Kerberos 5, etype 17/18, AS-REP | 32100, 32200 | `krb5asrep, krb5asrep-aes-opencl` |
 | `murmurhash64a-zero` | MurmurHash64A (zero seed) | 34201, 34211 | - |
 | `sm3crypt` | sm3crypt | 35100 | `sm3crypt` |
 | `scryptcrypt` | scryptcrypt | 36300 | - |

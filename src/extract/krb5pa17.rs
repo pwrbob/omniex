@@ -15,14 +15,19 @@ fn values(artifact: &Artifact) -> Result<Vec<Krb5Pa17>, ExtractError> {
         if message.etype != 17 || message.cipher.len() <= 12 {
             continue;
         }
-        records.insert((message.username, message.realm, message.cipher));
+        records.insert((
+            message.username,
+            message.realm,
+            message.salt.unwrap_or_default(),
+            message.cipher,
+        ));
     }
     Ok(records
         .into_iter()
-        .map(|(username, realm, ciphertext)| Krb5Pa17 {
+        .map(|(username, realm, salt, ciphertext)| Krb5Pa17 {
             username,
             realm,
-            salt: String::new(),
+            salt,
             ciphertext,
         })
         .collect())

@@ -149,7 +149,7 @@ README badge counts checked lines in this file.
 - [x] MetaMask extension vaults (`metamask`)
 - [x] MetaMask mobile vaults (`metamask-mobile`)
 - [x] Armory wallets (`armory`)
-- [x] Blockchain.com wallet JSON (`blockchain`)
+- [x] Blockchain.com wallets: v2–v4 JSON and v1 encrypted blobs (`blockchain`)
 - [x] Blockchain.com second-password wallets (`blockchain-second`)
 - [x] Dogechain wallets (`dogechain`)
 - [x] Exodus wallets (`exodus`)

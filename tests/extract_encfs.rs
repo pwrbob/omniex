@@ -112,3 +112,26 @@ fn encfs_rejects_unsupported_ciphers_and_bad_lengths() {
             .is_err()
     );
 }
+
+#[test]
+fn encfs_base64_may_wrap_across_lines() {
+    let extractor = extract::by_slug("encfs").expect("EncFS extractor");
+    let john = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    let valid = std::fs::read_to_string(fixture(".encfs6.xml")).unwrap();
+    let expected = extractor.extract(&artifact()).unwrap()[0]
+        .render(&john)
+        .unwrap();
+    let wrapped = valid.replacen(
+        "nA1OK5kPrA/XjWLD0mYScu+n1sF0Tug2",
+        "\n    nA1OK5kPrA/XjWLD\n    0mYScu+n1sF0Tug2",
+        1,
+    );
+    assert_ne!(wrapped, valid);
+    let values = extractor
+        .extract(&Artifact::from_bytes(".encfs6.xml", wrapped.into_bytes()))
+        .expect("wrapped base64");
+    assert_eq!(values[0].render(&john).unwrap(), expected);
+}

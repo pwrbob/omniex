@@ -126,21 +126,17 @@ fn values(artifact: &Artifact) -> Result<Vec<Keystore>, ExtractError> {
         ));
     }
 
-    if keys.is_empty() {
-        return Err(ExtractError::Unsupported(
-            "keystore has no private key entries".to_owned(),
-        ));
-    }
     let body = crate::format::hex(&data[..body_length]);
     let mac = crate::format::hex(mac);
     let mut values = Vec::with_capacity(keys.len() + 1);
-    let first = keys[0];
+    // The store-integrity MAC is keyed by the store password alone, so a
+    // keystore with only trusted certificates is still crackable.
+    let store = match keys.first() {
+        Some(first) => format!("1${}${}", first.len(), crate::format::hex(first)),
+        None => "0$0$".to_owned(),
+    };
     values.push(Keystore {
-        fields: format!(
-            "0${body_length}${body}${mac}$1${}${}",
-            first.len(),
-            crate::format::hex(first)
-        ),
+        fields: format!("0${body_length}${body}${mac}${store}"),
     });
     for key in keys {
         values.push(Keystore {

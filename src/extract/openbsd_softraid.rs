@@ -1,74 +1,213 @@
 //! OpenBSD softraid crypto metadata extraction.
 
-use byteorder::{ByteOrder, LittleEndian};
+use pgp::crypto::hash::HashAlgorithm;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt};
 use crate::types::OpenbsdSoftraid;
 use crate::{HashType, HashValue};
 
 pub struct OpenbsdSoftraidExtractor;
 
-const MAGIC: &[u8] = b"marcCRAM";
-const RAID_TYPE: &[u8] = b"SR CRYPTO";
-const MAX_HEADER: u64 = 0xaa0 + 81920;
+/// `SR_MAGIC` in the byte order of the machine that created the volume.
+const MAGIC: u64 = 0x4d41_5243_6372_616d;
+/// softraid(4) reads its metadata 16 blocks into the partition; a whole
+/// disk has it at some later sector boundary.
+const META_OFFSET: u64 = 16 * 512;
+const META_BYTES: usize = 64 * 512;
+const SECTOR: u64 = 512;
+const SCAN_CHUNK: usize = 1 << 20;
 
-fn parse(artifact: &Artifact) -> Result<OpenbsdSoftraid, ExtractError> {
-    let len = artifact.primary().len().min(MAX_HEADER);
-    let mut headers = vec![0; len as usize];
-    artifact
-        .primary()
-        .read_exact_at(0, &mut headers)
-        .map_err(|error| {
-            ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-        })?;
-    let start = headers
-        .windows(MAGIC.len())
-        .position(|window| window == MAGIC)
-        .ok_or_else(|| ExtractError::Unsupported("softraid magic not found".to_owned()))?;
-    let headers = &headers[start..];
-    if headers.get(72..81) != Some(RAID_TYPE) {
+const INVARIANT_SIZE: usize = 96;
+const METADATA_SIZE: usize = 72;
+const CHUNK_SIZE: usize = 92;
+const OPT_HEADER_SIZE: usize = 24;
+const CRYPTO_SIZE: usize = 2456;
+/// Before version 5 each optional part was a fixed 2480 bytes with its
+/// fields 8 bytes in.
+const OLD_OPT_SIZE: usize = 2480;
+const OLD_OPT_OFFSET: usize = 8;
+
+const OPT_CRYPTO: u32 = 1;
+const MASK_AES_ECB_256: u32 = 1;
+const CHECK_HMAC_SHA1: u32 = 1;
+const KDF_PBKDF2: u32 = 1;
+const KDF_KEYDISK: u32 = 2;
+const KDF_BCRYPT: u32 = 3;
+
+struct Block<'a> {
+    data: &'a [u8],
+    big_endian: bool,
+}
+
+impl Block<'_> {
+    fn u32(&self, offset: usize) -> u32 {
+        let bytes: [u8; 4] = self.data[offset..offset + 4]
+            .try_into()
+            .expect("four bytes");
+        if self.big_endian {
+            u32::from_be_bytes(bytes)
+        } else {
+            u32::from_le_bytes(bytes)
+        }
+    }
+}
+
+fn md5(data: &[u8]) -> Result<Vec<u8>, ExtractError> {
+    let mut hasher = HashAlgorithm::MD5
+        .new_hasher()
+        .map_err(|error| ExtractError::Invalid(format!("cannot create MD5: {error}")))?;
+    hasher.update(data);
+    Ok(hasher.finish())
+}
+
+/// Decodes one metadata block as openbsd_softraid2hashcat does: `Ok(None)`
+/// where there is no intact softraid metadata, `Err` where there is but no
+/// passphrase opens it.
+fn decode(data: &[u8]) -> Result<Option<OpenbsdSoftraid>, ExtractError> {
+    let Some(magic) = data.get(..8) else {
+        return Ok(None);
+    };
+    let big_endian = if magic == MAGIC.to_le_bytes() {
+        false
+    } else if magic == MAGIC.to_be_bytes() {
+        true
+    } else {
+        return Ok(None);
+    };
+    if data.len() < INVARIANT_SIZE + METADATA_SIZE {
+        return Ok(None);
+    }
+    if md5(&data[..INVARIANT_SIZE])? != data[INVARIANT_SIZE..INVARIANT_SIZE + 16] {
+        return Ok(None);
+    }
+    let block = Block { data, big_endian };
+    let chunks = block.u32(32) as usize;
+    let options = block.u32(40);
+    let mut pos =
+        (INVARIANT_SIZE + METADATA_SIZE).saturating_add(chunks.saturating_mul(CHUNK_SIZE));
+    for _ in 0..options {
+        if pos + OPT_HEADER_SIZE > data.len() {
+            break;
+        }
+        let kind = block.u32(pos);
+        let length = block.u32(pos + 4) as usize;
+        let (body, step) = if length == 0 {
+            (pos + OLD_OPT_OFFSET, OLD_OPT_SIZE)
+        } else {
+            (pos + OPT_HEADER_SIZE, length)
+        };
+        if kind == OPT_CRYPTO {
+            if body + CRYPTO_SIZE > data.len() {
+                return Err(ExtractError::Invalid(
+                    "softraid CRYPTO metadata runs past the metadata block".to_owned(),
+                ));
+            }
+            return crypto(&block, body).map(Some);
+        }
+        pos = pos.saturating_add(step);
+    }
+    Err(ExtractError::Unsupported(
+        "softraid metadata, but not of a CRYPTO volume".to_owned(),
+    ))
+}
+
+/// Reads `sr_meta_crypto`, refusing what no passphrase can open.
+fn crypto(block: &Block<'_>, body: usize) -> Result<OpenbsdSoftraid, ExtractError> {
+    if block.u32(body + 8) != MASK_AES_ECB_256 {
         return Err(ExtractError::Unsupported(
-            "not an OpenBSD softraid crypto volume".to_owned(),
+            "softraid key masking is not AES-256-ECB".to_owned(),
         ));
     }
-    if headers.get(260) != Some(&1) || headers.get(284) != Some(&2) {
+    if block.u32(body + 2384) != CHECK_HMAC_SHA1 {
         return Err(ExtractError::Unsupported(
-            "unsupported softraid optional header or encryption type".to_owned(),
+            "softraid key check is not HMAC-SHA1".to_owned(),
         ));
     }
-    let kdf = headers
-        .get(2416..2420)
-        .map(LittleEndian::read_u32)
-        .ok_or_else(|| ExtractError::Invalid("truncated softraid metadata".to_owned()))?;
-    if !matches!(kdf, 1 | 3) {
-        return Err(ExtractError::Unsupported(format!(
-            "unsupported softraid KDF type {kdf}"
-        )));
+    let hint = body + 2128;
+    let kdf = block.u32(hint + 4);
+    match kdf {
+        KDF_PBKDF2 | KDF_BCRYPT => {}
+        KDF_KEYDISK => {
+            return Err(ExtractError::Unsupported(
+                "softraid volume opens with a key disk, not a passphrase".to_owned(),
+            ));
+        }
+        other => {
+            return Err(ExtractError::Unsupported(format!(
+                "unsupported softraid KDF type {other}"
+            )));
+        }
     }
-    let iterations = headers
-        .get(2420..2424)
-        .map(LittleEndian::read_u32)
-        .ok_or_else(|| ExtractError::Invalid("truncated softraid metadata".to_owned()))?;
-    let salt = headers
-        .get(2424..2552)
-        .ok_or_else(|| ExtractError::Invalid("truncated softraid salt".to_owned()))?;
-    let keys = headers
-        .get(364..2412)
-        .ok_or_else(|| ExtractError::Invalid("truncated softraid keys".to_owned()))?;
-    let hmac = headers
-        .get(2676..2696)
-        .ok_or_else(|| ExtractError::Invalid("truncated softraid HMAC".to_owned()))?;
-
+    let rounds = block.u32(hint + 8);
+    if rounds == 0 {
+        return Err(ExtractError::Invalid(
+            "softraid KDF hint holds no round count".to_owned(),
+        ));
+    }
+    let data = block.data;
     Ok(OpenbsdSoftraid {
-        iterations,
+        iterations: rounds,
         data: format!(
             "{}${}${}${}",
-            crate::format::hex(salt),
-            crate::format::hex(keys),
-            crate::format::hex(hmac),
+            crate::format::hex(&data[hint + 12..hint + 140]),
+            crate::format::hex(&data[body + 80..body + 2128]),
+            crate::format::hex(&data[body + 2392..body + 2412]),
             kdf
         ),
     })
+}
+
+/// Offsets that may hold metadata: a partition's offset first, then every
+/// sector of the file that starts with the magic, in either byte order.
+fn candidates(source: &dyn ReadAt) -> Result<Vec<u64>, ExtractError> {
+    let mut offsets = vec![META_OFFSET];
+    let mut base = 0;
+    while base < source.len() {
+        let mut chunk = vec![0; SCAN_CHUNK];
+        let read = source
+            .read_at(base, &mut chunk)
+            .map_err(|error| ExtractError::Invalid(format!("cannot scan for softraid: {error}")))?;
+        if read == 0 {
+            break;
+        }
+        let mut sector = 0;
+        while sector + 8 <= read {
+            let magic = &chunk[sector..sector + 8];
+            if magic == MAGIC.to_le_bytes() || magic == MAGIC.to_be_bytes() {
+                offsets.push(base + sector as u64);
+            }
+            sector += SECTOR as usize;
+        }
+        base += read as u64;
+    }
+    offsets.dedup();
+    Ok(offsets)
+}
+
+/// The first CRYPTO volume a passphrase opens. A disk can hold other
+/// softraid metadata ahead of it, such as a RAID 1 chunk or a key disk.
+fn parse(artifact: &Artifact) -> Result<OpenbsdSoftraid, ExtractError> {
+    let source = artifact.primary();
+    let mut skipped = None;
+    let mut tried = std::collections::HashSet::new();
+    for offset in candidates(source)? {
+        if !tried.insert(offset) || offset >= source.len() {
+            continue;
+        }
+        let len = (source.len() - offset).min(META_BYTES as u64);
+        let data = source
+            .read_vec(offset, len)
+            .map_err(|error| ExtractError::Invalid(format!("cannot read softraid: {error}")))?;
+        match decode(&data) {
+            Ok(Some(value)) => return Ok(value),
+            Ok(None) => {}
+            Err(error) => {
+                skipped.get_or_insert(error);
+            }
+        }
+    }
+    Err(skipped
+        .unwrap_or_else(|| ExtractError::Unsupported("softraid metadata not found".to_owned())))
 }
 
 impl Extractor for OpenbsdSoftraidExtractor {

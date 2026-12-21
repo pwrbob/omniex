@@ -1,6 +1,7 @@
 //! FreeBSD GELI metadata extraction.
 
 use byteorder::{ByteOrder, LittleEndian};
+use pgp::crypto::hash::HashAlgorithm;
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::Geli;
@@ -9,72 +10,162 @@ use crate::{HashType, HashValue};
 pub struct GeliExtractor;
 
 const MAGIC: &[u8] = b"GEOM::ELI";
-const METADATA_SIZE: usize = 511;
+const MAX_VERSION: u32 = 7;
+/// geli(4) writes its metadata at the start of the provider's last sector,
+/// so each sector size a provider may have is tried; a `geli backup` file
+/// holds the one sector at its start.
+const SECTOR_SIZES: [u64; 9] = [512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072];
+const SECTOR: usize = 512;
+const SALT_LEN: usize = 64;
+const MKEYS_LEN: usize = 2 * 192;
 
-fn number<const N: usize>(data: &[u8], offset: usize) -> Result<[u8; N], ExtractError> {
-    data.get(offset..offset + N)
-        .and_then(|value| value.try_into().ok())
-        .ok_or_else(|| ExtractError::Invalid("truncated GELI metadata".to_owned()))
+const CRYPTO_3DES_CBC: u16 = 2;
+const CRYPTO_BLF_CBC: u16 = 3;
+const CRYPTO_AES_CBC: u16 = 11;
+const CRYPTO_NULL_CBC: u16 = 16;
+const CRYPTO_CAMELLIA_CBC: u16 = 21;
+const CRYPTO_AES_XTS: u16 = 22;
+
+struct Metadata {
+    version: u32,
+    ealgo: u16,
+    keylen: u16,
+    aalgo: u16,
+    keys: u8,
+    iterations: i32,
+    salt: Vec<u8>,
+    mkeys: Vec<u8>,
 }
 
-fn parse(artifact: &Artifact) -> Result<Geli, ExtractError> {
-    let len = artifact.primary().len();
-    let start = len.saturating_sub(1024);
-    let mut tail = vec![0; (len - start) as usize];
-    artifact
-        .primary()
-        .read_exact_at(start, &mut tail)
-        .map_err(|error| {
-            ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-        })?;
-    let offset = tail
-        .windows(MAGIC.len())
-        .position(|window| window == MAGIC)
-        .ok_or_else(|| ExtractError::Unsupported("GELI magic not found".to_owned()))?;
-    let data = &tail[offset..];
-    if data.len() < METADATA_SIZE {
-        return Err(ExtractError::Invalid("truncated GELI metadata".to_owned()));
-    }
+fn md5(data: &[u8]) -> Result<Vec<u8>, ExtractError> {
+    let mut hasher = HashAlgorithm::MD5
+        .new_hasher()
+        .map_err(|error| ExtractError::Invalid(format!("cannot create MD5: {error}")))?;
+    hasher.update(data);
+    Ok(hasher.finish())
+}
 
-    let version = LittleEndian::read_u32(&number::<4>(data, 16)?);
-    if !(0..=7).contains(&version) {
+/// Decodes one candidate sector, giving `None` when the magic is absent.
+fn decode(sector: &[u8]) -> Result<Option<Metadata>, ExtractError> {
+    let name = sector.get(..16).unwrap_or_default();
+    let name = name.split(|byte| *byte == 0).next().unwrap_or_default();
+    if name != MAGIC {
+        return Ok(None);
+    }
+    let version = LittleEndian::read_u32(&sector[16..20]);
+    if version > MAX_VERSION {
         return Err(ExtractError::Unsupported(format!(
             "unsupported GELI metadata version {version}"
         )));
     }
-    let ealgo = LittleEndian::read_u16(&number::<2>(data, 24)?);
-    if !matches!(ealgo, 11 | 22) {
-        return Err(ExtractError::Unsupported(format!(
-            "unsupported GELI encryption algorithm {ealgo}"
+    let ealgo = LittleEndian::read_u16(&sector[24..26]);
+    let keylen = LittleEndian::read_u16(&sector[26..28]);
+    // Version 0 has no md_aalgo, so every later field sits two bytes earlier.
+    let (aalgo, base) = if version == 0 {
+        (0, 28)
+    } else {
+        (LittleEndian::read_u16(&sector[28..30]), 30)
+    };
+    let keys_at = base + 8 + 4;
+    let salt_at = keys_at + 1 + 4;
+    let hash_at = salt_at + SALT_LEN + MKEYS_LEN;
+    if md5(&sector[..hash_at])? != sector[hash_at..hash_at + 16] {
+        return Err(ExtractError::Invalid(
+            "GELI metadata MD5 does not match".to_owned(),
+        ));
+    }
+    Ok(Some(Metadata {
+        version,
+        ealgo,
+        keylen,
+        aalgo,
+        keys: sector[keys_at],
+        iterations: LittleEndian::read_i32(&sector[keys_at + 1..salt_at]),
+        salt: sector[salt_at..salt_at + SALT_LEN].to_vec(),
+        mkeys: sector[salt_at + SALT_LEN..hash_at].to_vec(),
+    }))
+}
+
+fn metadata(artifact: &Artifact) -> Result<Metadata, ExtractError> {
+    let source = artifact.primary();
+    let size = source.len();
+    let mut offsets: Vec<u64> = SECTOR_SIZES
+        .iter()
+        .filter(|sector| size >= **sector)
+        .map(|sector| size - sector)
+        .collect();
+    if !offsets.contains(&0) {
+        offsets.push(0);
+    }
+    for offset in offsets {
+        let mut sector = [0; SECTOR];
+        if source.read_exact_at(offset, &mut sector).is_err() {
+            continue;
+        }
+        if let Some(metadata) = decode(&sector)? {
+            return Ok(metadata);
+        }
+    }
+    Err(ExtractError::Unsupported(
+        "GELI metadata not found".to_owned(),
+    ))
+}
+
+/// Refuses metadata no passphrase can open, as geli2hashcat does.
+fn check(metadata: &Metadata) -> Result<(), ExtractError> {
+    let keylen = metadata.keylen;
+    let valid_length = match metadata.ealgo {
+        CRYPTO_AES_CBC | CRYPTO_CAMELLIA_CBC => matches!(keylen, 128 | 192 | 256),
+        CRYPTO_AES_XTS => matches!(keylen, 128 | 256),
+        CRYPTO_NULL_CBC => keylen <= 64 * 8,
+        CRYPTO_3DES_CBC | CRYPTO_BLF_CBC => {
+            return Err(ExtractError::Unsupported(
+                "GELI provider uses a cipher geli(4) dropped in FreeBSD 13".to_owned(),
+            ));
+        }
+        other => {
+            return Err(ExtractError::Unsupported(format!(
+                "unsupported GELI encryption algorithm {other}"
+            )));
+        }
+    };
+    if !valid_length {
+        return Err(ExtractError::Invalid(format!(
+            "GELI key length {keylen} does not suit its cipher"
         )));
     }
-    let keylen = LittleEndian::read_u16(&number::<2>(data, 26)?);
-    let (aalgo, keys, iterations_offset, salt_offset, mkeys_offset) = if version == 0 {
-        (0, data[40], 41, 45, 109)
-    } else {
-        (
-            LittleEndian::read_u16(&number::<2>(data, 28)?),
-            data[42],
-            43,
-            47,
-            111,
-        )
-    };
-    let iterations = LittleEndian::read_i32(&number::<4>(data, iterations_offset)?);
-    let salt = &data[salt_offset..salt_offset + 64];
-    let mkeys = &data[mkeys_offset..mkeys_offset + 384];
+    if metadata.keys & 0b11 == 0 {
+        return Err(ExtractError::Unsupported(
+            "GELI metadata holds no master key".to_owned(),
+        ));
+    }
+    if metadata.iterations == -1 {
+        return Err(ExtractError::Unsupported(
+            "GELI provider opens with a keyfile only (initialized with -P)".to_owned(),
+        ));
+    }
+    if metadata.iterations < 0 {
+        return Err(ExtractError::Invalid(
+            "GELI iteration count is negative".to_owned(),
+        ));
+    }
+    Ok(())
+}
 
+fn parse(artifact: &Artifact) -> Result<Geli, ExtractError> {
+    let metadata = metadata(artifact)?;
+    check(&metadata)?;
     Ok(Geli {
         data: format!(
             "0${}${}${}${}${}${}${}${}",
-            version,
-            ealgo,
-            keylen,
-            aalgo,
-            keys,
-            iterations,
-            crate::format::hex(salt),
-            crate::format::hex(mkeys)
+            metadata.version,
+            metadata.ealgo,
+            metadata.keylen,
+            metadata.aalgo,
+            metadata.keys,
+            metadata.iterations,
+            crate::format::hex(&metadata.salt),
+            crate::format::hex(&metadata.mkeys)
         ),
     })
 }

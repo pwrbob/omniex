@@ -161,3 +161,34 @@ fn adxcrypt_needs_an_explicit_type_and_rejects_unrelated_text() {
             .is_err()
     );
 }
+
+#[test]
+fn adxcrypt_matches_the_adxcsouf2john_search() {
+    let extractor = extract::by_slug("adxcrypt").expect("ADX extractor");
+    let hashes = |data: &[u8]| -> Vec<String> {
+        match extractor.extract(&Artifact::from_bytes("ADXCSOUF.DAT", data.to_vec())) {
+            Ok(values) => values
+                .iter()
+                .map(|value| value.describe()[0].value.clone())
+                .collect(),
+            Err(_) => Vec::new(),
+        }
+    };
+
+    assert_eq!(
+        hashes(b"\x01abcdefghij 12345678\x02"),
+        ["12345678"],
+        "a user run longer than nine characters still yields its record"
+    );
+    assert_eq!(
+        hashes(b"ab 11111111 abc 22222222abcd 33333333"),
+        ["22222222", "33333333"]
+    );
+
+    let mut padded = vec![b' '; 200];
+    padded.extend_from_slice(b"\x01user01 12345678\x02");
+    assert!(
+        hashes(&padded).is_empty(),
+        "space-padded ADXEPW0F files hold a different record type"
+    );
+}

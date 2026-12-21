@@ -8,7 +8,13 @@ use crate::{HashType, HashValue};
 
 pub struct DmgExtractor;
 
-const HEADER_SIZE: usize = 264;
+const HEADER_SIZE: usize = 76;
+const POINTER_SIZE: u64 = 20;
+const PASSWORD_HEADER_TYPE: u32 = 1;
+const PASSWORD_HEADER_SIZE: usize = 104;
+/// Largest salt and key blob John's DMG format accepts.
+const MAX_SALT: usize = 20;
+const MAX_KEYBLOB: usize = 128;
 const MAGIC: &[u8] = b"encrcdsa";
 
 fn number<const N: usize>(data: &[u8], offset: usize) -> Result<[u8; N], ExtractError> {
@@ -34,7 +40,7 @@ fn parse_v1(source: &dyn super::ReadAt) -> Result<DmgJohn, ExtractError> {
     let salt_len = BigEndian::read_u32(&number::<4>(&header, 52)?);
     let aes_len = BigEndian::read_u32(&number::<4>(&header, 136)?);
     let hmac_len = BigEndian::read_u32(&number::<4>(&header, 436)?);
-    if salt_len > 48 || aes_len > 296 || hmac_len > 300 {
+    if salt_len as usize > MAX_SALT || aes_len > 296 || hmac_len > 300 {
         return Err(ExtractError::Unsupported(
             "DMG v1 key blob is too large".to_owned(),
         ));
@@ -54,6 +60,61 @@ fn parse_v1(source: &dyn super::ReadAt) -> Result<DmgJohn, ExtractError> {
             iterations
         ),
     })
+}
+
+struct PasswordHeader {
+    iterations: u32,
+    salt: Vec<u8>,
+    iv: Vec<u8>,
+    keyblob: Vec<u8>,
+}
+
+/// Follows the key header pointers to the first password header, as
+/// dmg2john does; images can also carry recovery or certificate keys.
+fn password_header(
+    source: &dyn super::ReadAt,
+    keycount: u32,
+) -> Result<PasswordHeader, ExtractError> {
+    for index in 0..u64::from(keycount.min(256)) {
+        let mut pointer = [0; POINTER_SIZE as usize];
+        source
+            .read_exact_at(HEADER_SIZE as u64 + index * POINTER_SIZE, &mut pointer)
+            .map_err(|error| ExtractError::Invalid(format!("truncated DMG key table: {error}")))?;
+        if BigEndian::read_u32(&pointer[..4]) != PASSWORD_HEADER_TYPE {
+            continue;
+        }
+        let offset = u64::from(BigEndian::read_u32(&pointer[8..12]));
+        let mut header = [0; PASSWORD_HEADER_SIZE];
+        source.read_exact_at(offset, &mut header).map_err(|error| {
+            ExtractError::Invalid(format!("truncated DMG password header: {error}"))
+        })?;
+        let iterations = BigEndian::read_u32(&header[8..12]);
+        let salt_len = BigEndian::read_u32(&header[12..16]) as usize;
+        let keyblob_len = BigEndian::read_u32(&header[100..104]) as usize;
+        if salt_len > MAX_SALT {
+            return Err(ExtractError::Unsupported(
+                "DMG salt length is too large".to_owned(),
+            ));
+        }
+        if keyblob_len > MAX_KEYBLOB {
+            return Err(ExtractError::Unsupported(
+                "DMG key blob is too large".to_owned(),
+            ));
+        }
+        let mut keyblob = vec![0; keyblob_len];
+        source
+            .read_exact_at(offset + PASSWORD_HEADER_SIZE as u64, &mut keyblob)
+            .map_err(|error| ExtractError::Invalid(format!("truncated DMG key blob: {error}")))?;
+        return Ok(PasswordHeader {
+            iterations,
+            salt: header[16..16 + salt_len].to_vec(),
+            iv: header[52..84].to_vec(),
+            keyblob,
+        });
+    }
+    Err(ExtractError::Unsupported(
+        "DMG has no password key header".to_owned(),
+    ))
 }
 
 fn parse(artifact: &Artifact) -> Result<DmgJohn, ExtractError> {
@@ -76,23 +137,16 @@ fn parse(artifact: &Artifact) -> Result<DmgJohn, ExtractError> {
     }
     let datasize = BigEndian::read_u64(&number::<8>(&header, 56)?);
     let dataoffset = BigEndian::read_u64(&number::<8>(&header, 64)?);
-    let iterations = BigEndian::read_u32(&number::<4>(&header, 104)?);
-    let salt_len = BigEndian::read_u32(&number::<4>(&header, 108)?);
-    if salt_len > 32 {
-        return Err(ExtractError::Unsupported(
-            "DMG salt length is too large".to_owned(),
-        ));
-    }
-    let salt = &header[112..112 + salt_len as usize];
-    let blob_iv = &header[148..180];
-    let keyblob_size = BigEndian::read_u32(&number::<4>(&header, 196)?);
-    let keyblob = &header[200..264];
-    if keyblob_size > 64 {
-        return Err(ExtractError::Unsupported(
-            "DMG key blob is too large".to_owned(),
-        ));
-    }
-
+    let keycount = BigEndian::read_u32(&number::<4>(&header, 72)?);
+    let password = password_header(source, keycount)?;
+    let PasswordHeader {
+        iterations,
+        salt,
+        iv: blob_iv,
+        keyblob,
+    } = password;
+    let salt_len = salt.len();
+    let keyblob_size = keyblob.len();
     let sparsebundle = artifact.member("data").is_some();
     let (chunks, data_size, dataoffset) = if sparsebundle {
         (1, 8192, 0)
@@ -121,17 +175,14 @@ fn parse(artifact: &Artifact) -> Result<DmgJohn, ExtractError> {
         .read_exact_at(dataoffset, &mut chunk2)
         .map_err(|error| ExtractError::Invalid(format!("cannot read DMG data: {error}")))?;
 
-    let mut keyblob_hex = crate::format::hex(&keyblob[..keyblob_size as usize]);
-    while keyblob_hex.len() < keyblob_size as usize * 2 {
-        keyblob_hex.push('0');
-    }
+    let keyblob_hex = crate::format::hex(&keyblob);
 
     Ok(DmgJohn {
         data: format!(
             "2*{}*{}*32*{}*{}*{}*{}*{}*{}*1*{}*{}",
             salt_len,
-            crate::format::hex(salt),
-            crate::format::hex(&blob_iv[..32]),
+            crate::format::hex(&salt),
+            crate::format::hex(&blob_iv),
             keyblob_size,
             keyblob_hex,
             chunks,

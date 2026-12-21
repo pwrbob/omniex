@@ -63,7 +63,9 @@ fn iterations(document: &Value, default: u32) -> Result<u32, ExtractError> {
         .and_then(Value::as_u64)
         .unwrap_or(default.into());
     u32::try_from(value)
-        .map_err(|_| ExtractError::Invalid("MetaMask iteration count is too large".to_owned()))
+        .ok()
+        .filter(|iterations| *iterations > 0)
+        .ok_or_else(|| ExtractError::Invalid("invalid MetaMask iteration count".to_owned()))
 }
 
 fn mobile_vault(document: &Value) -> bool {
@@ -81,11 +83,7 @@ fn parse_desktop(artifact: &Artifact) -> Result<Metamask, ExtractError> {
             "MetaMask mobile vault".to_owned(),
         ));
     }
-    if iterations(&document, 10_000)? != 10_000 {
-        return Err(ExtractError::Unsupported(
-            "non-default MetaMask iteration count".to_owned(),
-        ));
-    }
+    let iterations = iterations(&document, 10_000)?;
     let mut ciphertext = base64(&document, "data")?;
     if ciphertext.len() > 3000 {
         ciphertext.truncate(64);
@@ -97,6 +95,7 @@ fn parse_desktop(artifact: &Artifact) -> Result<Metamask, ExtractError> {
         .try_into()
         .map_err(|_| ExtractError::Invalid("MetaMask IV must be 16 bytes".to_owned()))?;
     Ok(Metamask {
+        iterations,
         salt,
         iv,
         ciphertext,
@@ -110,11 +109,7 @@ fn parse_mobile(artifact: &Artifact) -> Result<MetamaskMobile, ExtractError> {
             "not a MetaMask mobile vault".to_owned(),
         ));
     }
-    if iterations(&document, 5_000)? != 5_000 {
-        return Err(ExtractError::Unsupported(
-            "non-default MetaMask mobile iteration count".to_owned(),
-        ));
-    }
+    let iterations = iterations(&document, 5_000)?;
     let salt = base64(&document, "salt")?;
     let iv = document
         .get("iv")
@@ -128,7 +123,12 @@ fn parse_mobile(artifact: &Artifact) -> Result<MetamaskMobile, ExtractError> {
         .map_err(|_| ExtractError::Invalid("MetaMask mobile IV must be 16 bytes".to_owned()))?;
     let mut digest = base64(&document, "cipher")?;
     digest.truncate(32);
-    Ok(MetamaskMobile { salt, iv, digest })
+    Ok(MetamaskMobile {
+        iterations,
+        salt,
+        iv,
+        digest,
+    })
 }
 
 impl Extractor for MetamaskExtractor {

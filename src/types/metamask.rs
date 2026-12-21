@@ -12,6 +12,10 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     modes_fn = metamask_modes,
 )]
 pub struct Metamask {
+    /// PBKDF2 iteration count
+    #[field(role = iterations, encoding = decimal)]
+    pub iterations: u32,
+
     /// Salt
     #[field(role = salt, encoding = base64)]
     pub salt: Vec<u8>,
@@ -40,6 +44,7 @@ impl Parse for Metamask {
                     "expected `$metamask$` or `$metamask-short$`",
                 )
             })?;
+        let (iterations, rest) = parse_rounds(rest, DEFAULT_ITERATIONS)?;
         let fields = parse::split_fields(rest, '$', 3)?;
         let salt = parse::decode_base64(fields[0].0, fields[0].1)?;
         let iv = parse::decode_base64(fields[1].0, fields[1].1)?;
@@ -52,10 +57,50 @@ impl Parse for Metamask {
             )
         })?;
         Ok(Self {
+            iterations,
             salt,
             iv,
             ciphertext,
         })
+    }
+}
+
+/// Iterations a vault without `keyMetadata` uses, and the count the hash
+/// leaves out.
+pub const DEFAULT_ITERATIONS: u32 = 10_000;
+
+/// Reads an optional `rounds=<n>$` prefix, giving `default` without one.
+pub(crate) fn parse_rounds(input: &str, default: u32) -> Result<(u32, &str), ParseError> {
+    let Some(rest) = input.strip_prefix("rounds=") else {
+        return Ok((default, input));
+    };
+    let (rounds, rest) = rest.split_once('$').ok_or_else(|| {
+        parse::error(
+            ParseErrorKind::InvalidLength,
+            0,
+            "expected `$` after the MetaMask round count",
+        )
+    })?;
+    let rounds = rounds
+        .parse::<u32>()
+        .ok()
+        .filter(|rounds| *rounds > 0)
+        .ok_or_else(|| {
+            parse::error(
+                ParseErrorKind::InvalidCharacter,
+                7,
+                "invalid MetaMask round count",
+            )
+        })?;
+    Ok((rounds, rest))
+}
+
+/// The `rounds=<n>$` prefix hashcat expects when the count is not `default`.
+pub(crate) fn render_rounds(iterations: u32, default: u32) -> String {
+    if iterations == default {
+        String::new()
+    } else {
+        format!("rounds={iterations}$")
     }
 }
 
@@ -70,12 +115,13 @@ pub fn metamask_modes(value: &Metamask) -> Vec<crate::Mode> {
 impl Render for Metamask {
     fn render_value(&self, _opts: &RenderOptions) -> String {
         format!(
-            "{}{}${}${}",
+            "{}{}{}${}${}",
             if self.ciphertext.len() == 64 {
                 "$metamask-short$"
             } else {
                 "$metamask$"
             },
+            render_rounds(self.iterations, DEFAULT_ITERATIONS),
             crate::format::base64(&self.salt),
             crate::format::base64(self.iv),
             crate::format::base64(&self.ciphertext)

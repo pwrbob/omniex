@@ -125,11 +125,17 @@ fn enpass_probe_uses_only_the_file_extension() {
     );
 }
 
+fn enpass6(artifact: Artifact) -> Artifact {
+    let mut options = extract::ExtractOptions::new();
+    options.set("version", Some("6".to_owned()));
+    artifact.with_options(options)
+}
+
 #[test]
 fn enpass_extracts_the_first_kibibyte_for_john() {
     let extractor = extract::by_slug("enpass").expect("Enpass extractor");
     let hashes = extractor
-        .extract(&artifact("enpass", "test.enpassdb"))
+        .extract(&enpass6(artifact("enpass", "test.enpassdb")))
         .expect("extract");
     assert_eq!(hashes.len(), 1);
     assert_eq!(
@@ -157,7 +163,15 @@ fn enpass_requires_an_explicit_type_in_the_cli() {
     assert!(String::from_utf8_lossy(&automatic.stderr).contains("has no reliable signature"));
 
     let explicit = omniex()
-        .args(["extract", "--type", "enpass", "--tool", "john"])
+        .args([
+            "extract",
+            "--type",
+            "enpass",
+            "--tool",
+            "john",
+            "--opt",
+            "version=6",
+        ])
         .arg(fixture("enpass", "test.enpassdb"))
         .output()
         .unwrap();
@@ -174,7 +188,7 @@ fn enpass_requires_an_explicit_type_in_the_cli() {
 fn enpass_short_and_empty_files_are_handled() {
     let extractor = extract::by_slug("enpass").expect("Enpass extractor");
     let short = Artifact::from_bytes("short.enpassdb", vec![0xaa, 0xbb]);
-    let hashes = extractor.extract(&short).unwrap();
+    let hashes = extractor.extract(&enpass6(short)).unwrap();
     assert_eq!(
         hashes[0]
             .render(&RenderOptions {
@@ -188,4 +202,44 @@ fn enpass_short_and_empty_files_are_handled() {
     let empty = Artifact::from_bytes("empty.enpassdb", Vec::new());
     let error = extract_error(extractor.extract(&empty));
     assert!(error.to_string().contains("empty"));
+}
+
+#[test]
+fn enpass_needs_the_release_because_the_kdf_is_not_stored() {
+    let extractor = extract::by_slug("enpass").expect("Enpass extractor");
+    let database = || Artifact::from_bytes("vault.enpassdb", vec![0xaa, 0xbb]);
+    assert!(matches!(
+        extractor.extract(&database()),
+        Err(extract::ExtractError::Unsupported(reason)) if reason.contains("--opt version")
+    ));
+    for (options, expected) in [
+        (vec![("version", "5")], "$enpass$0$24000$aabb"),
+        (vec![("version", "6")], "$enpass$1$100000$aabb"),
+        (vec![("version", "6.8")], "$enpass$1$320000$aabb"),
+        (
+            vec![("version", "6"), ("iterations", "500000")],
+            "$enpass$1$500000$aabb",
+        ),
+    ] {
+        let mut set = extract::ExtractOptions::new();
+        for (name, value) in options {
+            set.set(name, Some(value.to_owned()));
+        }
+        let hashes = extractor.extract(&database().with_options(set)).unwrap();
+        let john = RenderOptions {
+            tool: Tool::John,
+            ..RenderOptions::default()
+        };
+        assert_eq!(hashes[0].render(&john).unwrap(), expected);
+    }
+    for bad in [("version", "7"), ("iterations", "0")] {
+        let mut set = extract::ExtractOptions::new();
+        set.set("version", Some("6".to_owned()));
+        set.remove(bad.0);
+        set.set(bad.0, Some(bad.1.to_owned()));
+        assert!(
+            extractor.extract(&database().with_options(set)).is_err(),
+            "{bad:?}"
+        );
+    }
 }

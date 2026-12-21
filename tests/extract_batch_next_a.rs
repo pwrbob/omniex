@@ -269,3 +269,46 @@ fn kerberos_rejects_truncated_empty_and_unrelated_input() {
         assert_eq!(extractor.probe(&unrelated), Probe::No, "{kind}");
     }
 }
+
+#[test]
+fn kerberos_database_keys_without_a_salt_take_the_realm_option() {
+    let key256 = "ab".repeat(32);
+    let md5 = "0123456789abcdef";
+    let secretsdump = format!(
+        "someone:aes256-cts-hmac-sha1-96:{key256}\nsomeone:des-cbc-md5:{md5}\nWKS01$:aes256-cts-hmac-sha1-96:{key256}\n"
+    );
+    let ntdissector = format!(
+        "{{\"sAMAccountName\": \"jdoe\", \"supplementalCredentials\": {{\"Primary:Kerberos-Newer-Keys\": [\"aes256-cts-hmac-sha1-96:{key256}\", \"des-cbc-md5:{md5}\"]}}}}\n"
+    );
+    let with_realm = |text: &str| {
+        let mut options = omniex::extract::ExtractOptions::new();
+        options.set("realm", Some("EXAMPLE.COM".to_owned()));
+        Artifact::from_bytes("dump.txt", text.as_bytes().to_vec()).with_options(options)
+    };
+    let render = |extractor: &dyn Extractor, artifact: &Artifact| {
+        extractor
+            .extract(artifact)
+            .map(|values| {
+                values
+                    .iter()
+                    .map(|value| value.render(&RenderOptions::default()).unwrap())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    for (text, user) in [(&secretsdump, "someone"), (&ntdissector, "jdoe")] {
+        let plain = Artifact::from_bytes("dump.txt", text.as_bytes().to_vec());
+        assert!(matches!(KRB5DB18.probe(&plain), Probe::Maybe(reason) if reason.contains("realm")));
+        assert!(render(&KRB5DB18, &plain).is_empty());
+
+        assert_eq!(
+            render(&KRB5DB18, &with_realm(text)),
+            [format!("$krb5db$18${user}$EXAMPLE.COM${key256}")],
+            "machine accounts stay out"
+        );
+        assert_eq!(
+            render(&KRB5DB_OLD, &with_realm(text)),
+            [format!("$krb5db$3${user}$EXAMPLE.COM${md5}")]
+        );
+    }
+}

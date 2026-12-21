@@ -189,3 +189,38 @@ fn monero_requires_an_explicit_type() {
         .unwrap();
     assert!(explicit.status.success());
 }
+
+#[test]
+fn agile_hashcat_extraction_needs_keys_mode_6600_can_hold() {
+    use base64::Engine;
+    let key = |data: &[u8], iterations: u32| {
+        let encoded = base64::engine::general_purpose::STANDARD.encode(data);
+        format!(
+            "{{\"list\":[{{\"identifier\":\"A\",\"level\":\"SL5\",\"data\":\"{encoded}\\u0000\",\"validation\":\"\",\"iterations\":{iterations}}}]}}"
+        )
+    };
+    let salted = |len: usize| {
+        let mut data = b"Salted__\x01\x02\x03\x04\x05\x06\x07\x08".to_vec();
+        data.extend(std::iter::repeat_n(0x42, len));
+        data
+    };
+    let john = extract::by_slug("agilekeychain").expect("agile extractor");
+    let hashcat = extract::by_slug("onepassword-agile").expect("hashcat extractor");
+    let artifact = |text: String| Artifact::from_bytes("encryptionKeys.js", text.into_bytes());
+
+    let good = artifact(key(&salted(1040), 25_000));
+    assert_eq!(hashcat.extract(&good).unwrap().len(), 1);
+    assert!(matches!(hashcat.probe(&good), Probe::Yes(_)));
+
+    for unusable in [key(&[0x42; 1040], 1000), key(&salted(1024), 1000)] {
+        let unusable = artifact(unusable);
+        assert!(john.extract(&unusable).is_ok(), "John takes any key");
+        assert_eq!(hashcat.probe(&unusable), Probe::No);
+        assert!(matches!(
+            hashcat.extract(&unusable),
+            Err(extract::ExtractError::Unsupported(reason)) if reason.contains("agilekeychain")
+        ));
+    }
+
+    assert!(john.extract(&artifact(key(&salted(1040), 0))).is_err());
+}

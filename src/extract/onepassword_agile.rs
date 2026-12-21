@@ -60,7 +60,9 @@ fn keys(artifact: &Artifact) -> Result<Vec<Key>, ExtractError> {
             .and_then(Value::as_u64)
             .unwrap_or(1000);
         let iterations = u32::try_from(iterations)
-            .map_err(|_| ExtractError::Invalid("1Password iterations are too large".to_owned()))?;
+            .ok()
+            .filter(|iterations| *iterations > 0)
+            .ok_or_else(|| ExtractError::Invalid("invalid 1Password iteration count".to_owned()))?;
         let (salt, data) = if let Some(data) = data.strip_prefix(b"Salted__") {
             if data.len() < 8 {
                 return Err(ExtractError::Invalid(
@@ -116,20 +118,36 @@ impl Extractor for AgileKeychainExtractor {
     }
 }
 
+/// Keys in the shape hashcat mode 6600 takes: an 8-byte `Salted__` salt and
+/// 1040 bytes of key data.
+fn hashcat_keys(artifact: &Artifact) -> Result<Vec<Key>, ExtractError> {
+    let keys = keys(artifact)?;
+    if keys
+        .iter()
+        .any(|key| key.salt.len() != 8 || key.data.len() != 1040)
+    {
+        return Err(ExtractError::Unsupported(
+            "hashcat mode 6600 needs salted 1040-byte keys; use `--type agilekeychain` for this keychain"
+                .to_owned(),
+        ));
+    }
+    Ok(keys)
+}
+
 impl Extractor for OnepasswordAgileExtractor {
     fn slug(&self) -> &'static str {
         OnepasswordAgile::SLUG
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match keys(artifact) {
+        match hashcat_keys(artifact) {
             Ok(_) => Probe::yes("1Password agilekeychain key list"),
             Err(_) => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(keys(artifact)?
+        Ok(hashcat_keys(artifact)?
             .into_iter()
             .map(|key| {
                 Box::new(OnepasswordAgile {

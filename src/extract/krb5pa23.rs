@@ -15,6 +15,9 @@ pub(crate) mod asreq {
     use crate::extract::{Artifact, ExtractError, Probe, ReadAt, wpa_pmkid::net};
 
     const AS_REQ: u8 = 0x6a;
+    const KRB_ERROR: u8 = 0x7e;
+    const PA_ETYPE_INFO: i64 = 11;
+    const PA_ETYPE_INFO2: i64 = 19;
     const MAX_RAW_MESSAGE: u64 = 1024 * 1024;
     const PA_ENC_TIMESTAMP: i64 = 2;
     const AS_REQ_MSG_TYPE: i64 = 10;
@@ -25,6 +28,16 @@ pub(crate) mod asreq {
         pub(crate) realm: String,
         pub(crate) username: String,
         pub(crate) cipher: Vec<u8>,
+        /// The salt the KDC announced for this principal and etype in a
+        /// KRB-ERROR, when the capture holds one.
+        pub(crate) salt: Option<String>,
+    }
+
+    /// Salts a KRB-ERROR announces through PA-ETYPE-INFO2 or PA-ETYPE-INFO.
+    struct SaltHint {
+        realm: String,
+        username: Option<String>,
+        salts: Vec<(i32, String)>,
     }
 
     fn tlv(data: &[u8], offset: usize) -> Option<(u8, &[u8], usize)> {
@@ -183,7 +196,119 @@ pub(crate) mod asreq {
             realm,
             username,
             cipher,
+            salt: None,
         })
+    }
+
+    /// ETYPE-INFO2-ENTRY and ETYPE-INFO-ENTRY: `etype [0]`, `salt [1]`.
+    fn etype_info(value: &[u8], info2: bool) -> Option<Vec<(i32, String)>> {
+        let mut salts = Vec::new();
+        for (tag, entry) in fields(single(value, 0x30)?)? {
+            if tag != 0x30 {
+                continue;
+            }
+            let mut etype = None;
+            let mut salt = None;
+            for (field_tag, field) in fields(entry)? {
+                match field_tag {
+                    0xa0 => etype = integer(single(field, 0x02)?),
+                    0xa1 => {
+                        let bytes = single(field, if info2 { 0x1b } else { 0x04 })?;
+                        salt = Some(String::from_utf8_lossy(bytes).into_owned());
+                    }
+                    _ => {}
+                }
+            }
+            if let (Some(etype), Some(salt)) = (etype, salt) {
+                salts.push((i32::try_from(etype).ok()?, salt));
+            }
+        }
+        Some(salts)
+    }
+
+    /// Salts announced by PA-ETYPE-INFO2 and PA-ETYPE-INFO entries in a
+    /// METHOD-DATA or padata sequence.
+    pub(crate) fn padata_salts(entries: &[u8]) -> Option<Vec<(i32, String)>> {
+        let mut salts = Vec::new();
+        for (tag, entry) in fields(entries)? {
+            if tag != 0x30 {
+                continue;
+            }
+            let mut kind = None;
+            let mut value = None;
+            for (field_tag, field) in fields(entry)? {
+                match field_tag {
+                    0xa1 => kind = integer(single(field, 0x02)?),
+                    0xa2 => value = Some(single(field, 0x04)?),
+                    _ => {}
+                }
+            }
+            match (kind, value) {
+                (Some(PA_ETYPE_INFO2), Some(value)) => salts.extend(etype_info(value, true)?),
+                (Some(PA_ETYPE_INFO), Some(value)) => salts.extend(etype_info(value, false)?),
+                _ => {}
+            }
+        }
+        Some(salts)
+    }
+
+    /// Reads the salts from a KRB-ERROR's e-data, such as the
+    /// KDC_ERR_PREAUTH_REQUIRED reply that precedes a pre-authenticated
+    /// AS-REQ.
+    fn parse_error(data: &[u8]) -> Option<SaltHint> {
+        let (tag, content, _) = tlv(data, 0)?;
+        if tag != KRB_ERROR {
+            return None;
+        }
+        let mut crealm = None;
+        let mut cname = None;
+        let mut realm = None;
+        let mut edata = None;
+        for (field, value) in fields(single(content, 0x30)?)? {
+            match field {
+                0xa7 => crealm = string(value),
+                0xa8 => cname = principal(single(value, 0x30)?),
+                0xa9 => realm = string(value),
+                0xac => edata = Some(single(value, 0x04)?),
+                _ => {}
+            }
+        }
+        let salts = padata_salts(single(edata?, 0x30)?)?;
+        let realm = crealm.or(realm)?;
+        (!salts.is_empty()).then_some(SaltHint {
+            realm,
+            username: cname,
+            salts,
+        })
+    }
+
+    /// Gives each AS-REQ the salt a KRB-ERROR announced for its principal and
+    /// etype, as krb2john does. Only the client realm and name tie the two
+    /// together; a hint without a name applies when it is the realm's only one.
+    fn attach_salts(messages: &mut [Message], hints: &[SaltHint]) {
+        for message in messages {
+            let salt_for = |hint: &SaltHint| {
+                hint.salts
+                    .iter()
+                    .find(|(etype, _)| *etype == message.etype)
+                    .map(|(_, salt)| salt.clone())
+            };
+            let realm = |hint: &&SaltHint| hint.realm.eq_ignore_ascii_case(&message.realm);
+            let named = hints.iter().filter(realm).find(|hint| {
+                hint.username
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(&message.username))
+            });
+            message.salt = named.and_then(salt_for).or_else(|| {
+                let mut unnamed = hints
+                    .iter()
+                    .filter(realm)
+                    .filter(|hint| hint.username.is_none())
+                    .filter_map(salt_for);
+                let first = unnamed.next()?;
+                unnamed.all(|other| other == first).then_some(first)
+            });
+        }
     }
 
     fn raw_message(source: &dyn ReadAt) -> Option<Message> {
@@ -212,13 +337,18 @@ pub(crate) mod asreq {
             ));
         }
         let mut messages = Vec::new();
+        let mut hints = Vec::new();
         net::scan(source, |link_type, frame| {
-            if let Some(payload) = net::kerberos_payload(link_type, frame)
-                && let Some(message) = parse_message(payload)
-            {
+            let Some(payload) = net::kerberos_payload(link_type, frame) else {
+                return;
+            };
+            if let Some(message) = parse_message(payload) {
                 messages.push(message);
+            } else if let Some(hint) = parse_error(payload) {
+                hints.push(hint);
             }
         })?;
+        attach_salts(&mut messages, &hints);
         Ok(messages)
     }
 
@@ -250,6 +380,119 @@ pub(crate) mod asreq {
             }
             Err(ExtractError::Unsupported(_)) => Probe::No,
             Err(ExtractError::Invalid(reason)) => Probe::maybe(reason),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{Message, attach_salts, parse_error};
+
+        fn der(tag: u8, content: &[u8]) -> Vec<u8> {
+            let mut out = vec![tag];
+            if content.len() < 0x80 {
+                out.push(content.len() as u8);
+            } else {
+                out.push(0x82);
+                out.extend_from_slice(&(content.len() as u16).to_be_bytes());
+            }
+            out.extend_from_slice(content);
+            out
+        }
+
+        fn int(value: u8) -> Vec<u8> {
+            der(0x02, &[value])
+        }
+
+        fn kstring(value: &str) -> Vec<u8> {
+            der(0x1b, value.as_bytes())
+        }
+
+        fn error(cname: Option<&str>, salts: &[(u8, &str)]) -> Vec<u8> {
+            let entries: Vec<u8> = salts
+                .iter()
+                .flat_map(|(etype, salt)| {
+                    der(
+                        0x30,
+                        &[der(0xa0, &int(*etype)), der(0xa1, &kstring(salt))].concat(),
+                    )
+                })
+                .collect();
+            let info2 = der(0x30, &entries);
+            let pa = der(
+                0x30,
+                &[der(0xa1, &int(19)), der(0xa2, &der(0x04, &info2))].concat(),
+            );
+            let edata = der(0x04, &der(0x30, &pa));
+            let mut body = vec![
+                der(0xa0, &int(5)),
+                der(0xa1, &int(30)),
+                der(0xa6, &int(25)),
+                der(0xa7, &kstring("AD.EXAMPLE.COM")),
+            ];
+            if let Some(name) = cname {
+                let principal = der(
+                    0x30,
+                    &[der(0xa0, &int(1)), der(0xa1, &der(0x30, &kstring(name)))].concat(),
+                );
+                body.push(der(0xa8, &principal));
+            }
+            body.push(der(0xa9, &kstring("AD.EXAMPLE.COM")));
+            body.push(der(0xac, &edata));
+            der(0x7e, &der(0x30, &body.concat()))
+        }
+
+        fn request(username: &str, etype: i32) -> Message {
+            Message {
+                etype,
+                realm: "ad.example.com".to_owned(),
+                username: username.to_owned(),
+                cipher: vec![0; 56],
+                salt: None,
+            }
+        }
+
+        #[test]
+        fn preauth_required_salts_reach_the_matching_request() {
+            let named = parse_error(&error(
+                Some("Administrator"),
+                &[
+                    (18, "AD.EXAMPLE.COMAdministrator"),
+                    (17, "AD.EXAMPLE.COMAdmin17"),
+                ],
+            ))
+            .expect("etype-info2 salts");
+            let other = parse_error(&error(Some("bob"), &[(18, "AD.EXAMPLE.COMbob")])).unwrap();
+            let mut messages = vec![
+                request("administrator", 18),
+                request("administrator", 17),
+                request("bob", 18),
+                request("carol", 18),
+            ];
+            attach_salts(&mut messages, &[named, other]);
+            let salts: Vec<_> = messages.iter().map(|m| m.salt.as_deref()).collect();
+            assert_eq!(
+                salts,
+                [
+                    Some("AD.EXAMPLE.COMAdministrator"),
+                    Some("AD.EXAMPLE.COMAdmin17"),
+                    Some("AD.EXAMPLE.COMbob"),
+                    None,
+                ]
+            );
+        }
+
+        #[test]
+        fn an_unnamed_hint_applies_only_when_it_is_unambiguous() {
+            let one = parse_error(&error(None, &[(18, "AD.EXAMPLE.COMcarol")])).unwrap();
+            let mut messages = vec![request("carol", 18)];
+            attach_salts(&mut messages, &[one]);
+            assert_eq!(messages[0].salt.as_deref(), Some("AD.EXAMPLE.COMcarol"));
+
+            let first = parse_error(&error(None, &[(18, "AD.EXAMPLE.COMa")])).unwrap();
+            let second = parse_error(&error(None, &[(18, "AD.EXAMPLE.COMb")])).unwrap();
+            let mut messages = vec![request("carol", 18)];
+            attach_salts(&mut messages, &[first, second]);
+            assert_eq!(messages[0].salt, None);
         }
     }
 }

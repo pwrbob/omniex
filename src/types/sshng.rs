@@ -34,7 +34,7 @@ pub fn sshng_modes(value: &Sshng) -> Vec<crate::Mode> {
     match value.cipher {
         0 => vec![crate::Mode::Hashcat(22911)],
         6 if value.extra.is_empty() => vec![crate::Mode::Hashcat(22921)],
-        6 => vec![crate::Mode::Hashcat(36800)],
+        2 | 6 => vec![crate::Mode::Hashcat(36800)],
         1 | 3 => vec![crate::Mode::Hashcat(22931)],
         4 => vec![crate::Mode::Hashcat(22941)],
         5 => vec![crate::Mode::Hashcat(22951)],

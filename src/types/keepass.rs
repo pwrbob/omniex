@@ -44,13 +44,12 @@ pub struct Keepass {
 
 pub fn keepass_modes(value: &Keepass) -> Vec<crate::Mode> {
     match value.version {
-        2 => vec![
+        2 if value.algorithm == 0 && value.iv.len() == 32 => vec![
             crate::Mode::Hashcat(13400),
             crate::Mode::Hashcat(29700),
             crate::Mode::John("KeePass"),
         ],
-        1 => vec![crate::Mode::John("KeePass")],
-        _ => Vec::new(),
+        _ => vec![crate::Mode::John("KeePass")],
     }
 }
 
@@ -93,6 +92,18 @@ impl Parse for Keepass {
             )
         })?;
 
+        let seed_len = if version == 1 { 32 } else { 64 };
+        parse::check_hex_length(fields[3], 0, seed_len, "master seed")?;
+        parse::check_hex_length(fields[4], 0, 64, "transform seed")?;
+        if fields[5].len() != 24 {
+            parse::check_hex_length(fields[5], 0, 32, "IV")?;
+        }
+        parse::check_hex(fields[5], 0, "IV")?;
+        let keyfile = check_details(version, &fields[6..])?;
+        if keyfile {
+            check_keyfile(&fields[fields.len() - 3..])?;
+        }
+
         Ok(Self {
             version,
             rounds,
@@ -103,6 +114,66 @@ impl Parse for Keepass {
             details: fields[6..].join("*"),
         })
     }
+}
+
+/// Validates the version-specific fields and reports whether a key file
+/// digest follows them.
+fn check_details(version: u8, details: &[&str]) -> Result<bool, ParseError> {
+    let required = if version == 1 { 4 } else { 2 };
+    let keyfile = match details.len().checked_sub(required) {
+        Some(0) => false,
+        Some(3) => true,
+        _ => {
+            return Err(parse::error(
+                ParseErrorKind::InvalidLength,
+                0,
+                "unexpected number of KeePass fields",
+            ));
+        }
+    };
+    parse::check_hex_length(details[0], 0, 64, "contents hash")?;
+    if version == 2 {
+        parse::check_hex_length(details[1], 0, 64, "expected start bytes")?;
+        return Ok(keyfile);
+    }
+    if details[1] != "1" {
+        return Err(parse::error(
+            ParseErrorKind::InvalidCharacter,
+            0,
+            "KeePass 1 contents must be inline",
+        ));
+    }
+    let size = details[2]
+        .parse::<usize>()
+        .ok()
+        .filter(|size| *size > 0 && details[2].len() <= 8 && !details[2].starts_with('0'))
+        .ok_or_else(|| {
+            parse::error(
+                ParseErrorKind::InvalidCharacter,
+                0,
+                "invalid KeePass 1 contents size",
+            )
+        })?;
+    parse::check_hex(details[3], 0, "contents")?;
+    if details[3].len() != size * 2 {
+        return Err(parse::error(
+            ParseErrorKind::InvalidLength,
+            0,
+            "KeePass 1 contents do not match their size",
+        ));
+    }
+    Ok(keyfile)
+}
+
+fn check_keyfile(fields: &[&str]) -> Result<(), ParseError> {
+    if fields[0] != "1" || fields[1] != "64" {
+        return Err(parse::error(
+            ParseErrorKind::InvalidCharacter,
+            0,
+            "invalid KeePass key file marker",
+        ));
+    }
+    parse::check_hex_length(fields[2], 0, 64, "key file digest")
 }
 
 impl Render for Keepass {

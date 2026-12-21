@@ -289,3 +289,150 @@ fn cli_auto_detects_and_accepts_explicit_types() {
         .unwrap();
     assert!(!wrong.status.success());
 }
+
+mod kerberos_parts {
+    use omniex::extract::{self, Artifact};
+    use omniex::{RenderOptions, Tool};
+
+    fn der(tag: u8, content: &[u8]) -> Vec<u8> {
+        let mut out = vec![tag];
+        match content.len() {
+            len if len < 0x80 => out.push(len as u8),
+            len if len < 0x100 => out.extend_from_slice(&[0x81, len as u8]),
+            len => {
+                out.push(0x82);
+                out.extend_from_slice(&(len as u16).to_be_bytes());
+            }
+        }
+        out.extend_from_slice(content);
+        out
+    }
+
+    fn int(value: u8) -> Vec<u8> {
+        der(0x02, &[value])
+    }
+
+    fn kstring(value: &str) -> Vec<u8> {
+        der(0x1b, value.as_bytes())
+    }
+
+    fn principal(names: &[&str]) -> Vec<u8> {
+        let names: Vec<u8> = names.iter().flat_map(|name| kstring(name)).collect();
+        der(
+            0x30,
+            &[der(0xa0, &int(1)), der(0xa1, &der(0x30, &names))].concat(),
+        )
+    }
+
+    fn encrypted(etype: u8, cipher: &[u8]) -> Vec<u8> {
+        der(
+            0x30,
+            &[der(0xa0, &int(etype)), der(0xa2, &der(0x04, cipher))].concat(),
+        )
+    }
+
+    fn reply(
+        tag: u8,
+        msg_type: u8,
+        padata: Option<Vec<u8>>,
+        ticket_etype: u8,
+        reply_etype: u8,
+    ) -> Vec<u8> {
+        let ticket = der(
+            0x61,
+            &der(
+                0x30,
+                &[
+                    der(0xa0, &int(5)),
+                    der(0xa1, &kstring("AD.EXAMPLE.COM")),
+                    der(0xa2, &principal(&["MSSQLSvc", "db.ad.example.com"])),
+                    der(0xa3, &encrypted(ticket_etype, &[0x11; 96])),
+                ]
+                .concat(),
+            ),
+        );
+        let mut body = vec![der(0xa0, &int(5)), der(0xa1, &int(msg_type))];
+        if let Some(padata) = padata {
+            body.push(der(0xa2, &padata));
+        }
+        body.extend([
+            der(0xa3, &kstring("ad")),
+            der(0xa4, &principal(&["aduser"])),
+            der(0xa5, &ticket),
+            der(0xa6, &encrypted(reply_etype, &[0x22; 96])),
+        ]);
+        der(tag, &der(0x30, &body.concat()))
+    }
+
+    fn john(slug: &str, data: Vec<u8>) -> Vec<String> {
+        render(slug, data, Tool::John)
+    }
+
+    fn render(slug: &str, data: Vec<u8>, tool: Tool) -> Vec<String> {
+        let extractor = extract::by_slug(slug).unwrap();
+        extractor
+            .extract(&Artifact::from_bytes("message.der", data))
+            .map(|values| {
+                values
+                    .iter()
+                    .map(|value| {
+                        value
+                            .render(&RenderOptions {
+                                tool,
+                                ..RenderOptions::default()
+                            })
+                            .unwrap()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn tgs_rep_is_cracked_through_the_ticket_not_the_session_part() {
+        let message = reply(0x6d, 13, None, 23, 18);
+        let hashes = render("krb5tgs23", message.clone(), Tool::Hashcat);
+        assert_eq!(
+            hashes.len(),
+            1,
+            "the ticket is RC4 although the reply part is AES"
+        );
+        assert!(hashes[0].contains(&"11".repeat(16)), "{}", hashes[0]);
+        assert!(!hashes[0].contains(&"22".repeat(16)));
+        assert!(render("krb5tgs18", message, Tool::Hashcat).is_empty());
+    }
+
+    #[test]
+    fn as_rep_uses_the_salt_its_padata_announces() {
+        let entry = der(
+            0x30,
+            &[
+                der(0xa0, &int(18)),
+                der(0xa1, &kstring("AD.EXAMPLE.COMaduser")),
+            ]
+            .concat(),
+        );
+        let info2 = der(0x30, &entry);
+        let padata = der(
+            0x30,
+            &der(
+                0x30,
+                &[der(0xa1, &int(19)), der(0xa2, &der(0x04, &info2))].concat(),
+            ),
+        );
+        let hashes = john("krb5asrep-aes", reply(0x6b, 11, Some(padata), 18, 18));
+        assert_eq!(hashes.len(), 1);
+        assert!(
+            hashes[0].starts_with("$krb5asrep$18$AD.EXAMPLE.COMaduser$"),
+            "{}",
+            hashes[0]
+        );
+
+        let default = john("krb5asrep-aes", reply(0x6b, 11, None, 18, 18));
+        assert!(
+            default[0].starts_with("$krb5asrep$18$adaduser$"),
+            "{}",
+            default[0]
+        );
+    }
+}

@@ -678,3 +678,55 @@ fn iphone_passcode_probe_and_errors() {
     assert!(matches!(iphone.probe(&truncated), Probe::Maybe(_)));
     assert!(iphone.extract(&truncated).is_err());
 }
+
+#[test]
+fn itunes_backup_ignores_salt_bytes_that_are_not_a_keybag_tag() {
+    let itunes = extractor("itunes-backup");
+    let mut data = std::fs::read(fixture("itunes-backup", "backup-v9.plist")).unwrap();
+    data.extend_from_slice(b"\x00\x00SALT\x00\x00\x00\x07padding");
+    let hashes = itunes
+        .extract(&Artifact::from_bytes("Manifest.plist", data))
+        .expect("stray SALT bytes do not abort extraction");
+    assert_eq!(
+        hashes
+            .iter()
+            .map(|hash| rendered(hash.as_ref(), Tool::Hashcat))
+            .collect::<Vec<_>>(),
+        expected("itunes-backup", "backup-v9.hash")
+    );
+}
+
+#[test]
+fn pdf_v4_key_length_comes_from_the_crypt_filter_when_the_top_level_omits_it() {
+    let pdf = |filter: &str| {
+        let owner = "00".repeat(32);
+        let user = "11".repeat(32);
+        format!(
+            "%PDF-1.6\n1 0 obj\n<</Filter/Standard/V 4/R 4/P -1028/O<{owner}>/U<{user}>/StmF/StdCF/StrF/StdCF/CF<</StdCF<<{filter}>>>>>>\nendobj\ntrailer\n<</ID[<0123456789abcdef0123456789abcdef><0123456789abcdef0123456789abcdef>]/Encrypt 1 0 R>>\n%%EOF\n"
+        )
+        .into_bytes()
+    };
+    let length = |filter: &str| {
+        let hashes = extractor("pdf")
+            .extract(&Artifact::from_bytes("doc.pdf", pdf(filter)))
+            .expect("V4 dictionary");
+        rendered(hashes[0].as_ref(), Tool::John)
+            .split('*')
+            .nth(2)
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(length("/CFM/AESV2/Length 16"), "128");
+    assert_eq!(length("/CFM/AESV2"), "128");
+    assert_eq!(
+        length("/CFM/V2/Length 16"),
+        "128",
+        "crypt filter lengths are bytes"
+    );
+    assert_eq!(length("/CFM/V2/Length 5"), "40");
+    assert_eq!(
+        length("/CFM/V2/Length 128"),
+        "128",
+        "some writers give bits"
+    );
+}

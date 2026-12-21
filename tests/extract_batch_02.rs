@@ -639,3 +639,63 @@ fn apple_cli_rejects_wrong_type_and_empty_input() {
         .unwrap();
     assert!(!empty.status.success());
 }
+
+#[test]
+fn sevenzip_encodes_filters_and_each_folders_own_first_file() {
+    let extracted = |_: &str, directory: &str, name: &str| -> Vec<String> {
+        extract::by_slug("sevenzip")
+            .unwrap()
+            .extract(&artifact(directory, name))
+            .unwrap()
+            .iter()
+            .map(|hash| {
+                hash.render(&RenderOptions {
+                    tool: omniex::Tool::John,
+                    ..RenderOptions::default()
+                })
+                .unwrap()
+            })
+            .collect()
+    };
+    for name in ["bcj", "delta", "multi"] {
+        assert_eq!(
+            extracted("sevenzip", "sevenzip", &format!("{name}.7z")),
+            expected_hashes("sevenzip", &format!("{name}.hash")),
+            "{name}"
+        );
+    }
+    let bcj = extracted("sevenzip", "sevenzip", "bcj.7z");
+    assert!(
+        bcj[0].starts_with("$7z$18$"),
+        "BCJ (1 << 4) over LZMA2 (2): {}",
+        bcj[0]
+    );
+    let delta = extracted("sevenzip", "sevenzip", "delta.7z");
+    assert!(
+        delta[0].starts_with("$7z$130$"),
+        "Delta is John's preprocessor 8: {}",
+        delta[0]
+    );
+
+    let multi = extracted("sevenzip", "sevenzip", "multi.7z");
+    let crc_len = |hash: &str| hash.rsplit('$').nth(1).unwrap().to_owned();
+    assert_eq!(crc_len(&multi[0]), (25 * 4).to_string());
+    assert_eq!(
+        crc_len(&multi[1]),
+        (34 * 5).to_string(),
+        "the second folder's first file"
+    );
+
+    let extractor = extract::by_slug("sevenzip").unwrap();
+    let values = extractor.extract(&artifact("sevenzip", "bcj.7z")).unwrap();
+    assert!(
+        values[0]
+            .modes()
+            .iter()
+            .all(|mode| !matches!(mode, omniex::Mode::Hashcat(_)))
+    );
+    let values = extractor
+        .extract(&artifact("sevenzip", "multi.7z"))
+        .unwrap();
+    assert!(values[0].modes().contains(&omniex::Mode::Hashcat(11600)));
+}

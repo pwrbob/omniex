@@ -156,6 +156,11 @@ fn new_format(data: &[u8]) -> Result<Option<Sshng>, ExtractError> {
             "OpenSSH bcrypt salt must be 16 bytes".to_owned(),
         ));
     }
+    if rounds == 0 {
+        return Err(ExtractError::Invalid(
+            "OpenSSH bcrypt rounds cannot be zero".to_owned(),
+        ));
+    }
 
     let keys = cursor.u32()?;
     for _ in 0..keys {
@@ -167,6 +172,11 @@ fn new_format(data: &[u8]) -> Result<Option<Sshng>, ExtractError> {
         .len()
         .checked_add(cursor.pos)
         .ok_or_else(|| ExtractError::Invalid("OpenSSH offset overflow".to_owned()))?;
+    if private_length == 0 || !private_length.is_multiple_of(16) {
+        return Err(ExtractError::Invalid(
+            "OpenSSH encrypted section is not a whole number of AES blocks".to_owned(),
+        ));
+    }
     cursor.bytes(private_length)?;
 
     Ok(Some(Sshng {
@@ -209,9 +219,18 @@ fn legacy_format(block: &PemBlock) -> Result<Option<Sshng>, ExtractError> {
         }
     };
 
+    let block_size = if matches!(cipher, 0 | 6) { 8 } else { 16 };
+    if iv.len() != block_size {
+        return Err(ExtractError::Invalid(format!(
+            "PEM {} IV must be {block_size} bytes",
+            encryption.trim()
+        )));
+    }
     let data = decode_body(block)?;
-    if data.is_empty() {
-        return Err(ExtractError::Invalid("empty PEM private key".to_owned()));
+    if data.is_empty() || !data.len().is_multiple_of(block_size) {
+        return Err(ExtractError::Invalid(
+            "PEM private key is not a whole number of cipher blocks".to_owned(),
+        ));
     }
     Ok(Some(Sshng {
         cipher,

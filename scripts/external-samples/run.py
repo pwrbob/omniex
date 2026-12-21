@@ -55,6 +55,7 @@ ALLOWED_CASE = {
     "subset",
     "requires",
     "companions",
+    "optional_companions",
     "decode",
     "filter",
     "exclude",
@@ -84,6 +85,7 @@ class Case:
     reference_subset: bool = False
     requires: list[str] = field(default_factory=list)
     companions: list[str] = field(default_factory=list)
+    optional_companions: bool = False
     decode: str = ""
     normalize: str = ""
     exclude: list[str] = field(default_factory=list)
@@ -308,12 +310,20 @@ def download(url: str) -> bytes:
         with urllib.request.urlopen(request, timeout=60) as response:
             return request_read(response)
 
-    try:
-        return timed_fetch(f"download {url}", fetch)
-    except urllib.error.HTTPError as error:
-        fail(f"download failed ({url}): HTTP {error.code}")
-    except urllib.error.URLError as error:
-        fail(f"download failed ({url}): {error.reason}")
+    # raw.githubusercontent.com answers bursts of requests with 429 and the
+    # occasional 5xx, so transient failures are retried with backoff.
+    attempts = 4
+    for attempt in range(attempts):
+        try:
+            return timed_fetch(f"download {url}", fetch)
+        except urllib.error.HTTPError as error:
+            if error.code not in (408, 429, 500, 502, 503, 504) or attempt + 1 == attempts:
+                fail(f"download failed ({url}): HTTP {error.code}")
+        except urllib.error.URLError as error:
+            if attempt + 1 == attempts:
+                fail(f"download failed ({url}): {error.reason}")
+        time.sleep(2 ** attempt)
+    fail(f"download failed ({url})")
 
 
 def request_path(url: str) -> str:
@@ -408,11 +418,12 @@ def artifact_path(
             primary = fetch_file(manifest, case.path, offline)
 
     for companion in case.companions:
-        companion = render_template(companion, case.path)
         try:
-            fetch_file(manifest, companion, offline)
+            fetch_file(manifest, render_template(companion, case.path), offline)
         except SystemExit:
-            if not case.companions:
+            # Optional companions name alternatives, of which a sample may
+            # carry none; a required one that cannot be fetched is an error.
+            if not case.optional_companions:
                 raise
 
     return decoded_path(manifest, case, primary)
@@ -502,6 +513,7 @@ def expand_cases(
             reference_subset=bool(raw.get("reference_subset", False)),
             requires=list(raw.get("requires", [])),
             companions=list(raw.get("companions", [])),
+            optional_companions=bool(raw.get("optional_companions", False)),
             decode=str(raw.get("decode", "")),
             normalize=str(raw.get("normalize", "")),
             filter=list(raw.get("filter", [])),

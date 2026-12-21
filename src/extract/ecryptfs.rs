@@ -1,6 +1,6 @@
 //! eCryptfs wrapped-passphrase extraction.
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe};
 use crate::parse;
 use crate::types::Ecryptfs;
 use crate::{HashType, HashValue};
@@ -16,8 +16,45 @@ fn parse(artifact: &Artifact) -> Result<Ecryptfs, ExtractError> {
     if data.get(..2) == Some(b":\x02") {
         return parse_version_two(&data);
     }
-    parse_version_one(&data)
+    let mut value = parse_version_one(&data)?;
+    if let Some(salt) = ecryptfsrc_salt(artifact)? {
+        value.salt = salt;
+    }
+    Ok(value)
 }
+
+/// Reads the `salt=` line of an `.ecryptfsrc`, which replaces the default
+/// salt for version 1 wrapped passphrases; ecryptfs2john keeps its first 16
+/// hex digits.
+fn ecryptfsrc_salt(artifact: &Artifact) -> Result<Option<[u8; 8]>, ExtractError> {
+    let Some(source) = artifact.member("ecryptfsrc") else {
+        return Ok(None);
+    };
+    let data = source
+        .read_all()
+        .map_err(|error| ExtractError::Invalid(format!("cannot read .ecryptfsrc: {error}")))?;
+    let text = String::from_utf8_lossy(&data);
+    let Some(value) = text
+        .lines()
+        .rev()
+        .find_map(|line| line.trim().strip_prefix("salt="))
+    else {
+        return Ok(None);
+    };
+    let value = value.trim();
+    let salt = value
+        .get(..16)
+        .and_then(|salt| parse::decode_hex_array::<8>(salt, 0).ok())
+        .ok_or_else(|| {
+            ExtractError::Invalid("`.ecryptfsrc` salt must start with 16 hex digits".to_owned())
+        })?;
+    Ok(Some(salt))
+}
+
+const COMPANIONS: &[CompanionSpec] = &[CompanionSpec::optional(
+    "ecryptfsrc",
+    "`.ecryptfsrc` whose `salt=` replaces the default version 1 salt",
+)];
 
 fn parse_version_two(data: &[u8]) -> Result<Ecryptfs, ExtractError> {
     let salt = data
@@ -39,12 +76,12 @@ fn parse_version_two(data: &[u8]) -> Result<Ecryptfs, ExtractError> {
 }
 
 fn parse_version_one(data: &[u8]) -> Result<Ecryptfs, ExtractError> {
-    if data.len() != 16 {
+    let Some(signature) = data.get(..16) else {
         return Err(ExtractError::Unsupported(
             "not an eCryptfs version 1 wrapped passphrase".to_owned(),
         ));
-    }
-    let signature = std::str::from_utf8(data)
+    };
+    let signature = std::str::from_utf8(signature)
         .map_err(|_| ExtractError::Unsupported("not an eCryptfs wrapped passphrase".to_owned()))?;
     let signature = parse::decode_hex_field::<8>(signature, 0, "signature")
         .map_err(|error| ExtractError::Invalid(format!("invalid eCryptfs signature: {error}")))?;
@@ -57,6 +94,10 @@ fn parse_version_one(data: &[u8]) -> Result<Ecryptfs, ExtractError> {
 }
 
 impl Extractor for EcryptfsExtractor {
+    fn companions(&self) -> &'static [CompanionSpec] {
+        COMPANIONS
+    }
+
     fn slug(&self) -> &'static str {
         Ecryptfs::SLUG
     }

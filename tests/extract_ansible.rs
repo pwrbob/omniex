@@ -159,3 +159,40 @@ fn ansible_reports_malformed_cli_input_without_partial_output() {
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("cannot extract `ansible-vault`"));
 }
+
+#[test]
+fn ansible_reads_vault_id_headers_like_ansible2john() {
+    let extractor = extract::by_slug("ansible-vault").expect("ansible extractor");
+    let sample = std::fs::read_to_string(fixture("sample.yml")).unwrap();
+    let expected = std::fs::read_to_string(fixture("sample.hash")).unwrap();
+    for header in [
+        "$ANSIBLE_VAULT;1.2;AES256;prod",
+        "$ANSIBLE_VAULT;1.2;AES256;prod  ",
+    ] {
+        let labelled = sample.replacen("$ANSIBLE_VAULT;1.1;AES256", header, 1);
+        let hashes = extractor
+            .extract(&Artifact::from_bytes("labelled.yml", labelled.into_bytes()))
+            .expect(header);
+        assert_eq!(
+            hashes[0].render(&RenderOptions::default()).unwrap(),
+            expected.trim_end()
+        );
+    }
+    for header in [
+        "$ANSIBLE_VAULT;1.1;AES256;prod",
+        "$ANSIBLE_VAULT;1.2;AES256",
+        "$ANSIBLE_VAULT;2.0;AES256",
+        "$ANSIBLE_VAULT;1.2;AES256;prod;extra",
+    ] {
+        let other = sample.replacen("$ANSIBLE_VAULT;1.1;AES256", header, 1);
+        assert!(
+            matches!(
+                extract_error(
+                    extractor.extract(&Artifact::from_bytes("other.yml", other.into_bytes()))
+                ),
+                ExtractError::Unsupported(_)
+            ),
+            "{header}"
+        );
+    }
+}

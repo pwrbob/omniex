@@ -119,3 +119,28 @@ sha256 = "2907953b4bdebdefe28c0d544e2ba72aed712eee368c726b82a3407d215840b1"
 [[file]]
 path = "tests/data/SyncDatabase.kdbx"
 sha256 = "1757f61ecc913fbfa29e4fa0bd596bab9ba41456f7bda78aeeae98fe76287def"
+
+[[file]]
+path = "tests/data/FileKeyBinary.kdbx"
+sha256 = "03ed0c43fc4604f45d43c8bc09e7b4c1390c31f53324eee92095dbeff862470c"
+
+[[file]]
+path = "tests/data/FileKeyHashed.kdbx"
+sha256 = "ee5d4ef89730977cee7df48e935d974e67000d05b661a0dbc08acaf64bbe95f1"
+
+[[file]]
+path = "tests/data/FileKeyHex.key"
+sha256 = "c98cddef3c306daaae8b528048b73d2a1959d3755c4b316f3d8eaf6822230e6f"
+
+[[file]]
+path = "tests/data/FileKeyXml.key"
+sha256 = "3d3a74ac85d477b5f75c91b320162b35e7294facda5559bf7f86cb4e83b4e26f"
+
+
+[[file]]
+path = "tests/data/FileKeyBinary.key"
+sha256 = "fe9f5fd9d5f6d37eecd342e21dcd7bf12fbe489018905d06e2085666069b867d"
+
+[[file]]
+path = "tests/data/FileKeyHashed.key"
+sha256 = "a86c55910c7e33606dfe88eb3da46b80b73287c63544ea82eb40dadf80fe8df4"
