@@ -2,7 +2,7 @@
 
 use byteorder::{ByteOrder, LittleEndian};
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, bounded};
 use crate::types::Rar3p;
 use crate::{HashType, HashValue};
 
@@ -25,22 +25,25 @@ const BASE_FILE_HEAD_SIZE: usize = 32;
 /// and John any size; the hash holds the whole packed stream.
 const PACK_SIZE_MAX: u32 = 64 * 1024 * 1024;
 
-fn locate_markers(data: &[u8]) -> Vec<usize> {
-    let mut markers = Vec::new();
-    let mut offset = 0;
-    while let Some(position) = data[offset..]
-        .windows(MARKER.len())
-        .position(|window| window == MARKER)
-    {
-        let start = offset + position;
-        markers.push(start);
-        offset = start + MARKER.len();
-    }
-    markers
+/// The probe looks for an archive in the first MiB, which also covers
+/// self-extracting stubs; extraction searches the whole file.
+const PROBE_WINDOW: u64 = 1 << 20;
+
+fn read(source: &dyn ReadAt, offset: usize, len: usize) -> Option<Vec<u8>> {
+    source.read_vec(offset as u64, len as u64).ok()
 }
 
-fn parse_file(data: &[u8], offset: usize, head_size: usize, flags: u16) -> Option<Rar3p> {
-    if head_size < BASE_FILE_HEAD_SIZE || offset + BASE_FILE_HEAD_SIZE > data.len() {
+fn parse_file(
+    source: &dyn ReadAt,
+    offset: usize,
+    head_size: usize,
+    flags: u16,
+    with_data: bool,
+) -> Option<Rar3p> {
+    let len = usize::try_from(source.len()).ok()?;
+    let header = read(source, offset, head_size.max(BASE_FILE_HEAD_SIZE))?;
+    let data = header.as_slice();
+    if head_size < BASE_FILE_HEAD_SIZE || BASE_FILE_HEAD_SIZE > data.len() {
         return None;
     }
     if flags & FLAG_ENCRYPTED == 0 || flags & FLAG_SALT == 0 || flags & FLAG_SOLID != 0 {
@@ -49,17 +52,17 @@ fn parse_file(data: &[u8], offset: usize, head_size: usize, flags: u16) -> Optio
     if (flags & 0x00e0) >> 5 == 7 {
         return None;
     }
-    if data[offset + 24] < 29 {
+    if data[24] < 29 {
         return None;
     }
-    let method = data[offset + 25];
+    let method = data[25];
     if !matches!(method, 0x30..=0x35) {
         return None;
     }
 
-    let pack_size = LittleEndian::read_u32(&data[offset + 7..offset + 11]);
-    let unpack_size = LittleEndian::read_u32(&data[offset + 11..offset + 15]);
-    let mut position = offset + BASE_FILE_HEAD_SIZE;
+    let pack_size = LittleEndian::read_u32(&data[7..11]);
+    let unpack_size = LittleEndian::read_u32(&data[11..15]);
+    let mut position = BASE_FILE_HEAD_SIZE;
     if flags & FLAG_LARGE != 0 {
         if position + 8 > data.len() {
             return None;
@@ -71,9 +74,9 @@ fn parse_file(data: &[u8], offset: usize, head_size: usize, flags: u16) -> Optio
         }
         position += 8;
     }
-    let name_size = LittleEndian::read_u16(&data[offset + 26..offset + 28]) as usize;
+    let name_size = LittleEndian::read_u16(&data[26..28]) as usize;
     position = position.checked_add(name_size)?;
-    if position + 8 > offset + head_size || position + 8 > data.len() {
+    if position + 8 > head_size || position + 8 > data.len() {
         return None;
     }
     let mut salt = [0; 8];
@@ -81,7 +84,7 @@ fn parse_file(data: &[u8], offset: usize, head_size: usize, flags: u16) -> Optio
 
     let data_offset = offset.checked_add(head_size)?;
     let end = data_offset.checked_add(pack_size as usize)?;
-    if end > data.len() {
+    if end > len {
         return None;
     }
     if pack_size == 0 || pack_size > PACK_SIZE_MAX || pack_size % 16 != 0 {
@@ -92,7 +95,7 @@ fn parse_file(data: &[u8], offset: usize, head_size: usize, flags: u16) -> Optio
     }
 
     let mut crc = [0; 4];
-    crc.copy_from_slice(&data[offset + 16..offset + 20]);
+    crc.copy_from_slice(&data[16..20]);
     Some(Rar3p {
         header_type: "1".to_owned(),
         salt,
@@ -100,13 +103,26 @@ fn parse_file(data: &[u8], offset: usize, head_size: usize, flags: u16) -> Optio
         pack_size,
         unpack_size,
         method: 1,
-        data: data[data_offset..end].to_vec(),
+        data: if with_data {
+            read(source, data_offset, pack_size as usize)?
+        } else {
+            Vec::new()
+        },
         check: [method],
     })
 }
 
-fn parse(data: &[u8]) -> Result<Vec<Rar3p>, ExtractError> {
-    let markers = locate_markers(data);
+/// Walks every archive whose marker lies in the first `window` bytes,
+/// reading only block headers, and the file data of encrypted files when
+/// `with_data` is set.
+fn parse(source: &dyn ReadAt, window: u64, with_data: bool) -> Result<Vec<Rar3p>, ExtractError> {
+    let len = usize::try_from(source.len())
+        .map_err(|_| ExtractError::Unsupported("RAR3 archive is too large".to_owned()))?;
+    let search = bounded::Prefix::new(source, window.saturating_add(MARKER.len() as u64));
+    let markers: Vec<usize> = bounded::find_all(&search, MARKER, "RAR3 archive")?
+        .into_iter()
+        .filter_map(|marker| usize::try_from(marker).ok())
+        .collect();
     if markers.is_empty() {
         return Err(ExtractError::Unsupported(
             "no RAR3 marker block found".to_owned(),
@@ -115,7 +131,7 @@ fn parse(data: &[u8]) -> Result<Vec<Rar3p>, ExtractError> {
     let mut hashes = Vec::new();
     for marker in markers {
         let mut offset = marker + MARKER.len();
-        let Some(main) = data.get(offset..offset + 7) else {
+        let Some(main) = read(source, offset, 7) else {
             return Err(ExtractError::Invalid(
                 "truncated RAR3 archive header".to_owned(),
             ));
@@ -139,11 +155,11 @@ fn parse(data: &[u8]) -> Result<Vec<Rar3p>, ExtractError> {
         }
         offset = offset
             .checked_add(main_size)
-            .filter(|offset| *offset <= data.len())
+            .filter(|offset| *offset <= len)
             .ok_or_else(|| ExtractError::Invalid("truncated RAR3 archive header".to_owned()))?;
 
-        while offset < data.len() {
-            let Some(block) = data.get(offset..offset + 7) else {
+        while offset < len {
+            let Some(block) = read(source, offset, 7) else {
                 return Err(ExtractError::Invalid(
                     "truncated RAR3 block header".to_owned(),
                 ));
@@ -161,44 +177,43 @@ fn parse(data: &[u8]) -> Result<Vec<Rar3p>, ExtractError> {
             }
             let mut block_size = head_size;
             if head_type == FILE_HEAD {
-                if offset + BASE_FILE_HEAD_SIZE > data.len() {
+                let Some(file) = read(source, offset, BASE_FILE_HEAD_SIZE) else {
                     return Err(ExtractError::Invalid(
                         "truncated RAR3 file header".to_owned(),
                     ));
-                }
-                let mut pack_size =
-                    u64::from(LittleEndian::read_u32(&data[offset + 7..offset + 11]));
+                };
+                let mut pack_size = u64::from(LittleEndian::read_u32(&file[7..11]));
                 if flags & FLAG_LARGE != 0 {
-                    let Some(high) = data.get(offset + 32..offset + 36) else {
+                    let Some(high) = read(source, offset + 32, 4) else {
                         return Err(ExtractError::Invalid(
                             "truncated RAR3 file header".to_owned(),
                         ));
                     };
-                    pack_size += u64::from(LittleEndian::read_u32(high)) << 32;
+                    pack_size += u64::from(LittleEndian::read_u32(&high)) << 32;
                 }
                 let pack_size = usize::try_from(pack_size)
                     .map_err(|_| ExtractError::Invalid("invalid RAR3 file size".to_owned()))?;
                 block_size = block_size
                     .checked_add(pack_size)
                     .ok_or_else(|| ExtractError::Invalid("invalid RAR3 file size".to_owned()))?;
-                if let Some(hash) = parse_file(data, offset, head_size, flags) {
+                if let Some(hash) = parse_file(source, offset, head_size, flags, with_data) {
                     hashes.push(hash);
                 }
             } else if flags & FLAG_ADD_SIZE != 0 {
-                let Some(size) = data.get(offset + 7..offset + 11) else {
+                let Some(size) = read(source, offset + 7, 4) else {
                     return Err(ExtractError::Invalid(
                         "truncated RAR3 block size".to_owned(),
                     ));
                 };
                 block_size = block_size
-                    .checked_add(LittleEndian::read_u32(size) as usize)
+                    .checked_add(LittleEndian::read_u32(&size) as usize)
                     .ok_or_else(|| ExtractError::Invalid("invalid RAR3 block size".to_owned()))?;
             }
             if block_size < 7 {
                 return Err(ExtractError::Invalid("invalid RAR3 block size".to_owned()));
             }
             offset = match offset.checked_add(block_size) {
-                Some(next) if next <= data.len() => next,
+                Some(next) if next <= len => next,
                 _ => return Err(ExtractError::Invalid("truncated RAR3 archive".to_owned())),
             };
         }
@@ -217,21 +232,14 @@ impl Extractor for Rar3pExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        let data = match artifact.primary().read_all() {
-            Ok(data) => data,
-            Err(error) => return Probe::maybe(format!("cannot read artifact: {error}")),
-        };
-        match parse(&data) {
+        match parse(artifact.primary(), PROBE_WINDOW, false) {
             Ok(_) => Probe::yes("RAR3 encrypted file header"),
             Err(_) => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let data = artifact.primary().read_all().map_err(|error| {
-            ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-        })?;
-        Ok(parse(&data)?
+        Ok(parse(artifact.primary(), u64::MAX, true)?
             .into_iter()
             .map(|hash| Box::new(hash) as Box<dyn HashValue>)
             .collect())

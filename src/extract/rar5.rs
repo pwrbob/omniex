@@ -1,6 +1,6 @@
 //! RAR5 archive header and file encryption extraction.
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, bounded};
 use crate::types::Rar5;
 use crate::{HashType, HashValue};
 
@@ -12,6 +12,7 @@ const HEAD_MAIN: u8 = 0x01;
 const HEAD_FILE: u8 = 0x02;
 const HEAD_SERVICE: u8 = 0x03;
 const HEAD_CRYPT: u8 = 0x04;
+const HEAD_END: u8 = 0x05;
 
 const HFL_EXTRA: u64 = 0x0001;
 const HFL_DATA: u64 = 0x0002;
@@ -164,30 +165,45 @@ fn extra_record(extra: &[u8]) -> Result<Option<Rar5>, ExtractError> {
     Ok(None)
 }
 
-fn hashes(data: &[u8]) -> Result<Vec<Rar5>, ExtractError> {
-    let signature = data
-        .windows(SIGNATURE.len())
-        .position(|window| window == SIGNATURE)
+/// The signature is searched for in the first MiB, which covers
+/// self-extracting stubs.
+const SIGNATURE_WINDOW: u64 = 1 << 20;
+/// RAR5 limits a block header to 2 MiB.
+const MAX_HEADER: u64 = 2 * 1024 * 1024;
+
+fn read(source: &dyn ReadAt, offset: usize, len: usize) -> Result<Vec<u8>, ExtractError> {
+    source
+        .read_vec(offset as u64, len as u64)
+        .map_err(|_| ExtractError::Invalid("truncated RAR5 header".to_owned()))
+}
+
+/// Walks the block headers after the first signature, reading each header
+/// on its own so file data is skipped rather than read.
+fn hashes(source: &dyn ReadAt) -> Result<Vec<Rar5>, ExtractError> {
+    let search = bounded::Prefix::new(source, SIGNATURE_WINDOW + SIGNATURE.len() as u64);
+    let signature = bounded::find_all(&search, SIGNATURE, "RAR5 archive")?
+        .first()
+        .copied()
         .ok_or_else(|| ExtractError::Unsupported("no RAR5 signature found".to_owned()))?;
-    let mut cursor = Cursor::at(data, signature + SIGNATURE.len());
+    let len = usize::try_from(source.len())
+        .map_err(|_| ExtractError::Unsupported("RAR5 archive is too large".to_owned()))?;
+    let mut position =
+        usize::try_from(signature).expect("signature within the file") + SIGNATURE.len();
     let mut hashes = Vec::new();
     let mut header_crypt: Option<Rar5> = None;
 
-    while cursor.remaining() > 0 {
-        let block_start = cursor.position;
+    while position < len {
+        let block_start = position;
+        let start = read(source, position, (len - position).min(4 + 10))?;
+        let mut cursor = Cursor::new(&start);
         let _header_crc = cursor.uint32()?;
         let header_size = cursor.vint()?;
-        let size_bytes = cursor.position - block_start - 4;
-        let header_end = cursor
-            .position
-            .checked_add(
-                usize::try_from(header_size)
-                    .map_err(|_| ExtractError::Invalid("RAR5 header is too large".to_owned()))?,
-            )
-            .ok_or_else(|| ExtractError::Invalid("RAR5 header overflow".to_owned()))?;
-        if header_end > data.len() {
-            return Err(ExtractError::Invalid("truncated RAR5 header".to_owned()));
+        let size_bytes = cursor.position - 4;
+        if header_size > MAX_HEADER {
+            return Err(ExtractError::Invalid("RAR5 header is too large".to_owned()));
         }
+        let header = read(source, block_start, 4 + size_bytes + header_size as usize)?;
+        let mut cursor = Cursor::at(&header, 4 + size_bytes);
 
         let header_type = cursor.byte()?;
         let flags = cursor.vint()?;
@@ -200,6 +216,9 @@ fn hashes(data: &[u8]) -> Result<Vec<Rar5>, ExtractError> {
             data_size = cursor.vint()?;
         }
 
+        if header_type == HEAD_END {
+            break;
+        }
         match header_type {
             HEAD_CRYPT => {
                 header_crypt = crypt_record(&mut cursor, false, true)?;
@@ -243,15 +262,17 @@ fn hashes(data: &[u8]) -> Result<Vec<Rar5>, ExtractError> {
                 let iv_end = iv_start
                     .checked_add(SIZE_IV)
                     .ok_or_else(|| ExtractError::Invalid("RAR5 header IV overflow".to_owned()))?;
-                let iv = data.get(iv_start..iv_end).ok_or_else(|| {
-                    ExtractError::Invalid("truncated encrypted RAR5 header".to_owned())
-                })?;
-                hash.iv.copy_from_slice(iv);
+                let iv = source
+                    .read_vec(iv_start as u64, (iv_end - iv_start) as u64)
+                    .map_err(|_| {
+                        ExtractError::Invalid("truncated encrypted RAR5 header".to_owned())
+                    })?;
+                hash.iv.copy_from_slice(&iv);
                 hashes.push(hash);
             }
             break;
         }
-        cursor.position = next;
+        position = next;
     }
     Ok(hashes)
 }
@@ -280,21 +301,14 @@ impl Extractor for Rar5Extractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        let data = match artifact.primary().read_all() {
-            Ok(data) => data,
-            Err(error) => return Probe::maybe(format!("cannot read artifact: {error}")),
-        };
-        match hashes(&data) {
+        match hashes(artifact.primary()) {
             Ok(hashes) if !hashes.is_empty() => Probe::yes("RAR5 encrypted header or file"),
             _ => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let data = artifact.primary().read_all().map_err(|error| {
-            ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-        })?;
-        let hashes = hashes(&data)?;
+        let hashes = hashes(artifact.primary())?;
         if hashes.is_empty() {
             return Err(ExtractError::Unsupported(
                 "no encrypted RAR5 records found".to_owned(),

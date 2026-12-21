@@ -299,6 +299,36 @@ mod tests {
     }
 }
 
+/// A view of at most the first `len` bytes of a source, for probes that
+/// look for a structure near the start.
+pub(crate) struct Prefix<'a> {
+    source: &'a dyn super::ReadAt,
+    len: u64,
+}
+
+impl<'a> Prefix<'a> {
+    pub(crate) fn new(source: &'a dyn super::ReadAt, len: u64) -> Self {
+        Self {
+            source,
+            len: source.len().min(len),
+        }
+    }
+}
+
+impl super::ReadAt for Prefix<'_> {
+    fn len(&self) -> u64 {
+        self.len
+    }
+
+    fn read_at(&self, offset: u64, out: &mut [u8]) -> io::Result<usize> {
+        let available = self.len.saturating_sub(offset);
+        let wanted = out
+            .len()
+            .min(usize::try_from(available).unwrap_or(usize::MAX));
+        self.source.read_at(offset, &mut out[..wanted])
+    }
+}
+
 /// Offsets of every occurrence of `needle` in `source`, read in fixed-size
 /// chunks so a whole disk image is never held in memory.
 pub(crate) fn find_all(

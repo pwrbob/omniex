@@ -48,26 +48,6 @@ fn records(source: &dyn ReadAt) -> Result<Vec<Pgpwde>, ExtractError> {
     Ok(hashes)
 }
 
-/// A view of the first `len` bytes of a source.
-struct Prefix<'a> {
-    source: &'a dyn ReadAt,
-    len: u64,
-}
-
-impl ReadAt for Prefix<'_> {
-    fn len(&self) -> u64 {
-        self.len
-    }
-
-    fn read_at(&self, offset: u64, out: &mut [u8]) -> std::io::Result<usize> {
-        let available = self.len.saturating_sub(offset);
-        let wanted = out
-            .len()
-            .min(usize::try_from(available).unwrap_or(usize::MAX));
-        self.source.read_at(offset, &mut out[..wanted])
-    }
-}
-
 impl Extractor for PgpwdeExtractor {
     fn slug(&self) -> &'static str {
         Pgpwde::SLUG
@@ -75,10 +55,7 @@ impl Extractor for PgpwdeExtractor {
 
     fn probe(&self, artifact: &Artifact) -> Probe {
         let source = artifact.primary();
-        let prefix = Prefix {
-            source,
-            len: source.len().min(PROBE_WINDOW),
-        };
+        let prefix = bounded::Prefix::new(source, PROBE_WINDOW);
         match records(&prefix) {
             Ok(records) if !records.is_empty() => Probe::yes("PGP WDE user record"),
             Ok(_) => Probe::No,
