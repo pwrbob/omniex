@@ -298,3 +298,65 @@ mod tests {
         assert!(error.to_string().contains("framing mismatch"), "{error:?}");
     }
 }
+
+/// Offsets of every occurrence of `needle` in `source`, read in fixed-size
+/// chunks so a whole disk image is never held in memory.
+pub(crate) fn find_all(
+    source: &dyn super::ReadAt,
+    needle: &[u8],
+    what: &str,
+) -> Result<Vec<u64>, ExtractError> {
+    const CHUNK: usize = 1 << 20;
+    let overlap = needle.len().saturating_sub(1);
+    let mut found = Vec::new();
+    let mut chunk = vec![0; CHUNK];
+    let mut offset = 0u64;
+    while offset < source.len() {
+        let wanted = usize::try_from(source.len() - offset).map_or(CHUNK, |left| left.min(CHUNK));
+        let read = source
+            .read_at(offset, &mut chunk[..wanted])
+            .map_err(|error| ExtractError::Invalid(format!("cannot read {what}: {error}")))?;
+        if read == 0 {
+            break;
+        }
+        for position in memchr::memmem::find_iter(&chunk[..read], needle) {
+            let at = offset + position as u64;
+            if found.last() != Some(&at) {
+                found.push(at);
+            }
+        }
+        if read <= overlap {
+            break;
+        }
+        offset += (read - overlap) as u64;
+    }
+    found.dedup();
+    Ok(found)
+}
+
+#[cfg(test)]
+mod find_all_tests {
+    use super::find_all;
+    use crate::extract::MemorySource;
+
+    #[test]
+    fn finds_matches_across_chunk_boundaries_and_overlaps() {
+        let mut data = vec![0u8; 3 << 20];
+        let needle = b"SIGNATURE";
+        for at in [0usize, (1 << 20) - 4, 2 << 20, data.len() - needle.len()] {
+            data[at..at + needle.len()].copy_from_slice(needle);
+        }
+        let source = MemorySource::from(data.clone());
+        assert_eq!(
+            find_all(&source, needle, "test").unwrap(),
+            vec![
+                0,
+                (1 << 20) - 4,
+                2 << 20,
+                (data.len() - needle.len()) as u64
+            ]
+        );
+        let small = MemorySource::from(b"xxSIGNATURExx".to_vec());
+        assert_eq!(find_all(&small, needle, "test").unwrap(), vec![2]);
+    }
+}

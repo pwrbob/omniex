@@ -2,7 +2,7 @@
 
 use byteorder::{ByteOrder, LittleEndian};
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, bounded};
 use crate::types::Pgpwde;
 use crate::{HashType, HashValue};
 
@@ -11,10 +11,10 @@ pub struct PgpwdeExtractor;
 const RECORD_SIZE: usize = 330;
 const SIGNATURE: [u8; 8] = [0x00, 0x02, 0x00, 0x08, 0x00, 0x69, 0x44, 0x57];
 
-fn records(data: &[u8]) -> Vec<Pgpwde> {
+fn records(source: &dyn ReadAt) -> Result<Vec<Pgpwde>, ExtractError> {
     let mut hashes = Vec::new();
-    for offset in memchr::memmem::find_iter(data, &SIGNATURE) {
-        let Some(record) = data.get(offset..offset + RECORD_SIZE) else {
+    for offset in bounded::find_all(source, &SIGNATURE, "PGP WDE disk")? {
+        let Ok(record) = source.read_vec(offset, RECORD_SIZE as u64) else {
             continue;
         };
         let current = record[9];
@@ -41,7 +41,7 @@ fn records(data: &[u8]) -> Vec<Pgpwde> {
             ),
         });
     }
-    hashes
+    Ok(hashes)
 }
 
 impl Extractor for PgpwdeExtractor {
@@ -50,22 +50,15 @@ impl Extractor for PgpwdeExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        let data = match artifact.primary().read_all() {
-            Ok(data) => data,
-            Err(error) => return Probe::maybe(format!("cannot read artifact: {error}")),
-        };
-        if records(&data).is_empty() {
-            Probe::No
-        } else {
-            Probe::yes("PGP WDE user record")
+        match records(artifact.primary()) {
+            Ok(records) if !records.is_empty() => Probe::yes("PGP WDE user record"),
+            Ok(_) => Probe::No,
+            Err(error) => Probe::maybe(error.to_string()),
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let data = artifact.primary().read_all().map_err(|error| {
-            ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-        })?;
-        let hashes = records(&data);
+        let hashes = records(artifact.primary())?;
         if hashes.is_empty() {
             return Err(ExtractError::Unsupported(
                 "no PGP WDE user records found".to_owned(),

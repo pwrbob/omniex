@@ -2,7 +2,7 @@
 
 use byteorder::{ByteOrder, LittleEndian};
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, bounded};
 use crate::types::Pgpsda;
 use crate::{HashType, HashValue};
 
@@ -11,25 +11,24 @@ pub struct PgpsdaExtractor;
 const MAGIC: &[u8] = b"PGPSDA";
 const HEADER_SIZE: usize = 44;
 
-fn headers(data: &[u8]) -> Vec<&[u8]> {
-    data.windows(MAGIC.len())
-        .enumerate()
-        .filter_map(|(offset, window)| {
-            if window != MAGIC {
-                return None;
-            }
-            let header = data.get(offset..offset + HEADER_SIZE)?;
-            let file_offset = LittleEndian::read_u32(&header[6..10]);
-            ((file_offset as usize) < data.len()).then_some(header)
-        })
-        .collect()
+/// SDA headers anywhere in the archive; the header sits at the end of a
+/// self-decrypting executable and names an offset inside it.
+fn headers(source: &dyn ReadAt) -> Result<Vec<Vec<u8>>, ExtractError> {
+    let mut headers = Vec::new();
+    for offset in bounded::find_all(source, MAGIC, "PGP SDA archive")? {
+        let Ok(header) = source.read_vec(offset, HEADER_SIZE as u64) else {
+            continue;
+        };
+        let file_offset = u64::from(LittleEndian::read_u32(&header[6..10]));
+        if file_offset < source.len() {
+            headers.push(header);
+        }
+    }
+    Ok(headers)
 }
 
 fn parse(artifact: &Artifact) -> Result<Extracted, ExtractError> {
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
-    let headers = headers(&data);
+    let headers = headers(artifact.primary())?;
     if headers.is_empty() {
         return Err(ExtractError::Unsupported(
             "no PGP SDA header found".to_owned(),
