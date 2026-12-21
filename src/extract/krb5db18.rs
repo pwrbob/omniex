@@ -4,11 +4,15 @@ use omniex::extract::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use omniex::types::Krb5Db18;
 use omniex::{HashType, HashValue};
 
-use super::krb5db17::{probe_for, records};
+use super::krb5db17::{OPTIONS, probe_for, records};
 
 pub struct Krb5Db18Extractor;
 
 impl Extractor for Krb5Db18Extractor {
+    fn options(&self) -> &'static [omniex::extract::OptionSpec] {
+        OPTIONS
+    }
+
     fn slug(&self) -> &'static str {
         Krb5Db18::SLUG
     }

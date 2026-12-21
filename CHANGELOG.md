@@ -40,6 +40,9 @@ version is zero, a minor release may change the CLI or a serialization.
     and hashcat 11600 is offered only for archives it accepts.
   - TrueCrypt and VeraCrypt take `--opt offset=` for hidden volumes and
     system drives.
+  - Kerberos database exports take `--opt realm=` for keys printed without a
+    salt (secretsdump, gosecretsdump, ntdissector); ntdissector records are
+    now recognized.
   - Agile Office documents that also have a certificate encryptor, V4 PDFs
     that state their key length only in the crypt filter, eCryptfs v1 files
     and `.ecryptfsrc` salts, EncFS wrapped base64, 1Password, Cardano and

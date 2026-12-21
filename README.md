@@ -358,6 +358,9 @@ error. `omniex show <slug>` lists the options a type's extractor accepts.
   reads the volume header at a system drive's boot-loader offset, a hidden
   volume's offset, or a byte offset, as `truecrypt2hashcat.py` and
   `veracrypt2hashcat.py` do. The default is the outer volume at 0.
+- `--opt realm=<REALM>` (Kerberos database exports) gives the realm for keys
+  printed without a salt, such as secretsdump and ntdissector output; the salt
+  is then the realm followed by the account name.
 - `--opt checksum-only` (PKZIP) emits only checksum records, matching
   `zip2john -c`. The hash embeds no entry data and cracks only through the
   2-byte checksum, which hashcat exposes as mode 17230 for three or more
