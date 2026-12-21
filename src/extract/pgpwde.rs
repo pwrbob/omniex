@@ -11,6 +11,10 @@ pub struct PgpwdeExtractor;
 const RECORD_SIZE: usize = 330;
 const SIGNATURE: [u8; 8] = [0x00, 0x02, 0x00, 0x08, 0x00, 0x69, 0x44, 0x57];
 
+/// The user records PGP WDE writes sit in the first sectors of the disk,
+/// which is all pgpwde2john reads; the probe looks there.
+const PROBE_WINDOW: u64 = 1 << 20;
+
 fn records(source: &dyn ReadAt) -> Result<Vec<Pgpwde>, ExtractError> {
     let mut hashes = Vec::new();
     for offset in bounded::find_all(source, &SIGNATURE, "PGP WDE disk")? {
@@ -44,13 +48,38 @@ fn records(source: &dyn ReadAt) -> Result<Vec<Pgpwde>, ExtractError> {
     Ok(hashes)
 }
 
+/// A view of the first `len` bytes of a source.
+struct Prefix<'a> {
+    source: &'a dyn ReadAt,
+    len: u64,
+}
+
+impl ReadAt for Prefix<'_> {
+    fn len(&self) -> u64 {
+        self.len
+    }
+
+    fn read_at(&self, offset: u64, out: &mut [u8]) -> std::io::Result<usize> {
+        let available = self.len.saturating_sub(offset);
+        let wanted = out
+            .len()
+            .min(usize::try_from(available).unwrap_or(usize::MAX));
+        self.source.read_at(offset, &mut out[..wanted])
+    }
+}
+
 impl Extractor for PgpwdeExtractor {
     fn slug(&self) -> &'static str {
         Pgpwde::SLUG
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match records(artifact.primary()) {
+        let source = artifact.primary();
+        let prefix = Prefix {
+            source,
+            len: source.len().min(PROBE_WINDOW),
+        };
+        match records(&prefix) {
             Ok(records) if !records.is_empty() => Probe::yes("PGP WDE user record"),
             Ok(_) => Probe::No,
             Err(error) => Probe::maybe(error.to_string()),

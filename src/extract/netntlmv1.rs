@@ -16,7 +16,7 @@ pub(crate) mod ntlm {
     use crate::extract::wpa_pmkid::net;
 
     const SIGNATURE: &[u8; 8] = b"NTLMSSP\0";
-    const MAX_RAW_ARTIFACT: u64 = 64 * 1024 * 1024;
+    const MAX_RAW_ARTIFACT: u64 = 64 * 1024;
     const NEGOTIATE_UNICODE: u32 = 0x0000_0001;
 
     #[derive(Debug, Clone)]

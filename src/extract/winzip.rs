@@ -212,6 +212,20 @@ fn entries(source: &dyn ReadAt) -> Result<Vec<Entry>, ExtractError> {
     }
 }
 
+/// Entries from bounded reads, for the probe: the central directory when
+/// there is one, otherwise a scan of an archive that starts with a local
+/// header.
+fn probe_entries(source: &dyn ReadAt) -> Result<Vec<Entry>, ExtractError> {
+    if let Some(entries) = central_entries(source)? {
+        return Ok(entries);
+    }
+    let mut magic = [0u8; 4];
+    if source.read_exact_at(0, &mut magic).is_err() || magic != *LOCAL_HEADER {
+        return Ok(Vec::new());
+    }
+    scanned_entries(source)
+}
+
 fn hashes(source: &dyn ReadAt) -> Result<Vec<WinZip>, ExtractError> {
     entries(source)?
         .iter()
@@ -225,7 +239,7 @@ impl Extractor for WinZipExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match entries(artifact.primary()) {
+        match probe_entries(artifact.primary()) {
             Ok(entries) if !entries.is_empty() => Probe::yes("WinZip AES entry"),
             Ok(_) => Probe::No,
             Err(ExtractError::Unsupported(_)) => Probe::No,

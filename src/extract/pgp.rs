@@ -114,13 +114,20 @@ fn pgp_ocb(data: &[u8]) -> Option<Pgp> {
     })
 }
 
+const PROBE_PREFIX: u64 = 1 << 20;
+
 impl Extractor for PgpExtractor {
     fn slug(&self) -> &'static str {
         Pgp::SLUG
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        let data = match artifact.primary().read_all() {
+        // The packets that identify a key or encrypted file come first, so
+        // the probe reads a prefix; extraction still scans the whole file.
+        let source = artifact.primary();
+        let prefix = source.len().min(PROBE_PREFIX);
+        let truncated = prefix < source.len();
+        let data = match source.read_vec(0, prefix) {
             Ok(data) => data,
             Err(error) => return Probe::maybe(format!("cannot read artifact: {error}")),
         };
@@ -133,6 +140,9 @@ impl Extractor for PgpExtractor {
         }
         let data = match dearmor(&data) {
             Ok(data) => data,
+            Err(_) if truncated => {
+                return Probe::maybe("armored OpenPGP data longer than the probe reads");
+            }
             Err(error) => return Probe::maybe(error.to_string()),
         };
         let (framed, framing_error) = match check_framing(&data) {
@@ -157,6 +167,7 @@ impl Extractor for PgpExtractor {
                     return Probe::yes("OpenPGP symmetrically encrypted file");
                 }
                 Ok(_) => saw_packet = true,
+                Err(_) if truncated => break,
                 Err(error) if armored || saw_packet => {
                     return Probe::maybe(format!("invalid OpenPGP packet: {error}"));
                 }
@@ -164,6 +175,10 @@ impl Extractor for PgpExtractor {
             }
         }
         match framing_error {
+            _ if truncated && saw_packet => Probe::maybe(
+                "OpenPGP packets without a secret key or encrypted data in the first MiB",
+            ),
+            _ if truncated => Probe::No,
             Some(error) if armored || saw_packet => {
                 Probe::maybe(format!("invalid OpenPGP packet: {error}"))
             }

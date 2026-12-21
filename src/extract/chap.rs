@@ -17,7 +17,7 @@ pub(crate) mod ppp {
     use crate::extract::wpa_pmkid::net;
 
     const PPP_PROTOCOL: [u8; 2] = [0xc2, 0x23];
-    const MAX_RAW_ARTIFACT: u64 = 64 * 1024 * 1024;
+    const MAX_RAW_ARTIFACT: u64 = 64 * 1024;
 
     const CHALLENGE: u8 = 1;
     const RESPONSE: u8 = 2;
@@ -158,7 +158,7 @@ mod iscsi {
     use super::super::{Artifact, ExtractError};
     use crate::extract::wpa_pmkid::net;
 
-    const MAX_RAW_ARTIFACT: u64 = 64 * 1024 * 1024;
+    const MAX_RAW_ARTIFACT: u64 = 64 * 1024;
 
     pub(super) struct Exchange {
         pub(super) id: u8,

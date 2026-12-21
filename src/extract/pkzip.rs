@@ -442,6 +442,20 @@ fn scanned_entries(source: &dyn ReadAt) -> io::Result<Vec<Entry>> {
     Ok(entries)
 }
 
+/// Candidates from bounded reads, for the probe: the central directory when
+/// there is one, otherwise a scan of an archive that starts with a local
+/// header. Anything else is not a ZIP archive.
+fn probe_candidates(source: &dyn ReadAt) -> io::Result<Vec<Entry>> {
+    if let Some(directory) = central_directory(source)? {
+        return central_entries(source, &directory);
+    }
+    let mut magic = [0u8; 4];
+    if source.read_exact_at(0, &mut magic).is_err() || magic != *LOCAL_HEADER {
+        return Ok(Vec::new());
+    }
+    scanned_entries(source)
+}
+
 fn candidates(source: &dyn ReadAt) -> io::Result<Vec<Entry>> {
     let mut entries = match central_directory(source)? {
         Some(directory) => central_entries(source, &directory)?,
@@ -524,7 +538,7 @@ impl Extractor for PkzipExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match candidates(artifact.primary()) {
+        match probe_candidates(artifact.primary()) {
             Ok(entries) if !entries.is_empty() => Probe::yes("PKZIP ZipCrypto entry"),
             Ok(_) => Probe::No,
             Err(error) => Probe::maybe(format!("cannot read artifact: {error}")),

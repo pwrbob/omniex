@@ -403,7 +403,11 @@ pub(crate) fn scan(artifact: &Artifact) -> Result<DbScan, ExtractError> {
 }
 
 pub(crate) fn probe_for(artifact: &Artifact, etypes: &[u8]) -> Probe {
-    match scan(artifact) {
+    let artifact = match artifact.text_prefix(omniex::extract::TEXT_PROBE_PREFIX) {
+        Ok(prefix) => prefix,
+        Err(error) => return Probe::maybe(format!("cannot read artifact: {error}")),
+    };
+    match scan(&artifact) {
         Ok(scan) => {
             if scan
                 .keys
