@@ -13,6 +13,7 @@ slug = "keepass4"
 reference = "paired:{stem}.hash"
 format = "hashcat"
 companions = ["{stem}.key", "{stem}.keyfile"]
+optional_companions = true
 
 [[case]]
 name = "{base}-john"

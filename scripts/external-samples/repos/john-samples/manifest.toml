@@ -86,6 +86,7 @@ reference = "john:dmg2john"
 reference_path = "{dir}/"
 format = "john"
 companions = ["{dir}/bands/0"]
+optional_companions = true
 omniex_args = ["--companion", "data={artifact_dir}/bands/0"]
 
 [[case]]
@@ -416,6 +417,7 @@ reference_path = "{dir}/"
 format = "hashcat"
 reference_format = "john"
 companions = ["{dir}/keychain.dat"]
+optional_companions = true
 omniex_args = ["--companion", "keychain={artifact_dir}/keychain.dat"]
 
 [[case]]
@@ -427,6 +429,7 @@ reference_path = "{dir}/"
 format = "hashcat"
 reference_format = "john"
 companions = ["{dir}/keychain.dat", "{dir}/enckey.dat"]
+optional_companions = true
 omniex_args = [
     "--companion",
     "keychain={artifact_dir}/keychain.dat",
@@ -455,6 +458,7 @@ slug = "kwallet"
 reference = "john:kwallet2john.py"
 format = "john"
 companions = ["{stem}.salt"]
+optional_companions = true
 
 [[case]]
 name = "krb5pa18-{base}"
@@ -905,6 +909,7 @@ reference_path = "{dir}/"
 format = "hashcat"
 reference_format = "john"
 companions = ["{dir}/enckey.dat"]
+optional_companions = true
 omniex_args = ["--companion", "enckey={artifact_dir}/enckey.dat"]
 
 # Neither John nor hashcat ships an SNMPv3 extractor, so these only guard
