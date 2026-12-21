@@ -434,6 +434,24 @@ fn required_bytes(entries: &[(Vec<u8>, Value)], key: &[u8]) -> Result<Vec<u8>, E
         })
 }
 
+/// The key length of a V=4 document's stream crypt filter, for producers
+/// that state it only there: AESV2 always uses a 128-bit key, and a crypt
+/// filter's `/Length` is in bytes, though some writers give bits.
+fn crypt_filter_length(entries: &[(Vec<u8>, Value)]) -> Option<i64> {
+    let name = dictionary_value(entries, b"StmF").and_then(Value::name)?;
+    let Some(Value::Dictionary(filters)) = dictionary_value(entries, b"CF") else {
+        return None;
+    };
+    let Some(Value::Dictionary(filter)) = dictionary_value(filters, name) else {
+        return None;
+    };
+    if dictionary_value(filter, b"CFM").and_then(Value::name) == Some(b"AESV2".as_slice()) {
+        return Some(128);
+    }
+    let length = dictionary_value(filter, b"Length").and_then(Value::integer)?;
+    Some(if length <= 32 { length * 8 } else { length })
+}
+
 fn convert_dictionary(entries: &[(Vec<u8>, Value)], id: &[u8]) -> Result<Pdf, ExtractError> {
     let version = required_integer(entries, b"V")?;
     let revision = required_integer(entries, b"R")?;
@@ -447,6 +465,11 @@ fn convert_dictionary(entries: &[(Vec<u8>, Value)], id: &[u8]) -> Result<Pdf, Ex
     }
     let key_length = dictionary_value(entries, b"Length")
         .and_then(Value::integer)
+        .or_else(|| {
+            (version == 4)
+                .then(|| crypt_filter_length(entries))
+                .flatten()
+        })
         .unwrap_or(40);
     if !(40..=256).contains(&key_length) {
         return Err(ExtractError::Invalid(format!(
