@@ -12,6 +12,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "Tiger",
     slug = "tiger",
     hashcat = [40090, 40091, 40089, 40092, 40093],
+    john = ["Tiger"],
     modes_fn = tiger_modes,
 )]
 pub struct Tiger {
@@ -28,6 +29,7 @@ pub fn tiger_modes(value: &Tiger) -> Vec<crate::Mode> {
             crate::Mode::Hashcat(40089),
             crate::Mode::Hashcat(40092),
             crate::Mode::Hashcat(40093),
+            crate::Mode::John("Tiger"),
         ],
         _ => Vec::new(),
     }

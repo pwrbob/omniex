@@ -15,6 +15,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
         40102, 40103, 40104, 40105, 40106, 40107, 40108, 40109, 40110, 40111, 40112, 40113, 40114,
         40115, 40116,
     ],
+    john = ["HAVAL-128-4", "HAVAL-256-3"],
     modes_fn = haval_modes,
 )]
 pub struct Haval {
@@ -30,7 +31,10 @@ pub fn haval_modes(value: &Haval) -> Vec<crate::Mode> {
         .copied()
         .filter(|mode| {
             let crate::Mode::Hashcat(mode) = mode else {
-                return false;
+                return match mode {
+                    crate::Mode::John("HAVAL-128-4") => value.digest.len() == 16,
+                    _ => value.digest.len() == 32,
+                };
             };
             let length = match mode {
                 40102..=40104 => 16,

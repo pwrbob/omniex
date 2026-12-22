@@ -11,6 +11,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "RIPEMD",
     slug = "ripemd",
     hashcat = [40086, 40173, 6000, 40087, 33600],
+    john = ["ripemd-128", "ripemd-160"],
     modes_fn = ripemd_modes,
 )]
 pub struct Ripemd {
@@ -21,8 +22,12 @@ pub struct Ripemd {
 
 pub fn ripemd_modes(value: &Ripemd) -> Vec<crate::Mode> {
     match value.digest.len() {
-        16 => vec![crate::Mode::Hashcat(40086), crate::Mode::Hashcat(40173)],
-        20 => vec![crate::Mode::Hashcat(6000)],
+        16 => vec![
+            crate::Mode::Hashcat(40086),
+            crate::Mode::Hashcat(40173),
+            crate::Mode::John("ripemd-128"),
+        ],
+        20 => vec![crate::Mode::Hashcat(6000), crate::Mode::John("ripemd-160")],
         32 => vec![crate::Mode::Hashcat(40087)],
         40 => vec![crate::Mode::Hashcat(33600)],
         _ => Vec::new(),

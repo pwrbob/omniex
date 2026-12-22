@@ -15,7 +15,7 @@ that understands both hashcat and John the Ripper serializations.
 ![Rust 1.90](https://img.shields.io/badge/rust-1.90%2B-dea584)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
-![John formats](https://img.shields.io/badge/John_formats-254%2F286-1f6feb)
+![John formats](https://img.shields.io/badge/John_formats-266%2F286-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-208%2F208-8957e5)
 ![exact extractors](https://img.shields.io/badge/exact_extractors-186%2F239-8957e5)
 ![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
@@ -655,7 +655,7 @@ checked against that command in CI.
 | `pgp` | OpenPGP | 17010, 17020, 17030, 17040, 17050 | `gpg` |
 | `dpapi` | DPAPI masterkey | 15300, 15310, 15900, 15910 | `DPAPImk` |
 | `keepass` | KeePass (KDBX v2/v3) | 13400, 29700 | `KeePass` |
-| `keepass4` | KeePass KDBX v4 | 34300, 34301 | KeePass |
+| `keepass4` | KeePass KDBX v4 | 34300, 34301 | `KeePass` |
 | `odf` | Open Document Format | 18400, 18600 | `ODF` |
 | `apfs` | Apple File System (APFS) | 18300 | - |
 | `android-backup` | Android Backup | 18900 | `AndroidBackup` |
@@ -823,7 +823,7 @@ checked against that command in CI.
 | `krb5pa-sha1` | krb5pa-sha1 | - | `krb5pa-sha1` |
 | `krb5tgs-payload` | Kerberos 5 TGS-REP payload | - | `krb5tgs` |
 | `mozilla-payload` | Mozilla payload | - | `Mozilla` |
-| `mschapv2-naive` | mschapv2-naive | - | `mschapv2-naive` |
+| `mschapv2-naive` | mschapv2-naive | - | `mschapv2-naive, MSCHAPv2` |
 | `nethalflm` | nethalflm | - | `nethalflm` |
 | `netlmv2-payload` | NetLMv2 payload | - | `netlmv2` |
 | `netlm` | netlm | - | `netlm` |
@@ -888,13 +888,13 @@ checked against that command in CI.
 | `oubliette-blowfish` | Oubliette-Blowfish | - | `Oubliette-Blowfish` |
 | `oubliette-idea` | Oubliette-IDEA | - | `Oubliette-IDEA` |
 | `iphone-passcode` | iPhone passcode | 26500 | - |
-| `ripemd` | RIPEMD | 40086, 40173, 6000, 40087, 33600 | - |
-| `streebog` | Streebog | 11700, 11800 | - |
+| `ripemd` | RIPEMD | 40086, 40173, 6000, 40087, 33600 | `ripemd-128, ripemd-160` |
+| `streebog` | Streebog | 11700, 11800 | `Stribog-256, Stribog-512` |
 | `hmac` | HMAC | 50, 60, 150, 160, 40013, 40014, 1450, 1460, 40027, 40028, 40072, 40073, 40074, 1750, 1760, 40029, 40030 | - |
 | `radiogatun` | RadioGatun | 40171, 40172 | - |
 | `md6` | MD6 | 40168, 40170, 34600 | - |
 | `snefru` | Snefru | 40094, 40095 | `Snefru-128, Snefru-256` |
-| `skein-512` | Skein-512 | 40096, 40097, 40098, 40099 | `skein-512` |
+| `skein-512` | Skein-512 | 40096, 40097, 40098, 40099 | `skein-256, skein-512` |
 | `simd` | SIMD | 40161, 40162, 40163, 40164 | - |
 | `shavite3` | SHAvite-3 | 40157, 40158, 40159, 40160 | - |
 | `sha3` | SHA3 | 17300, 17400, 17500, 17600 | `Raw-SHA3` |
@@ -909,13 +909,13 @@ checked against that command in CI.
 | `cubehash` | CubeHash | 40125, 40126, 40127, 40128 | - |
 | `bmw` | BMW | 40121, 40122, 40123, 40124 | - |
 | `blake` | BLAKE | 40117, 40118, 40119, 40120 | - |
-| `haval` | HAVAL | 40102, 40103, 40104, 40105, 40106, 40107, 40108, 40109, 40110, 40111, 40112, 40113, 40114, 40115, 40116 | - |
+| `haval` | HAVAL | 40102, 40103, 40104, 40105, 40106, 40107, 40108, 40109, 40110, 40111, 40112, 40113, 40114, 40115, 40116 | `HAVAL-128-4, HAVAL-256-3` |
 | `sha384` | SHA2-384 | 10800 | `Raw-SHA384` |
 | `salted-sha384` | Salted SHA2-384 | 10810, 10820, 10830, 10840 | - |
 | `sha384-utf16` | SHA2-384 (UTF-16LE) | 10870 | - |
 | `md2` | MD2 | 40084 | `MD2` |
 | `sha0` | SHA-0 | 40085 | - |
-| `tiger` | Tiger | 40090, 40091, 40089, 40092, 40093 | - |
+| `tiger` | Tiger | 40090, 40091, 40089, 40092, 40093 | `Tiger` |
 | `panama` | PANAMA | 40100 | `Panama` |
 | `mdc2` | MDC-2 | 40101 | `mdc2` |
 | `has-160` | HAS-160 | 40165 | `has-160` |
@@ -949,9 +949,9 @@ checked against that command in CI.
 | `netwitness-sha256` | NetWitness SHA2-256 | 20712 | - |
 | `sha1-utf16-username-salt` | SHA1 (UTF-16LE username, salted) | 29000 | - |
 | `aix-smd5` | AIX {smd5} | 6300 | - |
-| `ssha1-aix` | AIX {ssha1} | 40017 | - |
-| `ssha256-aix` | AIX {ssha256} | 40015 | - |
-| `ssha512-aix` | AIX {ssha512} | 40016 | - |
+| `ssha1-aix` | AIX {ssha1} | 40017 | `aix-ssha1` |
+| `ssha256-aix` | AIX {ssha256} | 40015 | `aix-ssha256` |
+| `ssha512-aix` | AIX {ssha512} | 40016 | `aix-ssha512` |
 | `sha256crypt` | sha256crypt | 7400 | `sha256crypt` |
 | `citrix-netscaler-sha1` | Citrix NetScaler SHA1 | 8100 | `Citrix_NS10` |
 | `wbb3` | WBB3 | 8400 | - |

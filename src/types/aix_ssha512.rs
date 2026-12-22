@@ -9,6 +9,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "AIX {ssha512}",
     slug = "ssha512-aix",
     hashcat = [40016],
+    john = ["aix-ssha512"],
 )]
 pub struct AixSsha512 {
     /// Iteration exponent (base 2)

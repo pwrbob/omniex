@@ -1131,7 +1131,10 @@ pub const VECTORS: &[Vector] = &[
             40017,
             "{ssha1}06$5586485655847243$V5f1Ff1y4dr7AWeVSSdv6N52..Y"
         )],
-        john: &[],
+        john: &[john!(
+            "aix-ssha1",
+            "{ssha1}06$5586485655847243$V5f1Ff1y4dr7AWeVSSdv6N52..Y"
+        )],
     },
     Vector {
         slug: "ssha256-aix",
@@ -1139,7 +1142,10 @@ pub const VECTORS: &[Vector] = &[
             40015,
             "{ssha256}06$2715084824104660$1s/s4RZWEcvZ5VuWPXWGUfwSoG07eVSVce8F6ANJ.g4"
         )],
-        john: &[],
+        john: &[john!(
+            "aix-ssha256",
+            "{ssha256}06$2715084824104660$1s/s4RZWEcvZ5VuWPXWGUfwSoG07eVSVce8F6ANJ.g4"
+        )],
     },
     Vector {
         slug: "ssha512-aix",
@@ -1147,7 +1153,10 @@ pub const VECTORS: &[Vector] = &[
             40016,
             "{ssha512}06$4653718755856803$O04nVHL7iU9Jguy/B3Yow.veBM52irn.038Y/Ln6AMy/BG8wbU6ozSP8/W9KDZPUbhdsbl1lf8px.vKJS1S/.."
         )],
-        john: &[],
+        john: &[john!(
+            "aix-ssha512",
+            "{ssha512}06$4653718755856803$O04nVHL7iU9Jguy/B3Yow.veBM52irn.038Y/Ln6AMy/BG8wbU6ozSP8/W9KDZPUbhdsbl1lf8px.vKJS1S/.."
+        )],
     },
     Vector {
         slug: "sha256crypt",
@@ -2053,7 +2062,13 @@ pub const VECTORS: &[Vector] = &[
                 "72f72ddb75c084e6bfe4b939299c55f3d1c1d79f5ec5a9cc3470e0fa56914e9a"
             ),
         ],
-        john: &[],
+        john: &[
+            john!("HAVAL-128-4", "6e2f70e6b9f2dd69cc6b85f6e4098292"),
+            john!(
+                "HAVAL-256-3",
+                "9ddb8d41435015df7caf22cbe436f512f90008a119fb7836c79af30a15e61e37"
+            ),
+        ],
     },
     Vector {
         slug: "blake",
@@ -2395,10 +2410,16 @@ pub const VECTORS: &[Vector] = &[
                 "67a6caf6e02968509ea3893d65eda0d8ffcaf22c6c5466357d3fd1e34c9a9e8c2b349b6ba6f8b2c2ee672f30c2ee982e5da7ee20509125830af88ff57169a742",
             ),
         ],
-        john: &[john!(
-            "skein-512",
-            "bc5b4c50925519c290cc634277ae3d6257212395cba733bbad37a4af0fa06af41fca7903d06564fea7a2d3730dbdb80c1f85562dfcc070334ea4d1d9e72cba7a"
-        )],
+        john: &[
+            john!(
+                "skein-256",
+                "45e91567c3263a5fb2bcb4a4e403c3b776c087be7176335b2b4d97d3ef47614c"
+            ),
+            john!(
+                "skein-512",
+                "bc5b4c50925519c290cc634277ae3d6257212395cba733bbad37a4af0fa06af41fca7903d06564fea7a2d3730dbdb80c1f85562dfcc070334ea4d1d9e72cba7a"
+            ),
+        ],
     },
     Vector {
         slug: "tiger",
@@ -2409,7 +2430,10 @@ pub const VECTORS: &[Vector] = &[
             hc_ambiguous!(40092, "6ff6a5dc0f02836902a17fe15816fad45d6d39de1d14b240"),
             hc_ambiguous!(40093, "4f5e0dc524eaf4c41fe58b74aa23d7e74db94153073c09cb"),
         ],
-        john: &[],
+        john: &[john!(
+            "Tiger",
+            "6e2d24e09a70a02bdd9c4885ea199b064982130432331b44"
+        )],
     },
     Vector {
         slug: "snefru",
@@ -2528,7 +2552,16 @@ pub const VECTORS: &[Vector] = &[
                 "5d5bdba48c8f89ee6c0a0e11023540424283e84902de08013aeeb626e819950bb32842903593a1d2e8f71897ff7fe72e17ac9ba8ce1d1d2f7e9c4359ea63bdc3"
             ),
         ],
-        john: &[],
+        john: &[
+            john!(
+                "Stribog-256",
+                "57e9e50caec93d72e9498c211d6dc4f4d328248b48ecf46ba7abfa874f666e36"
+            ),
+            john!(
+                "Stribog-512",
+                "5d5bdba48c8f89ee6c0a0e11023540424283e84902de08013aeeb626e819950bb32842903593a1d2e8f71897ff7fe72e17ac9ba8ce1d1d2f7e9c4359ea63bdc3"
+            ),
+        ],
     },
     Vector {
         slug: "ripemd",
@@ -2545,7 +2578,10 @@ pub const VECTORS: &[Vector] = &[
                 "33d5166e2930db590e82d3a855564acc526568c39679d778844ebf9b5be75738"
             ),
         ],
-        john: &[],
+        john: &[
+            john!("ripemd-128", "c79c5eefc7c8e629c12aa936f1bda9a9"),
+            john!("ripemd-160", "012cb9b334ec1aeb71a9c8ce85586082467f7eb6"),
+        ],
     },
     Vector {
         slug: "racf",
@@ -5130,10 +5166,16 @@ pub const VECTORS: &[Vector] = &[
     Vector {
         slug: "mschapv2-naive",
         hashcat: &[],
-        john: &[john!(
-            "mschapv2-naive",
-            "testuser1:::d07054459a1fdbc266a006f0220e6fac:33c8331a9b03b7e003f09dd253d740a2bead544143cc8bde:3545cb1d89b507a5de104435e81b14a4"
-        )],
+        john: &[
+            john!(
+                "mschapv2-naive",
+                "testuser1:::d07054459a1fdbc266a006f0220e6fac:33c8331a9b03b7e003f09dd253d740a2bead544143cc8bde:3545cb1d89b507a5de104435e81b14a4"
+            ),
+            john!(
+                "MSCHAPv2",
+                "testuser1:::d07054459a1fdbc266a006f0220e6fac:33c8331a9b03b7e003f09dd253d740a2bead544143cc8bde:3545cb1d89b507a5de104435e81b14a4"
+            ),
+        ],
     },
     Vector {
         slug: "nethalflm",

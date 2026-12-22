@@ -11,7 +11,8 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
 #[hash(
     name = "Skein-512",
     slug = "skein-512",
-    hashcat = [40096, 40097, 40098, 40099], john = ["skein-512"],
+    hashcat = [40096, 40097, 40098, 40099],
+    john = ["skein-256", "skein-512"],
     modes_fn = skein_512_modes,
 )]
 pub struct Skein512 {
@@ -21,15 +22,13 @@ pub struct Skein512 {
 }
 
 pub fn skein_512_modes(value: &Skein512) -> Vec<crate::Mode> {
-    let mut modes = match value.digest.len() {
+    match value.digest.len() {
         28 => vec![crate::Mode::Hashcat(40096)],
-        32 => vec![crate::Mode::Hashcat(40097)],
+        32 => vec![crate::Mode::Hashcat(40097), crate::Mode::John("skein-256")],
         48 => vec![crate::Mode::Hashcat(40098)],
-        64 => vec![crate::Mode::Hashcat(40099)],
+        64 => vec![crate::Mode::Hashcat(40099), crate::Mode::John("skein-512")],
         _ => Vec::new(),
-    };
-    modes.extend(Skein512::DESCRIPTOR.john_modes());
-    modes
+    }
 }
 
 impl Parse for Skein512 {

@@ -59,8 +59,13 @@ version is zero, a minor release may change the CLI or a serialization.
   length, no longer to both, and AS/400 DES, DCC2, bcrypt, BitLocker, DPAPI,
   KeePass, HMAC, iTunes backup, PKZIP, RAKP and SHA-3 restrictions apply.
 - The README's John badge counts the pinned John build's formats that omniex
-  can name (254 of 286) instead of the labels omniex declares, which always
+  can name (266 of 286) instead of the labels omniex declares, which always
   showed full coverage.
+- John formats for hashes omniex already parses: `HAVAL-128-4` and
+  `HAVAL-256-3`, `Tiger`, `ripemd-128` and `ripemd-160`, `skein-256`,
+  `Stribog-256` and `Stribog-512`, `aix-ssha1`, `aix-ssha256` and
+  `aix-ssha512`, and `MSCHAPv2` for `mschapv2-naive` lines. `skein-512` is
+  offered only for 64-byte Skein digests.
 
 ## [0.2.4] - 2026-12-14
 
