@@ -604,7 +604,7 @@ pub const VECTORS: &[Vector] = &[
     Vector {
         slug: "lm",
         hashcat: &[hc!(3000, "299bd128c1101fd6")],
-        john: &[],
+        john: &[john!("LM", "$LM$299bd128c1101fd6")],
     },
     Vector {
         slug: "oracle-h",

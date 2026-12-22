@@ -570,6 +570,11 @@ fn invalid_inputs_return_stable_error_kinds() {
         ),
         ("lm".into(), "abcd".into(), ParseErrorKind::InvalidLength),
         (
+            "lm".into(),
+            "$LM$abcd".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
             "oracle-h".into(),
             "abcd".into(),
             ParseErrorKind::InvalidCharacter,
