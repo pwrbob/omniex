@@ -268,7 +268,10 @@ pub const VECTORS: &[Vector] = &[
     Vector {
         slug: "macos-sha1",
         hashcat: &[hc!(122, "86586886b8bd3c379d2e176243a7225e6aae969d293fe9a9")],
-        john: &[],
+        john: &[john!(
+            "xsha",
+            "86586886B8BD3C379D2E176243A7225E6AAE969D293FE9A9"
+        )],
     },
     Vector {
         slug: "django-sha1",
@@ -3217,7 +3220,7 @@ pub const VECTORS: &[Vector] = &[
     Vector {
         slug: "lotus5",
         hashcat: &[hc!(8600, "3dd2e1e5ac03e230243d58b8c5ada076")],
-        john: &[],
+        john: &[john!("lotus5", "3DD2E1E5AC03E230243D58B8C5ADA076")],
     },
     Vector {
         slug: "iwork",

@@ -1,4 +1,5 @@
-//! macOS 10.4-10.6 SHA-1, rendered as `<salt><digest>` in hex.
+//! macOS 10.4-10.6 SHA-1, rendered as `<salt><digest>` in hex, upper case for
+//! John.
 
 use crate::parse;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
@@ -9,6 +10,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "macOS SHA1",
     slug = "macos-sha1",
     hashcat = [122],
+    john = ["xsha"],
 )]
 pub struct MacosSha1 {
     /// 4-byte salt
@@ -42,11 +44,15 @@ impl Parse for MacosSha1 {
 }
 
 impl Render for MacosSha1 {
-    fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!(
+    fn render_value(&self, opts: &RenderOptions) -> String {
+        let line = format!(
             "{}{}",
             crate::format::hex(self.salt),
             crate::format::hex(self.digest)
-        )
+        );
+        if opts.tool == crate::Tool::John {
+            return line.to_uppercase();
+        }
+        line
     }
 }

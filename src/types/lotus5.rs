@@ -1,4 +1,5 @@
-//! Lotus Notes/Domino 5, rendered as a bare hexadecimal digest.
+//! Lotus Notes/Domino 5, rendered as a bare hexadecimal digest, in upper case
+//! for John.
 
 use crate::parse;
 use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
@@ -9,6 +10,7 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
     name = "Lotus Notes/Domino 5",
     slug = "lotus5",
     hashcat = [8600],
+    john = ["lotus5"],
 )]
 pub struct Lotus5 {
     /// 16-byte digest
@@ -28,7 +30,11 @@ impl Parse for Lotus5 {
 }
 
 impl Render for Lotus5 {
-    fn render_value(&self, _opts: &RenderOptions) -> String {
-        crate::format::hex(self.digest)
+    fn render_value(&self, opts: &RenderOptions) -> String {
+        let digest = crate::format::hex(self.digest);
+        if opts.tool == crate::Tool::John {
+            return digest.to_uppercase();
+        }
+        digest
     }
 }
