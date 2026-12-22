@@ -54,6 +54,9 @@ version is zero, a minor release may change the CLI or a serialization.
 - NetNTLMv1 hashes are offered to John's `netntlm` format, which reads the
   same `user::domain:lm:nt:challenge` line, extended session security
   included.
+- The README's John badge counts the pinned John build's formats that omniex
+  can name (254 of 286) instead of the labels omniex declares, which always
+  showed full coverage.
 
 ## [0.2.4] - 2026-12-14
 

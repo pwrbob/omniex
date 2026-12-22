@@ -59,6 +59,34 @@ fn john_loads_every_vector() {
     run_parallel(&john, &items, worker_count(items.len()));
 }
 
+#[test]
+#[ignore = "requires a John jumbo build"]
+fn checked_in_format_list_matches_the_build() {
+    let Some(john) = reference("OMNIEX_JOHN", "john") else {
+        return;
+    };
+    let output = Command::new(&john)
+        .arg("--list=formats")
+        .output()
+        .expect("run john --list=formats");
+    assert!(output.status.success(), "john --list=formats failed");
+    let built = String::from_utf8_lossy(&output.stdout)
+        .split(',')
+        .map(str::trim)
+        .filter(|format| !format.is_empty())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let listed = std::fs::read_to_string("tests/fixtures/john/formats/cpu.txt")
+        .expect("read the checked-in John format list")
+        .lines()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        listed, built,
+        "tests/fixtures/john/formats/cpu.txt is stale; run scripts/john-formats.sh"
+    );
+}
+
 fn run_parallel(john: &Path, items: &[WorkItem], workers: usize) {
     let next = AtomicUsize::new(0);
     let failures = Mutex::new(Vec::new());
