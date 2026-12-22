@@ -47,6 +47,9 @@ version is zero, a minor release may change the CLI or a serialization.
     that state their key length only in the crypt filter, eCryptfs v1 files
     and `.ecryptfsrc` salts, EncFS wrapped base64, 1Password, Cardano and
     ADXCSOUF edge cases.
+- NetNTLMv1 hashes are offered to John's `netntlm` format, which reads the
+  same `user::domain:lm:nt:challenge` line, extended session security
+  included.
 
 ## [0.2.4] - 2026-12-14
 

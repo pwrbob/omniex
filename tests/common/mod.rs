@@ -730,7 +730,16 @@ pub const VECTORS: &[Vector] = &[
                 "::5V4T:ada06359242920a500000000000000000000000000000000:0556d5297b5daa70eaffde82ef99293a3f3bb59b7c9704ea:9c23f6c094853920"
             ),
         ],
-        john: &[],
+        john: &[
+            john!(
+                "netntlm",
+                "user::DOMAIN:ada06359242920a500000000000000000000000000000000:0556d5297b5daa70eaffde82ef99293a3f3bb59b7c9704ea:9c23f6c094853920"
+            ),
+            john!(
+                "netntlm",
+                "User::::bfccaf26128ec95f9999c9792f49434267a1d9b0ef89bffb:1122334455667788"
+            ),
+        ],
     },
     Vector {
         slug: "netntlmv2",

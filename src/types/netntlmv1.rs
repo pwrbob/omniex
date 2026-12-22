@@ -9,6 +9,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "NetNTLMv1",
     slug = "netntlmv1",
     hashcat = [5500, 27000],
+    john = ["netntlm"],
 )]
 pub struct NetNtlmV1 {
     /// User name

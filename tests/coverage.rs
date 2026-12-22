@@ -470,7 +470,7 @@ fn readme_external_sample_badge_matches_the_runner() {
 
 // hashcat 8.0.0 mode entries and pinned John jumbo format labels.
 const HASHCAT_MODES: usize = 720;
-const JOHN_LABELS: usize = 267;
+const JOHN_LABELS: usize = 268;
 
 #[test]
 fn readme_mode_badges_match_the_registry() {

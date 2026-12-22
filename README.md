@@ -15,7 +15,7 @@ that understands both hashcat and John the Ripper serializations.
 ![Rust 1.90](https://img.shields.io/badge/rust-1.90%2B-dea584)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
-![John modes](https://img.shields.io/badge/John_modes-267%2F267-1f6feb)
+![John modes](https://img.shields.io/badge/John_modes-268%2F268-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-208%2F208-8957e5)
 ![exact extractors](https://img.shields.io/badge/exact_extractors-186%2F239-8957e5)
 ![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
@@ -872,7 +872,7 @@ checked against that command in CI.
 | `half-md5` | Half MD5 | 5100 | - |
 | `ike-psk-md5` | IKE-PSK MD5 | 5300 | - |
 | `ike-psk-sha1` | IKE-PSK SHA1 | 5400 | - |
-| `netntlmv1` | NetNTLMv1 | 5500, 27000 | - |
+| `netntlmv1` | NetNTLMv1 | 5500, 27000 | `netntlm` |
 | `netntlmv2` | NetNTLMv2 | 5600, 27100 | `netntlmv2, ntlmv2-opencl` |
 | `cisco-ios4` | Cisco-IOS type 4 | 5700 | - |
 | `samsung-android` | Samsung Android | 5800 | - |
