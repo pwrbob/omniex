@@ -94,12 +94,16 @@ const STORED: u8 = 0x30;
 /// `rar` format takes either.
 pub fn rar3p_modes(value: &Rar3p) -> Vec<crate::Mode> {
     let fits = value.pack_size <= HASHCAT_PACK_MAX && value.unpack_size <= HASHCAT_UNPACK_MAX;
-    match value.check[0] {
-        STORED if fits && value.unpack_size <= value.pack_size => vec![crate::Mode::Hashcat(23700)],
+    let mut modes = match value.check[0] {
+        STORED if fits && value.unpack_size <= value.pack_size => {
+            vec![crate::Mode::Hashcat(23700)]
+        }
         STORED => Vec::new(),
         _ if fits => vec![crate::Mode::Hashcat(23800)],
         _ => Vec::new(),
-    }
+    };
+    modes.extend(Rar3p::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Render for Rar3p {

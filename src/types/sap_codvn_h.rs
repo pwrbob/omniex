@@ -27,13 +27,15 @@ pub struct SapCodvnH {
 }
 
 pub fn sap_codvn_h_modes(value: &SapCodvnH) -> Vec<crate::Mode> {
-    match value.scheme.as_str() {
+    let mut modes = match value.scheme.as_str() {
         "issha" => vec![crate::Mode::Hashcat(40023)],
         "isSHA256" => vec![crate::Mode::Hashcat(40081)],
         "isSHA384" => vec![crate::Mode::Hashcat(40082)],
         "isSHA512" => vec![crate::Mode::Hashcat(40078)],
         _ => Vec::new(),
-    }
+    };
+    modes.extend(SapCodvnH::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for SapCodvnH {

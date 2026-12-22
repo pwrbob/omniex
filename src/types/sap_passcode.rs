@@ -22,11 +22,13 @@ pub struct SapPasscode {
 }
 
 pub fn sap_passcode_modes(value: &SapPasscode) -> Vec<crate::Mode> {
-    if value.digest[12..] == [0; 8] {
+    let mut modes = if value.digest[12..] == [0; 8] {
         vec![crate::Mode::Hashcat(7801)]
     } else {
         vec![crate::Mode::Hashcat(7800)]
-    }
+    };
+    modes.extend(SapPasscode::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for SapPasscode {

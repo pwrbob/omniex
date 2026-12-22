@@ -22,11 +22,13 @@ pub struct SapBcode {
 }
 
 pub fn sap_bcode_modes(value: &SapBcode) -> Vec<crate::Mode> {
-    if value.digest[4..] == [0, 0, 0, 0] {
+    let mut modes = if value.digest[4..] == [0, 0, 0, 0] {
         vec![crate::Mode::Hashcat(7701)]
     } else {
         vec![crate::Mode::Hashcat(7700)]
-    }
+    };
+    modes.extend(SapBcode::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for SapBcode {

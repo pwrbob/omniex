@@ -42,11 +42,13 @@ pub struct Krb5AsrepAes {
 }
 
 pub fn krb5asrep_aes_modes(value: &Krb5AsrepAes) -> Vec<crate::Mode> {
-    match value.etype {
+    let mut modes = match value.etype {
         17 => vec![crate::Mode::Hashcat(32100)],
         18 => vec![crate::Mode::Hashcat(32200)],
         _ => Vec::new(),
-    }
+    };
+    modes.extend(Krb5AsrepAes::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for Krb5AsrepAes {

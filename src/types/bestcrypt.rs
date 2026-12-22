@@ -30,11 +30,13 @@ pub struct Bestcrypt {
 }
 
 pub fn bestcrypt_modes(value: &Bestcrypt) -> Vec<crate::Mode> {
-    match value.version {
+    let mut modes = match value.version {
         3 => vec![crate::Mode::Hashcat(23900)],
         4 => vec![crate::Mode::Hashcat(24000)],
         _ => Vec::new(),
-    }
+    };
+    modes.extend(Bestcrypt::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for Bestcrypt {

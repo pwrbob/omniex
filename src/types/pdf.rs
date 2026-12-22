@@ -58,7 +58,7 @@ pub struct Pdf {
 }
 
 pub fn pdf_modes(value: &Pdf) -> Vec<crate::Mode> {
-    match (value.version, value.revision) {
+    let mut modes = match (value.version, value.revision) {
         (1, 2) if value.rc4_key.is_empty() => {
             vec![crate::Mode::Hashcat(10400), crate::Mode::Hashcat(10410)]
         }
@@ -68,7 +68,9 @@ pub fn pdf_modes(value: &Pdf) -> Vec<crate::Mode> {
         (5, 5) => vec![crate::Mode::Hashcat(10600)],
         (5, 6) => vec![crate::Mode::Hashcat(10700)],
         _ => Vec::new(),
-    }
+    };
+    modes.extend(Pdf::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for Pdf {

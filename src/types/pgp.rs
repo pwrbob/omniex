@@ -68,35 +68,21 @@ pub struct Pgp {
 pub fn pgp_modes(value: &Pgp) -> Vec<crate::Mode> {
     use crate::Mode;
 
-    let john = || vec![Mode::John("gpg")];
-    if value.algorithm == 0 {
-        return john();
-    }
-    match (value.cipher, value.s2k_hash) {
-        (3, 2) => {
-            let mut modes = vec![Mode::Hashcat(17040)];
-            modes.extend(john());
-            modes
+    let hashcat = if value.algorithm == 0 {
+        None
+    } else {
+        match (value.cipher, value.s2k_hash) {
+            (3, 2) => Some(17040),
+            (7 | 9, 2) if value.iv.len() == 12 => Some(17050),
+            (7 | 9, 2) if matches!(value.algorithm, 1..=3) => Some(17010),
+            (7 | 9, 10) if matches!(value.algorithm, 1..=3) => Some(17020),
+            (7 | 9, 8) if matches!(value.algorithm, 1..=3) => Some(17030),
+            _ => None,
         }
-        (7 | 9, 2) if value.iv.len() == 12 => vec![Mode::Hashcat(17050)],
-        (7 | 9, 2) if matches!(value.algorithm, 1..=3) => {
-            let mut modes = vec![Mode::Hashcat(17010)];
-            modes.extend(john());
-            modes
-        }
-        (7 | 9, 10) if matches!(value.algorithm, 1..=3) => {
-            let mut modes = vec![Mode::Hashcat(17020)];
-            modes.extend(john());
-            modes
-        }
-        (7 | 9, 8) if matches!(value.algorithm, 1..=3) => {
-            let mut modes = vec![Mode::Hashcat(17030)];
-            modes.extend(john());
-            modes
-        }
-        (3 | 7 | 9, 2 | 8 | 10) => john(),
-        _ => Vec::new(),
-    }
+    };
+    let mut modes = hashcat.map(Mode::Hashcat).into_iter().collect::<Vec<_>>();
+    modes.push(Mode::John("gpg"));
+    modes
 }
 
 impl Parse for Pgp {

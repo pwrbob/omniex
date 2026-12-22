@@ -123,6 +123,10 @@ The function must be visible at the struct's location and have the signature
 `fn(&TheType) -> Vec<Mode>`. It must return a subset of `all_modes`; tests
 enforce that. The derive still records the full declared set.
 
+The function decides John formats as well as hashcat modes: a John format it
+does not return is not offered for that value. When every declared John format
+loads every value, extend the result with `TheType::DESCRIPTOR.john_modes()`.
+
 ## Field attributes
 
 ```rust

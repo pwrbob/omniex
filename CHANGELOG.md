@@ -54,6 +54,10 @@ version is zero, a minor release may change the CLI or a serialization.
 - NetNTLMv1 hashes are offered to John's `netntlm` format, which reads the
   same `user::domain:lm:nt:challenge` line, extended session security
   included.
+- John formats are offered only for the values a type's mode function allows:
+  a Keccak digest is offered to `Raw-Keccak-256` or `Raw-Keccak` by its
+  length, no longer to both, and AS/400 DES, DCC2, bcrypt, BitLocker, DPAPI,
+  KeePass, HMAC, iTunes backup, PKZIP, RAKP and SHA-3 restrictions apply.
 - The README's John badge counts the pinned John build's formats that omniex
   can name (254 of 286) instead of the labels omniex declares, which always
   showed full coverage.

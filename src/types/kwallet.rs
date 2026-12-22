@@ -22,11 +22,13 @@ pub struct Kwallet {
 }
 
 pub fn kwallet_modes(value: &Kwallet) -> Vec<crate::Mode> {
-    if value.data.contains("$") {
+    let mut modes = if value.data.contains("$") {
         vec![crate::Mode::Hashcat(36400)]
     } else {
         vec![crate::Mode::Hashcat(36410)]
-    }
+    };
+    modes.extend(Kwallet::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for Kwallet {

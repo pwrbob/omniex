@@ -42,12 +42,14 @@ pub struct Securezip {
 }
 
 pub fn securezip_modes(value: &Securezip) -> Vec<crate::Mode> {
-    match value.key_bits {
+    let mut modes = match value.key_bits {
         128 => vec![crate::Mode::Hashcat(23001)],
         192 => vec![crate::Mode::Hashcat(23002)],
         256 => vec![crate::Mode::Hashcat(23003)],
         _ => Vec::new(),
-    }
+    };
+    modes.extend(Securezip::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for Securezip {

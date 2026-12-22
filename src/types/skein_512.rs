@@ -21,13 +21,15 @@ pub struct Skein512 {
 }
 
 pub fn skein_512_modes(value: &Skein512) -> Vec<crate::Mode> {
-    match value.digest.len() {
+    let mut modes = match value.digest.len() {
         28 => vec![crate::Mode::Hashcat(40096)],
         32 => vec![crate::Mode::Hashcat(40097)],
         48 => vec![crate::Mode::Hashcat(40098)],
         64 => vec![crate::Mode::Hashcat(40099)],
         _ => Vec::new(),
-    }
+    };
+    modes.extend(Skein512::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for Skein512 {

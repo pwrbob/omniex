@@ -30,12 +30,14 @@ pub struct Electrum {
 }
 
 pub fn electrum_modes(value: &Electrum) -> Vec<crate::Mode> {
-    match value.version {
+    let mut modes = match value.version {
         1..=3 => vec![crate::Mode::Hashcat(16600)],
         4 => vec![crate::Mode::Hashcat(21700)],
         5 => vec![crate::Mode::Hashcat(21800)],
         _ => Vec::new(),
-    }
+    };
+    modes.extend(Electrum::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for Electrum {

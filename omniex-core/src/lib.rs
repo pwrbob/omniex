@@ -376,6 +376,17 @@ pub struct HashTypeDescriptor {
     pub parse: ParseFn,
 }
 
+impl HashTypeDescriptor {
+    /// The declared John formats, for a `modes_fn` whose John formats load
+    /// every value the type parses.
+    pub fn john_modes(&self) -> impl Iterator<Item = Mode> + '_ {
+        self.all_modes
+            .iter()
+            .copied()
+            .filter(|mode| matches!(mode, Mode::John(_)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
