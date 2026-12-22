@@ -8,7 +8,18 @@ hashcat = "user::DOMAIN:ada06359242920a500000000000000000000000000000000:0556d52
 
 [[case]]
 artifact = "multi.pcap"
+e2e = false
+e2e_reason = "The second exchange carries filler responses that hashcat's 5500 parser rejects; crack.pcap covers two exchanges with real responses."
 hashcat = [
   "other::DOMAIN:ada06359242920a500000000000000000000000000000000:111111111111111111111111111111111111111111111111:2222222222222222",
   "user::DOMAIN:ada06359242920a500000000000000000000000000000000:0556d5297b5daa70eaffde82ef99293a3f3bb59b7c9704ea:9c23f6c094853920",
+]
+
+[[case]]
+artifact = "crack.pcap"
+generator = "tests/fixtures/generate_network_captures.py"
+password = "omniex-net"
+hashcat = [
+  "alice::DOMAIN:a1a2a3a4a5a6a7a800000000000000000000000000000000:8b1e34bf2e1a6c565e4a612a638a717916194ba578e00130:0123456789abcdef",
+  "bob::DOMAIN:b1b2b3b4b5b6b7b800000000000000000000000000000000:fb16c6f3578a576b5b79dc4aad965a35b3a0e60ed8f76172:fedcba9876543210",
 ]

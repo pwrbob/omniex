@@ -11,9 +11,10 @@ the bytes the protocol authenticates:
 - a TACACS+ authentication GETPASS reply with a server prompt (RFC 8907),
 - SNMPv3 USM HMAC-MD5-96 and HMAC-SHA-96 with a 17-byte engine ID
   (RFC 3414),
-- PPP CHAP over PPPoE (RFC 1994).
+- PPP CHAP over PPPoE (RFC 1994),
+- NTLMSSP NetNTLMv1 with extended session security ([MS-NLMP] 3.3.1).
 
-Requires scapy. Run from anywhere; the captures are written next to their
+Requires scapy and pycryptodome (MD4 and DES). Run from anywhere; the captures are written next to their
 manifests.
 """
 
@@ -22,6 +23,8 @@ import hmac
 import struct
 from pathlib import Path
 
+from Crypto.Cipher import DES
+from Crypto.Hash import MD4
 from scapy.all import IP, TCP, UDP, Ether, PPPoE, PPP, Raw, wrpcap
 
 ROOT = Path(__file__).resolve().parent / "artifacts"
@@ -208,6 +211,81 @@ def chap():
     ]
 
 
+def des_key(seven):
+    """Spread 56 key bits over eight bytes, leaving the parity bits clear."""
+    bits = int.from_bytes(seven, "big")
+    return bytes(((bits >> (49 - 7 * i)) & 0x7F) << 1 for i in range(8))
+
+
+def netntlmv1_ess(server_challenge, client_challenge):
+    nt_hash = MD4.new(PASSWORD.decode().encode("utf-16le")).digest() + bytes(5)
+    session = hashlib.md5(server_challenge + client_challenge).digest()[:8]
+    return b"".join(
+        DES.new(des_key(nt_hash[i : i + 7]), DES.MODE_ECB).encrypt(session)
+        for i in (0, 7, 14)
+    )
+
+
+def ntlmssp_challenge(server_challenge):
+    flags = 0x00080201
+    return (
+        b"NTLMSSP\0"
+        + struct.pack("<IHHII", 2, 0, 0, 48, flags)
+        + server_challenge
+        + bytes(8)
+        + struct.pack("<HHI", 0, 0, 48)
+    )
+
+
+def ntlmssp_authenticate(user, server_challenge, client_challenge):
+    domain = "DOMAIN".encode("utf-16le")
+    user = user.encode("utf-16le")
+    lm = client_challenge + bytes(16)
+    nt = netntlmv1_ess(server_challenge, client_challenge)
+    offset = 64
+    fields = []
+    payload = b""
+    for value in (lm, nt, domain, user, b"", b""):
+        fields.append(struct.pack("<HHI", len(value), len(value), offset + len(payload)))
+        payload += value
+    lm_field, nt_field, domain_field, user_field, host_field, key_field = fields
+    flags = 0x00080201
+    return (
+        b"NTLMSSP\0"
+        + struct.pack("<I", 3)
+        + lm_field
+        + nt_field
+        + domain_field
+        + user_field
+        + host_field
+        + key_field
+        + struct.pack("<I", flags)
+        + payload
+    )
+
+
+def netntlmv1():
+    packets = []
+    exchanges = [
+        ("alice", bytes.fromhex("0123456789abcdef"), bytes.fromhex("a1a2a3a4a5a6a7a8")),
+        ("bob", bytes.fromhex("fedcba9876543210"), bytes.fromhex("b1b2b3b4b5b6b7b8")),
+    ]
+    for port, (user, server, client) in zip((50001, 50002), exchanges):
+        packets.append(
+            Ether(src="02:00:00:00:00:01", dst="02:00:00:00:00:02")
+            / IP(src="10.0.0.1", dst="10.0.0.2")
+            / UDP(sport=445, dport=port)
+            / Raw(ntlmssp_challenge(server))
+        )
+        packets.append(
+            Ether(src="02:00:00:00:00:02", dst="02:00:00:00:00:01")
+            / IP(src="10.0.0.2", dst="10.0.0.1")
+            / UDP(sport=port, dport=445)
+            / Raw(ntlmssp_authenticate(user, server, client))
+        )
+    return packets
+
+
 def main():
     wrpcap(str(ROOT / "hsrp" / "crack.pcap"), [hsrp_v1()])
     wrpcap(str(ROOT / "hsrp" / "crack2.pcap"), [hsrp_v2()])
@@ -217,6 +295,7 @@ def main():
     wrpcap(str(ROOT / "snmpv3" / "crack-md5.pcap"), [snmpv3("md5", b"alice")])
     wrpcap(str(ROOT / "snmpv3" / "crack-sha1.pcap"), [snmpv3("sha1", b"bob")])
     wrpcap(str(ROOT / "chap" / "crack.pcap"), chap())
+    wrpcap(str(ROOT / "netntlmv1" / "crack.pcap"), netntlmv1())
 
 
 if __name__ == "__main__":
