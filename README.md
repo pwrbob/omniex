@@ -348,8 +348,10 @@ error. `omniex show <slug>` lists the options a type's extractor accepts.
 - `--opt deep` permits slower exhaustive scans, such as looking for BitLocker
   volumes that are not at a partition start.
 - `--opt cipher=<aes-256|aes-128>` and `--opt digest=<md5|sha1|sha256>`
-  (OpenSSL `enc`) set the cipher and digest the envelope does not record. Only
-  AES block sizes are serialized; non-AES payloads are refused.
+  (OpenSSL `enc`) name the cipher and digest the envelope does not record.
+  Both are required; OpenSSL 1.1.0 and later default to `aes-256` with
+  `sha256` only when the `enc` command line gave neither. Only AES block sizes
+  are serialized; non-AES payloads are refused.
 - `--opt version=<5|6|6.8>` (Enpass) names the release that wrote the
   database, which sets the KDF version and iteration count (24000, 100000 or
   320000) the file does not record; `--opt iterations=N` overrides the count.

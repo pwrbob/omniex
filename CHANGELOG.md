@@ -7,6 +7,10 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- `openssl-enc` extraction now requires `--opt cipher=` and `--opt digest=`.
+  The `Salted__` envelope records neither, and the previous AES-256/SHA-256
+  default silently produced an uncrackable hash for files made with another
+  cipher or with OpenSSL 1.0's MD5 digest.
 - Fixed KeePass hash parsing accepting malformed fields, which the
   `parse_hash` fuzzer found as a value that did not render back.
 - Extraction fixes found by comparing each extractor with its John and hashcat

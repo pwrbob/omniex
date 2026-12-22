@@ -6,8 +6,8 @@ notes = "OpenSSL enc test payloads from the GOST engine Tcl tests"
 [fetch]
 mode = "file"
 
-# The salted envelope does not record its cipher or digest. The reference is
-# told to use the AES-256-CBC and SHA-256 defaults the extractor assumes. The
+# The salted envelope does not record its cipher or digest, so both tools are
+# told the AES-256-CBC and SHA-256 pair the sample uses. The
 # CBC/CFB/CNT samples use GOST block and stream ciphers, which omniex refuses
 # because John's openssl-enc format only serializes AES-128 and AES-256.
 [[case]]
@@ -16,4 +16,5 @@ path = "tcl_tests/aes0.enc"
 slug = "openssl-enc"
 reference = "john:openssl2john.py"
 args = ["-m", "2"]
+omniex_args = ["--opt", "cipher=aes-256", "--opt", "digest=sha256"]
 format = "john"

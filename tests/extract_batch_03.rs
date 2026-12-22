@@ -38,8 +38,12 @@ fn expected(slug: &str, name: &str) -> Vec<String> {
 }
 
 fn extracted(slug: &str, name: &str, tool: Tool) -> Vec<String> {
+    let mut artifact = artifact(slug, name);
+    if slug == "openssl-enc" {
+        artifact = with_options(artifact, OPENSSL_FIXTURE);
+    }
     let hashes = extractor(slug)
-        .extract(&artifact(slug, name))
+        .extract(&artifact)
         .expect("extraction succeeds");
     hashes
         .iter()
@@ -214,6 +218,9 @@ fn openssl_enc_extracts_salted_payloads() {
     );
 }
 
+/// The cipher and digest the OpenSSL fixtures were encrypted with.
+const OPENSSL_FIXTURE: &[(&str, &str)] = &[("cipher", "aes-256"), ("digest", "sha256")];
+
 fn with_options(artifact: Artifact, options: &[(&str, &str)]) -> Artifact {
     let mut set = extract::ExtractOptions::new();
     for (name, value) in options {
@@ -242,10 +249,22 @@ fn openssl_enc_detects_the_envelope_and_validates_parameters() {
         Probe::No
     );
 
+    let missing = omniex()
+        .arg("extract")
+        .arg("--tool")
+        .arg("john")
+        .arg(fixture("openssl-enc", "secret.enc"))
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    let stderr = String::from_utf8_lossy(&missing.stderr);
+    assert!(stderr.contains("--opt cipher="), "{stderr}");
+
     let auto = omniex()
         .arg("extract")
         .arg("--tool")
         .arg("john")
+        .args(["--opt", "cipher=aes-256", "--opt", "digest=sha256"])
         .arg(fixture("openssl-enc", "secret.enc"))
         .output()
         .unwrap();
@@ -257,7 +276,7 @@ fn openssl_enc_detects_the_envelope_and_validates_parameters() {
 
     let cipher = with_options(
         artifact("openssl-enc", "secret.enc"),
-        &[("cipher", "aes-128")],
+        &[("cipher", "aes-128"), ("digest", "sha256")],
     );
     let cipher_hash = openssl.extract(&cipher).expect("extract");
     assert_eq!(
@@ -265,13 +284,27 @@ fn openssl_enc_detects_the_envelope_and_validates_parameters() {
         expected("openssl-enc", "secret.hash")[0].replace("$openssl$0$2$", "$openssl$1$2$")
     );
 
-    let digest = with_options(artifact("openssl-enc", "secret.enc"), &[("digest", "sha1")]);
+    let digest = with_options(
+        artifact("openssl-enc", "secret.enc"),
+        &[("cipher", "aes-256"), ("digest", "sha1")],
+    );
     let digest_hash = openssl.extract(&digest).expect("extract");
     let digest_hash = rendered(digest_hash[0].as_ref(), Tool::John);
     assert!(digest_hash.starts_with("$openssl$0$1$"), "{digest_hash}");
 
-    let bad = with_options(artifact("openssl-enc", "secret.enc"), &[("cipher", "3")]);
+    let bad = with_options(
+        artifact("openssl-enc", "secret.enc"),
+        &[("cipher", "3"), ("digest", "sha256")],
+    );
     assert!(openssl.extract(&bad).is_err());
+    let digest_only = with_options(
+        artifact("openssl-enc", "secret.enc"),
+        &[("digest", "sha256")],
+    );
+    assert!(
+        openssl.extract(&digest_only).is_err(),
+        "the cipher is required too"
+    );
 
     let selected_base64 = omniex()
         .arg("extract")
@@ -279,6 +312,7 @@ fn openssl_enc_detects_the_envelope_and_validates_parameters() {
         .arg("openssl-enc")
         .arg("--tool")
         .arg("john")
+        .args(["--opt", "cipher=aes-256", "--opt", "digest=sha256"])
         .arg(fixture("openssl-enc", "secret-b64.enc"))
         .output()
         .unwrap();
@@ -302,7 +336,7 @@ fn openssl_enc_detects_large_payloads_without_buffering() {
         Selection::Unique(extractor) if extractor.slug() == "openssl-enc"
     ));
     let hashes = extractor("openssl-enc")
-        .extract(&artifact)
+        .extract(&with_options(artifact, OPENSSL_FIXTURE))
         .expect("extract");
     assert!(rendered(hashes[0].as_ref(), Tool::John).starts_with("$openssl$0$2$8$"));
 }
@@ -319,7 +353,7 @@ fn openssl_enc_refuses_non_aes_block_sizes() {
         Probe::Yes(reason) if reason == "OpenSSL enc salted envelope"
     ));
     let error = openssl
-        .extract(&artifact)
+        .extract(&with_options(artifact, OPENSSL_FIXTURE))
         .err()
         .expect("non-AES block size is refused");
     assert!(error.to_string().contains("AES block size"), "{error}");
@@ -395,6 +429,7 @@ fn auto_detection_and_all_respect_probe_confidence() {
     let all = omniex()
         .arg("extract")
         .arg("--all")
+        .args(["--opt", "cipher=aes-256", "--opt", "digest=sha256"])
         .arg(fixture("openssl-enc", "secret.enc"))
         .output()
         .unwrap();
