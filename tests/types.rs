@@ -575,6 +575,11 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
+            "axcrypt-sha1".into(),
+            "b89eaac7e61417341b710b727768294d00000001".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
             "oracle-h".into(),
             "abcd".into(),
             ParseErrorKind::InvalidCharacter,

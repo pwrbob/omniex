@@ -15,7 +15,7 @@ that understands both hashcat and John the Ripper serializations.
 ![Rust 1.90](https://img.shields.io/badge/rust-1.90%2B-dea584)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
-![John formats](https://img.shields.io/badge/John_formats-269%2F286-1f6feb)
+![John formats](https://img.shields.io/badge/John_formats-270%2F286-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-208%2F208-8957e5)
 ![exact extractors](https://img.shields.io/badge/exact_extractors-186%2F239-8957e5)
 ![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
@@ -642,7 +642,7 @@ checked against that command in CI.
 | `windows-hello` | Windows Hello PIN/Password | 28100 | - |
 | `lotus-notes` | Lotus Notes/Domino 6/8 | 8700, 9100 | - |
 | `axcrypt1` | AxCrypt 1 | 13200 | `AxCrypt` |
-| `axcrypt-sha1` | AxCrypt 1 in-memory SHA1 | 13300 | - |
+| `axcrypt-sha1` | AxCrypt 1 in-memory SHA1 | 13300 | `Raw-SHA1-AxCrypt` |
 | `bestcrypt` | BestCrypt | 23900, 24000 | `BestCryptVE4` |
 | `pkzip-master-key` | PKZIP Master Key | 20500, 20510 | - |
 | `mozilla-3des` | Mozilla 3DES | 26000 | - |

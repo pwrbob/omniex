@@ -3263,7 +3263,10 @@ pub const VECTORS: &[Vector] = &[
     Vector {
         slug: "axcrypt-sha1",
         hashcat: &[hc!(13300, "$axcrypt_sha1$b89eaac7e61417341b710b727768294d")],
-        john: &[],
+        john: &[john!(
+            "Raw-SHA1-AxCrypt",
+            "b89eaac7e61417341b710b727768294d00000000"
+        )],
     },
     Vector {
         slug: "bestcrypt",
