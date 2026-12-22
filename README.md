@@ -15,7 +15,7 @@ that understands both hashcat and John the Ripper serializations.
 ![Rust 1.90](https://img.shields.io/badge/rust-1.90%2B-dea584)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
-![John formats](https://img.shields.io/badge/John_formats-270%2F286-1f6feb)
+![John formats](https://img.shields.io/badge/John_formats-272%2F286-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-208%2F208-8957e5)
 ![exact extractors](https://img.shields.io/badge/exact_extractors-186%2F239-8957e5)
 ![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
@@ -730,7 +730,7 @@ checked against that command in CI.
 | `pkzip` | PKZIP | 17200, 17210, 17220, 17225, 17230 | `PKZIP` |
 | `yescrypt` | yescrypt | 36100 | - |
 | `gost-yescrypt` | gost-yescrypt | 36200 | - |
-| `hmac-legacy` | HMAC legacy | - | `HMAC-MD5, HMAC-SHA1, HMAC-SHA256, HMAC-SHA512` |
+| `hmac-legacy` | HMAC legacy | - | `HMAC-MD5, HMAC-SHA1, HMAC-SHA224, HMAC-SHA256, HMAC-SHA384, HMAC-SHA512` |
 | `adxcrypt` | adxcrypt | - | `adxcrypt` |
 | `afs` | AFS | - | `AFS` |
 | `bfegg` | bfegg | - | `bfegg` |

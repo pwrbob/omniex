@@ -4480,8 +4480,16 @@ pub const VECTORS: &[Vector] = &[
                 "The quick brown fox jumps over the lazy dog#de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9"
             ),
             john!(
+                "HMAC-SHA224",
+                "what do ya want for nothing?#a30e01098bc6dbbf45690f3a7e9e6d0f8bbea2a39e6148008fd05e44"
+            ),
+            john!(
                 "HMAC-SHA256",
                 "The quick brown fox jumps over the lazy dog#f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+            ),
+            john!(
+                "HMAC-SHA384",
+                "what do ya want for nothing?#af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649"
             ),
             john!(
                 "HMAC-SHA512",
