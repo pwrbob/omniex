@@ -20,8 +20,6 @@ const SALTED_HEADER: u64 = 16;
 const INLINE_DATA: u64 = 16 * 16;
 const LAST_CHUNK: u64 = 32;
 const MAX_BASE64: u64 = 16 * 1024 * 1024;
-const DEFAULT_CIPHER: u8 = 0;
-const DEFAULT_DIGEST: u8 = 2;
 
 const CIPHERS: &[(&str, u8)] = &[("aes-256", 0), ("aes-128", 1)];
 const DIGESTS: &[(&str, u8)] = &[("md5", 0), ("sha1", 1), ("sha256", 2)];
@@ -29,22 +27,24 @@ const DIGESTS: &[(&str, u8)] = &[("md5", 0), ("sha1", 1), ("sha256", 2)];
 const OPTIONS: &[OptionSpec] = &[
     OptionSpec::value(
         "cipher",
-        "AES cipher: `aes-256` (0) or `aes-128` (1); default `aes-256`",
+        "AES cipher: `aes-256` (0) or `aes-128` (1); required, since the envelope does not record it",
     ),
     OptionSpec::value(
         "digest",
-        "KDF digest: `md5` (0), `sha1` (1), or `sha256` (2); default `sha256`",
+        "KDF digest: `md5` (0), `sha1` (1), or `sha256` (2); required, since the envelope does not record it",
     ),
 ];
 
-fn parameter(
-    artifact: &Artifact,
-    name: &str,
-    choices: &[(&str, u8)],
-    default: u8,
-) -> Result<u8, ExtractError> {
+fn parameter(artifact: &Artifact, name: &str, choices: &[(&str, u8)]) -> Result<u8, ExtractError> {
+    let labels = choices
+        .iter()
+        .map(|(label, _)| *label)
+        .collect::<Vec<_>>()
+        .join(", ");
     let Some(text) = artifact.option(name) else {
-        return Ok(default);
+        return Err(ExtractError::Unsupported(format!(
+            "the OpenSSL enc envelope does not record its {name}; pass `--opt {name}=` one of {labels}"
+        )));
     };
     let text = text.trim().to_ascii_lowercase();
     if let Some(value) = choices
@@ -61,19 +61,14 @@ fn parameter(
         return Ok(value);
     }
     Err(ExtractError::Unsupported(format!(
-        "unsupported OpenSSL {name} `{text}`; expected {}",
-        choices
-            .iter()
-            .map(|(label, _)| *label)
-            .collect::<Vec<_>>()
-            .join(", ")
+        "unsupported OpenSSL {name} `{text}`; expected {labels}"
     )))
 }
 
 fn parameters(artifact: &Artifact) -> Result<(u8, u8), ExtractError> {
     Ok((
-        parameter(artifact, "cipher", CIPHERS, DEFAULT_CIPHER)?,
-        parameter(artifact, "digest", DIGESTS, DEFAULT_DIGEST)?,
+        parameter(artifact, "cipher", CIPHERS)?,
+        parameter(artifact, "digest", DIGESTS)?,
     ))
 }
 
