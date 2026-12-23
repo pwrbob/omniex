@@ -104,7 +104,18 @@ fn expand(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
             }
         });
 
-        let value = describe_value(field_ident, &attrs.encoding)?;
+        let value = match option_inner(&field.ty) {
+            Some(_) => {
+                let inner = describe_value(&quote!(value), &attrs.encoding, field_ident)?;
+                quote! {
+                    match &self.#field_ident {
+                        ::std::option::Option::Some(value) => #inner,
+                        ::std::option::Option::None => ::std::string::String::new(),
+                    }
+                }
+            }
+            None => describe_value(&quote!(self.#field_ident), &attrs.encoding, field_ident)?,
+        };
         let index = syn::Index::from(index);
         describe_entries.push(quote! {
             ::omniex::FieldValue {
@@ -351,15 +362,19 @@ fn doc_comment(field: &Field) -> syn::Result<LitStr> {
     Ok(LitStr::new(&text, field.span()))
 }
 
-fn describe_value(ident: &Ident, encoding: &str) -> syn::Result<proc_macro2::TokenStream> {
+fn describe_value(
+    value: &proc_macro2::TokenStream,
+    encoding: &str,
+    ident: &Ident,
+) -> syn::Result<proc_macro2::TokenStream> {
     match encoding {
-        "raw" => Ok(quote!(::std::format!("{:?}", self.#ident))),
-        "hex" => Ok(quote!(::omniex::format::hex(&self.#ident))),
-        "base64" => Ok(quote!(::omniex::format::base64(&self.#ident))),
-        "decimal" => Ok(quote!(::std::format!("{}", self.#ident))),
+        "raw" => Ok(quote!(::std::format!("{:?}", #value))),
+        "hex" => Ok(quote!(::omniex::format::hex(&#value))),
+        "base64" => Ok(quote!(::omniex::format::base64(&#value))),
+        "decimal" => Ok(quote!(::std::format!("{}", #value))),
         "ascii" => Ok(quote! {
             ::std::string::String::from_utf8_lossy(
-                ::std::convert::AsRef::<[u8]>::as_ref(&self.#ident),
+                ::std::convert::AsRef::<[u8]>::as_ref(&#value),
             )
             .into_owned()
         }),
@@ -367,6 +382,24 @@ fn describe_value(ident: &Ident, encoding: &str) -> syn::Result<proc_macro2::Tok
             ident.span(),
             format!("unknown field encoding `{other}`"),
         )),
+    }
+}
+
+/// The `T` of a field declared as `Option<T>`.
+fn option_inner(ty: &syn::Type) -> Option<&syn::Type> {
+    let syn::Type::Path(path) = ty else {
+        return None;
+    };
+    let segment = path.path.segments.last()?;
+    if segment.ident != "Option" {
+        return None;
+    }
+    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+        return None;
+    };
+    match arguments.args.first()? {
+        syn::GenericArgument::Type(inner) if arguments.args.len() == 1 => Some(inner),
+        _ => None,
     }
 }
 

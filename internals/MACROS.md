@@ -16,7 +16,7 @@ generate parsing or rendering.
 - Keep the attribute syntax close to Rust.
 
 Non-goals: generating `Parse`, generating `Render`, supporting enums, tuple
-structs, generic structs, or optional/repeated fields.
+structs, generic structs, or repeated fields.
 
 ## Example
 
@@ -186,8 +186,12 @@ Supported encodings:
 - `base64`: standard RFC 4648 alphabet with padding. Unpadded input is
   accepted by parsers where the format omits padding.
 
-Fields are single values. `Vec<u8>` is allowed as a byte string. `Option<T>` and
-repeated fields are not part of the derive yet.
+Fields are single values. `Vec<u8>` is allowed as a byte string. A field
+declared as `Option<T>` is described through `T`'s encoding when it holds a
+value and as an empty string when it does not; use it for a value that only
+some serializations carry, and say so in the description, as in
+`Kerberos username (unknown in John's form)`. Repeated fields are not part of
+the derive yet.
 
 ## Generated code
 
@@ -240,6 +244,6 @@ The derive cannot check slug uniqueness or that `modes_fn` returns a subset of
 
 - Named-field structs only.
 - No enums, tuple structs, unit structs, or generic structs.
-- No optional or repeated fields.
+- No repeated fields.
 - No custom base64 alphabets.
 - No version annotations on individual modes.
