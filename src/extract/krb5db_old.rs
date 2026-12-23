@@ -29,9 +29,9 @@ impl Extractor for Krb5DbOldExtractor {
                 ExtractError::Invalid("legacy Kerberos database key is not 8 bytes".to_owned())
             })?;
             extracted.push(Box::new(Krb5DbOld {
-                etype: record.etype,
-                username: record.username,
-                realm: record.realm,
+                etype: Some(record.etype),
+                salt: format!("{}{}", record.realm, record.username),
+                username: Some(record.username),
                 digest,
             }) as Box<dyn HashValue>);
         }

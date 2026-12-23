@@ -34,7 +34,7 @@ pub struct Snmpv3 {
 }
 
 pub fn snmpv3_modes(value: &Snmpv3) -> Vec<crate::Mode> {
-    match value.version {
+    let mut modes = match value.version {
         0 => vec![crate::Mode::Hashcat(25000)],
         1 => vec![crate::Mode::Hashcat(25100)],
         2 => vec![crate::Mode::Hashcat(25200)],
@@ -43,7 +43,9 @@ pub fn snmpv3_modes(value: &Snmpv3) -> Vec<crate::Mode> {
         5 => vec![crate::Mode::Hashcat(26900)],
         6 => vec![crate::Mode::Hashcat(27300)],
         _ => Vec::new(),
-    }
+    };
+    modes.extend(Snmpv3::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for Snmpv3 {

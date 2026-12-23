@@ -66,11 +66,13 @@ pub fn sevenzip_modes(value: &SevenZip) -> Vec<crate::Mode> {
         && value.data_size <= 0x80_0000
         && value.unpacked_size <= value.data_size
         && (!compressed || (attributes.len() <= 10 && !attributes.contains('$')));
-    if usable {
+    let mut modes = if usable {
         vec![crate::Mode::Hashcat(11600)]
     } else {
         Vec::new()
-    }
+    };
+    modes.extend(SevenZip::DESCRIPTOR.john_modes());
+    modes
 }
 
 fn split_tail(input: &str) -> Result<Vec<(&str, usize)>, ParseError> {

@@ -54,6 +54,39 @@ version is zero, a minor release may change the CLI or a serialization.
 - NetNTLMv1 hashes are offered to John's `netntlm` format, which reads the
   same `user::domain:lm:nt:challenge` line, extended session security
   included.
+- John formats are offered only for the values a type's mode function allows:
+  a Keccak digest is offered to `Raw-Keccak-256` or `Raw-Keccak` by its
+  length, no longer to both, and AS/400 DES, DCC2, bcrypt, BitLocker, DPAPI,
+  KeePass, HMAC, iTunes backup, PKZIP, RAKP and SHA-3 restrictions apply.
+- The README's John badge counts the pinned John build's formats that omniex
+  can name (279 of 286) instead of the labels omniex declares, which always
+  showed full coverage.
+- John formats for hashes omniex already parses: `HAVAL-128-4` and
+  `HAVAL-256-3`, `Tiger`, `ripemd-128` and `ripemd-160`, `skein-256`,
+  `Stribog-256` and `Stribog-512`, `aix-ssha1`, `aix-ssha256` and
+  `aix-ssha512`, `HMAC-SHA224` and `HMAC-SHA384` for 28- and 48-byte
+  `hmac-legacy` digests, and `MSCHAPv2` for `mschapv2-naive` lines. `skein-512` is
+  offered only for 64-byte Skein digests.
+- John formats that need their own serialization, which `--tool john` now
+  renders: `LM` as `$LM$<digest>`, and `lotus5` and `xsha` (macOS 10.4-10.6
+  SHA-1) in upper-case hex, and `Raw-SHA1-AxCrypt` as the 20-byte SHA-1 with
+  the four bytes AxCrypt zeroes.
+- Kerberos database keys render for John's `krb5-17`, `krb5-18` and `krb5-3`
+  as `$krb<etype>$<realm><user>$<key>`. `krb5db17`, `krb5db18` and
+  `krb5db-old` now hold the salt (realm, then username) and the username, so
+  John's form, which does not say where the realm ends, parses into the same
+  types; such a value renders only for John. The separate John-only `krb5-18`
+  type is gone, and its lines parse as `krb5db18`.
+- TrueCrypt extraction takes
+  `--opt prf=<ripemd160|ripemd160-boot|sha512|whirlpool>` for the header hash
+  function the volume does not record. With it, only that function's three
+  hashcat modes are offered, and John's `tc_ripemd160`, `tc_ripemd160boot`,
+  `tc_sha512`, `tc_whirlpool`, `tc_aes_xts` and `TrueCrypt-opencl` read the
+  header as `truecrypt_<function>$<header>`. John's TrueCrypt lines parse as
+  `truecrypt`; the separate `truecrypt-header` type, which also accepted
+  SHA-512 and Whirlpool prefixes John does not use, is gone.
+- `#[derive(HashType)]` accepts `Option<T>` fields, described as empty when
+  unset.
 
 ## [0.2.4] - 2026-12-14
 

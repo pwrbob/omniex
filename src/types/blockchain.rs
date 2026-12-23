@@ -30,11 +30,13 @@ pub struct Blockchain {
 }
 
 pub fn blockchain_modes(value: &Blockchain) -> Vec<crate::Mode> {
-    if value.version == "v2" {
+    let mut modes = if value.version == "v2" {
         vec![crate::Mode::Hashcat(15200)]
     } else {
         vec![crate::Mode::Hashcat(12700), crate::Mode::Hashcat(34700)]
-    }
+    };
+    modes.extend(Blockchain::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for Blockchain {

@@ -2,5 +2,5 @@ SamAccountName: test
     Kerberos:
       Credentials:
         DES_CBC_MD5
-          Key: 8899aabbccddeeff
+          Key: 7f153708497ae385
       Salt: TEST.LOCALtest

@@ -5,7 +5,12 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// mschapv2-naive hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "mschapv2-naive", slug = "mschapv2-naive", hashcat = [], john = ["mschapv2-naive"])]
+#[hash(
+    name = "mschapv2-naive",
+    slug = "mschapv2-naive",
+    hashcat = [],
+    john = ["mschapv2-naive", "MSCHAPv2"],
+)]
 pub struct Mschapv2NaiveJohn {
     /// Serialized hash payload
     #[field(role = other, encoding = ascii)]

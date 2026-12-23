@@ -23,11 +23,13 @@ pub struct OpenbsdSoftraid {
 }
 
 pub fn openbsd_softraid_modes(value: &OpenbsdSoftraid) -> Vec<crate::Mode> {
-    if value.iterations == 16 {
+    let mut modes = if value.iterations == 16 {
         vec![crate::Mode::Hashcat(38810)]
     } else {
         vec![crate::Mode::Hashcat(38800)]
-    }
+    };
+    modes.extend(OpenbsdSoftraid::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for OpenbsdSoftraid {

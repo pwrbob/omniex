@@ -407,6 +407,88 @@ fn truecrypt_extracts_the_volume_header_without_autodetection() {
 }
 
 #[test]
+fn truecrypt_hash_function_narrows_hashcat_modes_and_enables_john() {
+    let extract = |prf: Option<&str>| {
+        let mut options = omniex::extract::ExtractOptions::new();
+        if let Some(prf) = prf {
+            options.set("prf", Some(prf.to_owned()));
+        }
+        let volume = artifact("truecrypt", "volume.img").with_options(options);
+        TRUECRYPT
+            .extract(&volume)
+            .map(|mut values| values.remove(0))
+    };
+    let john = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+
+    let unknown = extract(None).unwrap();
+    assert_eq!(
+        unknown
+            .modes()
+            .iter()
+            .filter(|mode| matches!(mode, Mode::Hashcat(_)))
+            .count(),
+        12
+    );
+    assert!(
+        unknown.render(&john).is_err(),
+        "John needs the hash function"
+    );
+
+    let (salt, data) = expected("truecrypt", "volume.hash")
+        .strip_prefix("$truecrypt$")
+        .and_then(|rest| rest.split_once('$'))
+        .map(|(salt, data)| (salt.to_owned(), data.to_owned()))
+        .unwrap();
+    for (prf, hashcat, tag, formats) in [
+        (
+            "ripemd160",
+            [29311, 29312, 29313],
+            "truecrypt_RIPEMD_160",
+            &["tc_ripemd160", "tc_aes_xts", "TrueCrypt-opencl"][..],
+        ),
+        (
+            "sha512",
+            [29321, 29322, 29323],
+            "truecrypt_SHA_512",
+            &["tc_sha512", "tc_aes_xts"],
+        ),
+        (
+            "whirlpool",
+            [29331, 29332, 29333],
+            "truecrypt_WHIRLPOOL",
+            &["tc_whirlpool", "tc_aes_xts"],
+        ),
+        (
+            "ripemd160-boot",
+            [29341, 29342, 29343],
+            "truecrypt_RIPEMD_160_BOOT",
+            &["tc_ripemd160boot"],
+        ),
+    ] {
+        let value = extract(Some(prf)).unwrap();
+        let mut modes = hashcat.map(Mode::Hashcat).to_vec();
+        modes.extend(formats.iter().copied().map(Mode::John));
+        assert_eq!(value.modes(), modes, "{prf}");
+        assert_eq!(
+            value.render(&john).unwrap(),
+            format!("{tag}${salt}{data}"),
+            "{prf}"
+        );
+        assert_eq!(
+            value.render(&RenderOptions::default()).unwrap(),
+            expected("truecrypt", "volume.hash")
+        );
+    }
+    assert!(matches!(
+        extract(Some("sha256")),
+        Err(ExtractError::Unsupported(message)) if message.contains("sha256")
+    ));
+}
+
+#[test]
 fn veracrypt_extracts_the_volume_header_without_autodetection() {
     let volume = artifact("veracrypt", "volume.img");
     assert!(!VERACRYPT.exact());

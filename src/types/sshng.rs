@@ -31,7 +31,7 @@ pub struct Sshng {
 }
 
 pub fn sshng_modes(value: &Sshng) -> Vec<crate::Mode> {
-    match value.cipher {
+    let mut modes = match value.cipher {
         0 => vec![crate::Mode::Hashcat(22911)],
         6 if value.extra.is_empty() => vec![crate::Mode::Hashcat(22921)],
         2 | 6 => vec![crate::Mode::Hashcat(36800)],
@@ -39,7 +39,9 @@ pub fn sshng_modes(value: &Sshng) -> Vec<crate::Mode> {
         4 => vec![crate::Mode::Hashcat(22941)],
         5 => vec![crate::Mode::Hashcat(22951)],
         _ => Vec::new(),
-    }
+    };
+    modes.extend(Sshng::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for Sshng {

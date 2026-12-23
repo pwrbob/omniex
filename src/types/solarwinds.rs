@@ -26,11 +26,13 @@ pub struct Solarwinds {
 }
 
 pub fn solarwinds_modes(value: &Solarwinds) -> Vec<crate::Mode> {
-    match value.version {
+    let mut modes = match value.version {
         0 => vec![crate::Mode::Hashcat(21500)],
         1 => vec![crate::Mode::Hashcat(21501)],
         _ => Vec::new(),
-    }
+    };
+    modes.extend(Solarwinds::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for Solarwinds {

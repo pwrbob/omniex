@@ -29,8 +29,8 @@ impl Extractor for Krb5Db18Extractor {
                 ExtractError::Invalid("Kerberos etype 18 key is not 32 bytes".to_owned())
             })?;
             extracted.push(Box::new(Krb5Db18 {
-                username: record.username,
-                realm: record.realm,
+                salt: format!("{}{}", record.realm, record.username),
+                username: Some(record.username),
                 digest,
             }) as Box<dyn HashValue>);
         }

@@ -59,11 +59,13 @@ pub struct Odf {
 }
 
 pub fn odf_modes(value: &Odf) -> Vec<crate::Mode> {
-    match value.cipher_type {
+    let mut modes = match value.cipher_type {
         0 => vec![crate::Mode::Hashcat(18600)],
         1 => vec![crate::Mode::Hashcat(18400)],
         _ => Vec::new(),
-    }
+    };
+    modes.extend(Odf::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for Odf {

@@ -15,7 +15,7 @@ that understands both hashcat and John the Ripper serializations.
 ![Rust 1.90](https://img.shields.io/badge/rust-1.90%2B-dea584)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
-![John modes](https://img.shields.io/badge/John_modes-268%2F268-1f6feb)
+![John formats](https://img.shields.io/badge/John_formats-279%2F286-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-208%2F208-8957e5)
 ![exact extractors](https://img.shields.io/badge/exact_extractors-186%2F239-8957e5)
 ![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
@@ -26,7 +26,7 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 [`EXTRACTION.md`](EXTRACTION.md); hash type and mode coverage is enforced by the
 registry and its conformance vectors.
 
-- Over 500 hash types covering 720 hashcat modes and 267 John labels.
+- Over 500 hash types covering 720 hashcat modes and 286 John labels.
 - 239 extractors for 208 artifact formats, 186 of which recognise their input
   without being told the type.
 - 623 pinned external files across 65 formats extracted in CI from 23 upstream
@@ -360,6 +360,12 @@ error. `omniex show <slug>` lists the options a type's extractor accepts.
   reads the volume header at a system drive's boot-loader offset, a hidden
   volume's offset, or a byte offset, as `truecrypt2hashcat.py` and
   `veracrypt2hashcat.py` do. The default is the outer volume at 0.
+- `--opt prf=<ripemd160|ripemd160-boot|sha512|whirlpool>` (TrueCrypt) names
+  the header's hash function, which the volume does not record. Without it all
+  twelve hashcat modes are offered and no John format; with it, the three
+  hashcat modes for that function and John's `tc_*` formats, which read
+  single-cipher volumes. `ripemd160-boot` is a system drive's 1000-iteration
+  RIPEMD-160.
 - `--opt realm=<REALM>` (Kerberos database exports) gives the realm for keys
   printed without a salt, such as secretsdump and ntdissector output; the salt
   is then the realm followed by the account name.
@@ -555,7 +561,7 @@ checked against that command in CI.
 | `oracle-sha1` | Oracle 11g SHA1 | 112 | - |
 | `ldap-sha1` | LDAP SHA1 (Base64) | 101 | - |
 | `ldap-ssha1` | LDAP SSHA1 (Base64) | 111 | `Salted-SHA1` |
-| `macos-sha1` | macOS SHA1 | 122 | - |
+| `macos-sha1` | macOS SHA1 | 122 | `xsha` |
 | `django-sha1` | Django SHA1 | 124 | - |
 | `aruba-sha1` | ArubaOS SHA1 | 125 | - |
 | `mssql-2000` | MSSQL (2000) | 131 | `mssql` |
@@ -589,7 +595,7 @@ checked against that command in CI.
 | `cisco-pix` | Cisco-PIX MD5 | 2400 | `pix-md5` |
 | `cisco-asa` | Cisco-ASA MD5 | 2410 | `asa-md5` |
 | `phps` | PHPS | 2612 | `PHPS, PHPS2` |
-| `lm` | LM | 3000 | - |
+| `lm` | LM | 3000 | `LM` |
 | `oracle-h` | Oracle H | 3100 | - |
 | `bcrypt` | bcrypt | 3200, 33800, 30600, 75000, 79000 | `bcrypt` |
 | `sunmd5` | SunMD5 | 3300 | `SunMD5` |
@@ -615,8 +621,7 @@ checked against that command in CI.
 | `snmpv3` | SNMPv3 HMAC | 25000, 25100, 25200, 26700, 26800, 26900, 27300 | `SNMP` |
 | `bitcoin-wif` | Bitcoin WIF private key | 28501, 28502, 28503, 28504, 28505, 28506, 30901, 30902, 30903, 30904, 30905, 30906 | - |
 | `virtualbox` | VirtualBox | 27500, 27600 | - |
-| `truecrypt` | TrueCrypt | 29311, 29312, 29313, 29321, 29322, 29323, 29331, 29332, 29333, 29341, 29342, 29343 | - |
-| `truecrypt-header` | TrueCrypt header | - | `TrueCrypt-opencl` |
+| `truecrypt` | TrueCrypt | 29311, 29312, 29313, 29321, 29322, 29323, 29331, 29332, 29333, 29341, 29342, 29343 | `tc_ripemd160, tc_ripemd160boot, tc_sha512, tc_whirlpool, tc_aes_xts, TrueCrypt-opencl` |
 | `truecrypt-legacy` | TrueCrypt (legacy) | 6211, 6212, 6213, 6221, 6222, 6223, 6231, 6232, 6233, 6241, 6242, 6243 | - |
 | `veracrypt` | VeraCrypt | 29411, 29412, 29413, 29421, 29422, 29423, 29431, 29432, 29433, 29441, 29442, 29443, 29451, 29452, 29453, 29461, 29462, 29463, 29471, 29472, 29473, 29481, 29482, 29483, 29491, 29492, 29493 | - |
 | `veracrypt-legacy` | VeraCrypt (legacy) | 13711, 13712, 13713, 13721, 13722, 13723, 13731, 13732, 13733, 13741, 13742, 13743, 13751, 13752, 13753, 13761, 13762, 13763, 13771, 13772, 13773, 13781, 13782, 13783 | - |
@@ -637,12 +642,12 @@ checked against that command in CI.
 | `onepassword-agile` | 1Password, agilekeychain | 6600 | - |
 | `onepassword-cloud` | 1Password, cloudkeychain | 8200 | - |
 | `lastpass` | LastPass | 6800 | - |
-| `lotus5` | Lotus Notes/Domino 5 | 8600 | - |
+| `lotus5` | Lotus Notes/Domino 5 | 8600 | `lotus5` |
 | `iwork` | Apple iWork | 23300 | `iwork` |
 | `windows-hello` | Windows Hello PIN/Password | 28100 | - |
 | `lotus-notes` | Lotus Notes/Domino 6/8 | 8700, 9100 | - |
 | `axcrypt1` | AxCrypt 1 | 13200 | `AxCrypt` |
-| `axcrypt-sha1` | AxCrypt 1 in-memory SHA1 | 13300 | - |
+| `axcrypt-sha1` | AxCrypt 1 in-memory SHA1 | 13300 | `Raw-SHA1-AxCrypt` |
 | `bestcrypt` | BestCrypt | 23900, 24000 | `BestCryptVE4` |
 | `pkzip-master-key` | PKZIP Master Key | 20500, 20510 | - |
 | `mozilla-3des` | Mozilla 3DES | 26000 | - |
@@ -655,7 +660,7 @@ checked against that command in CI.
 | `pgp` | OpenPGP | 17010, 17020, 17030, 17040, 17050 | `gpg` |
 | `dpapi` | DPAPI masterkey | 15300, 15310, 15900, 15910 | `DPAPImk` |
 | `keepass` | KeePass (KDBX v2/v3) | 13400, 29700 | `KeePass` |
-| `keepass4` | KeePass KDBX v4 | 34300, 34301 | KeePass |
+| `keepass4` | KeePass KDBX v4 | 34300, 34301 | `KeePass` |
 | `odf` | Open Document Format | 18400, 18600 | `ODF` |
 | `apfs` | Apple File System (APFS) | 18300 | - |
 | `android-backup` | Android Backup | 18900 | `AndroidBackup` |
@@ -730,7 +735,7 @@ checked against that command in CI.
 | `pkzip` | PKZIP | 17200, 17210, 17220, 17225, 17230 | `PKZIP` |
 | `yescrypt` | yescrypt | 36100 | - |
 | `gost-yescrypt` | gost-yescrypt | 36200 | - |
-| `hmac-legacy` | HMAC legacy | - | `HMAC-MD5, HMAC-SHA1, HMAC-SHA256, HMAC-SHA512` |
+| `hmac-legacy` | HMAC legacy | - | `HMAC-MD5, HMAC-SHA1, HMAC-SHA224, HMAC-SHA256, HMAC-SHA384, HMAC-SHA512` |
 | `adxcrypt` | adxcrypt | - | `adxcrypt` |
 | `afs` | AFS | - | `AFS` |
 | `bfegg` | bfegg | - | `bfegg` |
@@ -766,7 +771,6 @@ checked against that command in CI.
 | `pst` | PST | - | `PST` |
 | `sappse` | SAP PSE | - | `sappse` |
 | `known-hosts` | known_hosts | - | `known_hosts` |
-| `krb5-18` | Kerberos 5 etype 18 | - | `krb5-18` |
 | `leet` | leet | - | `leet` |
 | `md5ns` | md5ns | - | `md5ns` |
 | `monero` | Monero | - | `Monero` |
@@ -823,7 +827,7 @@ checked against that command in CI.
 | `krb5pa-sha1` | krb5pa-sha1 | - | `krb5pa-sha1` |
 | `krb5tgs-payload` | Kerberos 5 TGS-REP payload | - | `krb5tgs` |
 | `mozilla-payload` | Mozilla payload | - | `Mozilla` |
-| `mschapv2-naive` | mschapv2-naive | - | `mschapv2-naive` |
+| `mschapv2-naive` | mschapv2-naive | - | `mschapv2-naive, MSCHAPv2` |
 | `nethalflm` | nethalflm | - | `nethalflm` |
 | `netlmv2-payload` | NetLMv2 payload | - | `netlmv2` |
 | `netlm` | netlm | - | `netlm` |
@@ -888,13 +892,13 @@ checked against that command in CI.
 | `oubliette-blowfish` | Oubliette-Blowfish | - | `Oubliette-Blowfish` |
 | `oubliette-idea` | Oubliette-IDEA | - | `Oubliette-IDEA` |
 | `iphone-passcode` | iPhone passcode | 26500 | - |
-| `ripemd` | RIPEMD | 40086, 40173, 6000, 40087, 33600 | - |
-| `streebog` | Streebog | 11700, 11800 | - |
+| `ripemd` | RIPEMD | 40086, 40173, 6000, 40087, 33600 | `ripemd-128, ripemd-160` |
+| `streebog` | Streebog | 11700, 11800 | `Stribog-256, Stribog-512` |
 | `hmac` | HMAC | 50, 60, 150, 160, 40013, 40014, 1450, 1460, 40027, 40028, 40072, 40073, 40074, 1750, 1760, 40029, 40030 | - |
 | `radiogatun` | RadioGatun | 40171, 40172 | - |
 | `md6` | MD6 | 40168, 40170, 34600 | - |
 | `snefru` | Snefru | 40094, 40095 | `Snefru-128, Snefru-256` |
-| `skein-512` | Skein-512 | 40096, 40097, 40098, 40099 | `skein-512` |
+| `skein-512` | Skein-512 | 40096, 40097, 40098, 40099 | `skein-256, skein-512` |
 | `simd` | SIMD | 40161, 40162, 40163, 40164 | - |
 | `shavite3` | SHAvite-3 | 40157, 40158, 40159, 40160 | - |
 | `sha3` | SHA3 | 17300, 17400, 17500, 17600 | `Raw-SHA3` |
@@ -909,13 +913,13 @@ checked against that command in CI.
 | `cubehash` | CubeHash | 40125, 40126, 40127, 40128 | - |
 | `bmw` | BMW | 40121, 40122, 40123, 40124 | - |
 | `blake` | BLAKE | 40117, 40118, 40119, 40120 | - |
-| `haval` | HAVAL | 40102, 40103, 40104, 40105, 40106, 40107, 40108, 40109, 40110, 40111, 40112, 40113, 40114, 40115, 40116 | - |
+| `haval` | HAVAL | 40102, 40103, 40104, 40105, 40106, 40107, 40108, 40109, 40110, 40111, 40112, 40113, 40114, 40115, 40116 | `HAVAL-128-4, HAVAL-256-3` |
 | `sha384` | SHA2-384 | 10800 | `Raw-SHA384` |
 | `salted-sha384` | Salted SHA2-384 | 10810, 10820, 10830, 10840 | - |
 | `sha384-utf16` | SHA2-384 (UTF-16LE) | 10870 | - |
 | `md2` | MD2 | 40084 | `MD2` |
 | `sha0` | SHA-0 | 40085 | - |
-| `tiger` | Tiger | 40090, 40091, 40089, 40092, 40093 | - |
+| `tiger` | Tiger | 40090, 40091, 40089, 40092, 40093 | `Tiger` |
 | `panama` | PANAMA | 40100 | `Panama` |
 | `mdc2` | MDC-2 | 40101 | `mdc2` |
 | `has-160` | HAS-160 | 40165 | `has-160` |
@@ -949,9 +953,9 @@ checked against that command in CI.
 | `netwitness-sha256` | NetWitness SHA2-256 | 20712 | - |
 | `sha1-utf16-username-salt` | SHA1 (UTF-16LE username, salted) | 29000 | - |
 | `aix-smd5` | AIX {smd5} | 6300 | - |
-| `ssha1-aix` | AIX {ssha1} | 40017 | - |
-| `ssha256-aix` | AIX {ssha256} | 40015 | - |
-| `ssha512-aix` | AIX {ssha512} | 40016 | - |
+| `ssha1-aix` | AIX {ssha1} | 40017 | `aix-ssha1` |
+| `ssha256-aix` | AIX {ssha256} | 40015 | `aix-ssha256` |
+| `ssha512-aix` | AIX {ssha512} | 40016 | `aix-ssha512` |
 | `sha256crypt` | sha256crypt | 7400 | `sha256crypt` |
 | `citrix-netscaler-sha1` | Citrix NetScaler SHA1 | 8100 | `Citrix_NS10` |
 | `wbb3` | WBB3 | 8400 | - |
@@ -1016,9 +1020,9 @@ checked against that command in CI.
 | `aes256-ecb-nokdf` | AES-256-ECB NOKDF (PT = $salt, key = $pass) | 26403 | - |
 | `krb5pa17` | Kerberos 5, etype 17, Pre-Auth | 19800 | `krb5pa-sha1` |
 | `krb5pa18` | Kerberos 5, etype 18, Pre-Auth | 19900 | `krb5pa-sha1` |
-| `krb5db17` | Kerberos 5, etype 17, DB | 28800 | - |
-| `krb5db18` | Kerberos 5, etype 18, DB | 28900 | - |
-| `krb5db-old` | Kerberos 5, etype 1/2/3, DB | 38400 | - |
+| `krb5db17` | Kerberos 5, etype 17, DB | 28800 | `krb5-17` |
+| `krb5db18` | Kerberos 5, etype 18, DB | 28900 | `krb5-18` |
+| `krb5db-old` | Kerberos 5, etype 1/2/3, DB | 38400 | `krb5-3` |
 | `krb5tgs17` | Kerberos 5, etype 17, TGS-REP | 19600 | `krb5tgs-sha1` |
 | `krb5tgs18` | Kerberos 5, etype 18, TGS-REP | 19700 | - |
 | `krb5tgs23` | Kerberos 5, etype 23, TGS-REP | 13100, 35300 | - |

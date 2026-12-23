@@ -570,6 +570,16 @@ fn invalid_inputs_return_stable_error_kinds() {
         ),
         ("lm".into(), "abcd".into(), ParseErrorKind::InvalidLength),
         (
+            "lm".into(),
+            "$LM$abcd".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "axcrypt-sha1".into(),
+            "b89eaac7e61417341b710b727768294d00000001".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
             "oracle-h".into(),
             "abcd".into(),
             ParseErrorKind::InvalidCharacter,
@@ -1807,7 +1817,7 @@ fn structured_john_formats_reject_other_serializations() {
     let office = "$office$*2007*20*128*16*18410007331073848057180885845227*944c70a5ee6e5ab2a6a86ff54b5f621a*e6650f1f2630c27fd8fc0f5e56e2e01f99784b9f";
     let cases: &[(&str, &[&str])] = &[
         (
-            "krb5-18",
+            "krb5db18",
             &[office, "REALM$deadbeef", "$krb18$REALM$", "REALM$zz"],
         ),
         ("leet", &[office, "salt$deadbeef", "$", "salt$"]),
@@ -1987,9 +1997,9 @@ fn john_only_container_types_require_their_serialization() {
             ],
         ),
         (
-            "truecrypt-header",
+            "truecrypt",
             [
-                "truecrypt_SHA512$00",
+                "truecrypt_SHA_512$00",
                 "unknown$00",
                 "truecrypt_RIPEMD_160$zz",
             ],
@@ -2046,6 +2056,30 @@ fn fixed_offset_types_reject_a_multibyte_character_at_a_field_boundary() {
             0
         };
         for index in start..text.len() - 1 {
+            let mutated = format!("{}\u{e9}{}", &text[..index], &text[index + 2..]);
+            assert!(
+                registry::parse(descriptor, &mutated, &ParseOptions::default()).is_err(),
+                "`{slug}` accepted `{mutated}`"
+            );
+        }
+    }
+}
+
+#[test]
+fn fixed_offset_john_forms_reject_a_multibyte_character_at_a_field_boundary() {
+    for (slug, format) in [
+        ("axcrypt-sha1", "Raw-SHA1-AxCrypt"),
+        ("truecrypt", "tc_ripemd160"),
+    ] {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        let vector = vector_for(descriptor).expect("vector");
+        let text = vector
+            .john
+            .iter()
+            .find(|vector| vector.format == format)
+            .expect("John vector")
+            .text();
+        for index in 0..text.len() - 1 {
             let mutated = format!("{}\u{e9}{}", &text[..index], &text[index + 2..]);
             assert!(
                 registry::parse(descriptor, &mutated, &ParseOptions::default()).is_err(),
@@ -2115,5 +2149,76 @@ fn rar3p_modes_follow_the_storage_method_and_hashcat_limits() {
         modes(400_000, 400_000, "33"),
         vec![john],
         "above hashcat's 320 KiB"
+    );
+}
+
+#[test]
+fn kerberos_db_keys_render_for_both_tools_while_the_username_is_known() {
+    let john = RenderOptions {
+        tool: omniex::Tool::John,
+        ..RenderOptions::default()
+    };
+    let field = |value: &dyn omniex::HashValue, name: &str| {
+        value
+            .describe()
+            .into_iter()
+            .find(|entry| entry.field.name == name)
+            .map(|entry| entry.value)
+            .expect("field")
+    };
+    for (slug, hashcat, john_form) in [
+        (
+            "krb5db17",
+            "$krb5db$17$test$TEST.LOCAL$1c41586d6c060071e08186ee214e725e",
+            "$krb17$TEST.LOCALtest$1c41586d6c060071e08186ee214e725e",
+        ),
+        (
+            "krb5db18",
+            "$krb5db$18$test$TEST.LOCAL$266b5a53a6d663c3f69174f3309acada8e467c097c7973699f86286a6cf1a6c7",
+            "$krb18$TEST.LOCALtest$266b5a53a6d663c3f69174f3309acada8e467c097c7973699f86286a6cf1a6c7",
+        ),
+        (
+            "krb5db-old",
+            "$krb5db$1$test$TEST.LOCAL$7f153708497ae385",
+            "$krb3$TEST.LOCALtest$7f153708497ae385",
+        ),
+    ] {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        let value = registry::parse(descriptor, hashcat, &ParseOptions::default()).unwrap();
+        assert_eq!(field(&*value, "salt"), "TEST.LOCALtest", "{slug}");
+        assert_eq!(field(&*value, "username"), "test", "{slug}");
+        assert_eq!(value.render(&john).unwrap(), john_form, "{slug}");
+
+        let value = registry::parse(descriptor, john_form, &ParseOptions::default()).unwrap();
+        assert_eq!(field(&*value, "salt"), "TEST.LOCALtest", "{slug}");
+        assert_eq!(field(&*value, "username"), "", "{slug}");
+        assert!(
+            value.render(&RenderOptions::default()).is_err(),
+            "`{slug}`: John's form does not say where the realm ends"
+        );
+        assert_eq!(value.render(&john).unwrap(), john_form, "{slug}");
+    }
+
+    let bare = "OLYMPE.OLtest$214bb89cf5b8330112d52189ab05d9d05b03b5a961fe6d06203335ad5f339b26";
+    let value = registry::parse(
+        registry::by_slug("krb5db18").expect("registered"),
+        bare,
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(value.render(&john).unwrap(), format!("$krb18${bare}"));
+
+    let long = format!(
+        "$krb17${}$1c41586d6c060071e08186ee214e725e",
+        "R".repeat(122)
+    );
+    assert!(
+        registry::parse(
+            registry::by_slug("krb5db17").expect("registered"),
+            &long,
+            &ParseOptions::default()
+        )
+        .is_err(),
+        "John reads at most 121 salt bytes after `$krb17$`"
     );
 }

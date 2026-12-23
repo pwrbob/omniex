@@ -11,6 +11,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "Streebog",
     slug = "streebog",
     hashcat = [11700, 11800],
+    john = ["Stribog-256", "Stribog-512"],
     modes_fn = streebog_modes,
 )]
 pub struct Streebog {
@@ -21,8 +22,14 @@ pub struct Streebog {
 
 pub fn streebog_modes(value: &Streebog) -> Vec<crate::Mode> {
     match value.digest.len() {
-        32 => vec![crate::Mode::Hashcat(11700)],
-        64 => vec![crate::Mode::Hashcat(11800)],
+        32 => vec![
+            crate::Mode::Hashcat(11700),
+            crate::Mode::John("Stribog-256"),
+        ],
+        64 => vec![
+            crate::Mode::Hashcat(11800),
+            crate::Mode::John("Stribog-512"),
+        ],
         _ => Vec::new(),
     }
 }

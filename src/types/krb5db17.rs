@@ -1,5 +1,7 @@
-//! Kerberos 5, etype 17, DB, rendered as `$krb5db$17$<user>$<realm>$<digest>`.
+//! Kerberos 5, etype 17, DB, rendered as `$krb5db$17$<user>$<realm>$<digest>`,
+//! or for John as `$krb17$<realm><user>$<digest>`.
 
+use super::krb5db;
 use crate::parse;
 use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
@@ -9,19 +11,41 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
     name = "Kerberos 5, etype 17, DB",
     slug = "krb5db17",
     hashcat = [28800],
+    john = ["krb5-17"],
+    modes_fn = krb5db17_modes,
 )]
 pub struct Krb5Db17 {
-    /// Kerberos username
-    #[field(role = username, encoding = ascii)]
-    pub username: String,
+    /// Salt (realm, then username)
+    #[field(role = salt, encoding = ascii)]
+    pub salt: String,
 
-    /// Kerberos realm
-    #[field(role = other, encoding = ascii)]
-    pub realm: String,
+    /// Kerberos username (unknown in John's form)
+    #[field(role = username, encoding = ascii)]
+    pub username: Option<String>,
 
     /// 16-byte key digest
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 16],
+}
+
+const HASHCAT_PREFIX: &str = "$krb5db$17$";
+const JOHN_TAG: &str = "$krb17$";
+
+/// hashcat needs the username apart from the realm; John takes the salt.
+pub fn krb5db17_modes(value: &Krb5Db17) -> Vec<crate::Mode> {
+    let mut modes = Vec::new();
+    if hashcat_fields(&value.salt, value.username.as_deref()).is_some() {
+        modes.push(crate::Mode::Hashcat(28800));
+    }
+    if krb5db::john_fits(JOHN_TAG, &value.salt) {
+        modes.push(crate::Mode::John("krb5-17"));
+    }
+    modes
+}
+
+fn hashcat_fields<'a>(salt: &'a str, username: Option<&'a str>) -> Option<(&'a str, &'a str)> {
+    let username = username?;
+    Some((username, krb5db::realm(salt, username)?))
 }
 
 impl Parse for Krb5Db17 {
@@ -29,23 +53,27 @@ impl Parse for Krb5Db17 {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        let rest = parse::strip_prefix(input, "$krb5db$17$", 0)?;
-        let fields = parse::split_fields(rest, '$', 3)?;
+        let line = if input.starts_with(JOHN_TAG) {
+            krb5db::parse_john(input, JOHN_TAG, false)?
+        } else {
+            krb5db::parse_hashcat(input, HASHCAT_PREFIX)?
+        };
         Ok(Self {
-            username: fields[0].0.to_owned(),
-            realm: fields[1].0.to_owned(),
-            digest: parse::decode_hex_field::<16>(fields[2].0, fields[2].1, "digest")?,
+            salt: line.salt,
+            username: line.username,
+            digest: parse::decode_hex_field::<16>(line.key, line.key_offset, "digest")?,
         })
     }
 }
 
 impl Render for Krb5Db17 {
-    fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!(
-            "$krb5db$17${}${}${}",
-            self.username,
-            self.realm,
-            crate::format::hex(self.digest)
-        )
+    fn render_value(&self, opts: &RenderOptions) -> String {
+        let digest = crate::format::hex(self.digest);
+        match hashcat_fields(&self.salt, self.username.as_deref()) {
+            Some((username, realm)) if opts.tool == crate::Tool::Hashcat => {
+                format!("{HASHCAT_PREFIX}{username}${realm}${digest}")
+            }
+            _ => format!("{JOHN_TAG}{}${digest}", self.salt),
+        }
     }
 }

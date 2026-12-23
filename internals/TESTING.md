@@ -212,6 +212,14 @@ registered type has a conformance vector, every mode in
 `HashTypeDescriptor::all_modes` appears in that vector's modes, and the README
 badges match the registry counts.
 
+John coverage is measured against `tests/fixtures/john/formats/cpu.txt`, the
+pinned build's `--list=formats`, rather than against the registry itself: the
+badge counts the CPU formats some type names, out of all of them except the
+few `JOHN_EXCLUDED` lists with a reason. A type may also name an OpenCL format
+from `opencl.txt`, which comes from the sources because the pinned build has
+no OpenCL. Regenerate both with `scripts/john-formats.sh` after moving the pin;
+the John conformance suite fails while `cpu.txt` is stale.
+
 Do not build a separate coverage framework. The registry and test tables are
 enough.
 

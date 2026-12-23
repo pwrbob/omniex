@@ -39,7 +39,7 @@ pub struct OldOffice {
 }
 
 pub fn oldoffice_modes(value: &OldOffice) -> Vec<crate::Mode> {
-    if value.rc4_key.is_empty() {
+    let mut modes = if value.rc4_key.is_empty() {
         match value.version {
             0 | 1 => vec![crate::Mode::Hashcat(9700), crate::Mode::Hashcat(9710)],
             3 | 4 => vec![crate::Mode::Hashcat(9800), crate::Mode::Hashcat(9810)],
@@ -51,7 +51,9 @@ pub fn oldoffice_modes(value: &OldOffice) -> Vec<crate::Mode> {
             3 | 4 => vec![crate::Mode::Hashcat(9820)],
             _ => Vec::new(),
         }
-    }
+    };
+    modes.extend(OldOffice::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for OldOffice {

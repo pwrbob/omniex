@@ -43,12 +43,14 @@ pub struct Office {
 }
 
 pub fn office_modes(value: &Office) -> Vec<crate::Mode> {
-    match value.year {
+    let mut modes = match value.year {
         2007 => vec![crate::Mode::Hashcat(9400)],
         2010 => vec![crate::Mode::Hashcat(9500)],
         2013 => vec![crate::Mode::Hashcat(9600)],
         _ => Vec::new(),
-    }
+    };
+    modes.extend(Office::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for Office {

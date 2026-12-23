@@ -157,7 +157,7 @@ This file documents the extractors currently registered in
 - `android-backup` - Android backups.
 - `android-fde`, `android-fde-samsung` - Android FDE footers.
 - `luks-v1`, `luks-v2` - LUKS volume headers.
-- `truecrypt`, `veracrypt` - TrueCrypt and VeraCrypt volume headers; `--opt offset=bootable|hidden|bootable+hidden|N` selects a system drive's or hidden volume's header.
+- `truecrypt`, `veracrypt` - TrueCrypt and VeraCrypt volume headers; `--opt offset=bootable|hidden|bootable+hidden|N` selects a system drive's or hidden volume's header; TrueCrypt's `--opt prf=ripemd160|ripemd160-boot|sha512|whirlpool` names the header hash function, which narrows the hashcat modes and enables John.
 - `diskcryptor` - DiskCryptor volumes.
 - `filevault2` - FileVault 2 volumes.
 - `apfs` - APFS volumes.
