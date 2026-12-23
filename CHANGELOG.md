@@ -59,7 +59,7 @@ version is zero, a minor release may change the CLI or a serialization.
   length, no longer to both, and AS/400 DES, DCC2, bcrypt, BitLocker, DPAPI,
   KeePass, HMAC, iTunes backup, PKZIP, RAKP and SHA-3 restrictions apply.
 - The README's John badge counts the pinned John build's formats that omniex
-  can name (272 of 286) instead of the labels omniex declares, which always
+  can name (279 of 286) instead of the labels omniex declares, which always
   showed full coverage.
 - John formats for hashes omniex already parses: `HAVAL-128-4` and
   `HAVAL-256-3`, `Tiger`, `ripemd-128` and `ripemd-160`, `skein-256`,
@@ -71,6 +71,22 @@ version is zero, a minor release may change the CLI or a serialization.
   renders: `LM` as `$LM$<digest>`, and `lotus5` and `xsha` (macOS 10.4-10.6
   SHA-1) in upper-case hex, and `Raw-SHA1-AxCrypt` as the 20-byte SHA-1 with
   the four bytes AxCrypt zeroes.
+- Kerberos database keys render for John's `krb5-17`, `krb5-18` and `krb5-3`
+  as `$krb<etype>$<realm><user>$<key>`. `krb5db17`, `krb5db18` and
+  `krb5db-old` now hold the salt (realm, then username) and the username, so
+  John's form, which does not say where the realm ends, parses into the same
+  types; such a value renders only for John. The separate John-only `krb5-18`
+  type is gone, and its lines parse as `krb5db18`.
+- TrueCrypt extraction takes
+  `--opt prf=<ripemd160|ripemd160-boot|sha512|whirlpool>` for the header hash
+  function the volume does not record. With it, only that function's three
+  hashcat modes are offered, and John's `tc_ripemd160`, `tc_ripemd160boot`,
+  `tc_sha512`, `tc_whirlpool`, `tc_aes_xts` and `TrueCrypt-opencl` read the
+  header as `truecrypt_<function>$<header>`. John's TrueCrypt lines parse as
+  `truecrypt`; the separate `truecrypt-header` type, which also accepted
+  SHA-512 and Whirlpool prefixes John does not use, is gone.
+- `#[derive(HashType)]` accepts `Option<T>` fields, described as empty when
+  unset.
 
 ## [0.2.4] - 2026-12-14
 

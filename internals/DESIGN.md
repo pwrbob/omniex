@@ -85,8 +85,10 @@ as a shortcut. Before the first release, renames may be made freely, but
 fixtures, documentation, manifests, and references must change in the same
 commit.
 
-Fields hold one value in v0. `Vec<u8>` is allowed as a byte string; optional and
-repeated fields are added only when a format needs them.
+Fields hold one value. `Vec<u8>` is allowed as a byte string, and `Option<T>`
+holds a value one serialization carries and another does not, such as the
+TrueCrypt hash function that John's form names and hashcat's leaves to the
+mode. Repeated fields are added only when a format needs them.
 
 ## Core traits
 
@@ -369,7 +371,7 @@ v0 covers:
 - CLI output and basic hash lists.
 
 Later work covers extraction, the broad mode sweep, version-specific format
-changes, custom base64 alphabets, and optional/repeated fields.
+changes, custom base64 alphabets, and repeated fields.
 
 ## Non-goals
 

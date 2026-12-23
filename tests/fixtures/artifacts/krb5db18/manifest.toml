@@ -1,15 +1,21 @@
 type = "krb5db18"
-password = "password"
+password = "hashcat"
 generator = "synthetic mimikatz and DSInternals Kerberos credential exports"
-notes = "Throwaway keys from hashcat mode 28900 examples; no real credentials."
+notes = "The test user's first key is hashcat's example for mode 28900, made with the password hashcat; the other keys are made up."
 
 [[case]]
 artifact = "dsinternals.txt"
-john = ""
+john = "$krb18$TEST.LOCALtest$266b5a53a6d663c3f69174f3309acada8e467c097c7973699f86286a6cf1a6c7"
 hashcat = "$krb5db$18$test$TEST.LOCAL$266b5a53a6d663c3f69174f3309acada8e467c097c7973699f86286a6cf1a6c7"
 
 [[case]]
 artifact = "mimikatz.txt"
+crack = false
+crack_reason = "Beside hashcat's example key, the export holds made-up keys that no password produces."
+john = [
+  "$krb18$TEST.LOCALtest$266b5a53a6d663c3f69174f3309acada8e467c097c7973699f86286a6cf1a6c7",
+  "$krb18$EXAMPLE.COMcarol$ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100",
+]
 hashcat = [
   "$krb5db$18$test$TEST.LOCAL$266b5a53a6d663c3f69174f3309acada8e467c097c7973699f86286a6cf1a6c7",
   "$krb5db$18$carol$EXAMPLE.COM$ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100",

@@ -1,7 +1,7 @@
 //! TrueCrypt volume header extraction.
 
 use omniex::extract::{Artifact, ExtractError, Extracted, Extractor, OptionSpec, Probe};
-use omniex::types::TrueCrypt;
+use omniex::types::{TrueCrypt, TrueCryptPrf};
 use omniex::{HashType, HashValue};
 
 pub struct TrueCryptExtractor;
@@ -13,10 +13,29 @@ const SALT_SIZE: usize = 64;
 const BOOTABLE_OFFSET: u64 = 62 * 512;
 const HIDDEN_OFFSET: u64 = 64 * 1024;
 
-const OPTIONS: &[OptionSpec] = &[OptionSpec::value(
-    "offset",
-    "header offset: `bootable` (system drive), `hidden`, `bootable+hidden`, or a byte count; default 0",
-)];
+const OPTIONS: &[OptionSpec] = &[
+    OptionSpec::value(
+        "offset",
+        "header offset: `bootable` (system drive), `hidden`, `bootable+hidden`, or a byte count; default 0",
+    ),
+    OptionSpec::value(
+        "prf",
+        "header hash function: `ripemd160`, `ripemd160-boot` (system drive), `sha512` or `whirlpool`; narrows the hashcat modes and enables John",
+    ),
+];
+
+/// The hash function, which the header does not record.
+fn prf(artifact: &Artifact) -> Result<Option<TrueCryptPrf>, ExtractError> {
+    let Some(text) = artifact.option("prf") else {
+        return Ok(None);
+    };
+    TrueCryptPrf::from_name(text.trim()).map(Some).ok_or_else(|| {
+        ExtractError::Unsupported(format!(
+            "unknown TrueCrypt hash function `{}`; expected ripemd160, ripemd160-boot, sha512 or whirlpool",
+            text.trim()
+        ))
+    })
+}
 
 /// The header offset, as truecrypt2hashcat and veracrypt2hashcat take it.
 fn offset(artifact: &Artifact) -> Result<u64, ExtractError> {
@@ -50,7 +69,11 @@ fn parse(artifact: &Artifact) -> Result<TrueCrypt, ExtractError> {
     salt.copy_from_slice(&header[..SALT_SIZE]);
     let mut data = [0u8; 448];
     data.copy_from_slice(&header[SALT_SIZE..]);
-    Ok(TrueCrypt { salt, data })
+    Ok(TrueCrypt {
+        prf: None,
+        salt,
+        data,
+    })
 }
 
 impl Extractor for TrueCryptExtractor {
@@ -74,6 +97,11 @@ impl Extractor for TrueCryptExtractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(vec![Box::new(parse(artifact)?) as Box<dyn HashValue>])
+        let prf = prf(artifact)?;
+        let header = TrueCrypt {
+            prf,
+            ..parse(artifact)?
+        };
+        Ok(vec![Box::new(header) as Box<dyn HashValue>])
     }
 }

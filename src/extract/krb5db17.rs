@@ -464,8 +464,8 @@ impl Extractor for Krb5Db17Extractor {
                 ExtractError::Invalid("Kerberos etype 17 key is not 16 bytes".to_owned())
             })?;
             extracted.push(Box::new(Krb5Db17 {
-                username: record.username,
-                realm: record.realm,
+                salt: format!("{}{}", record.realm, record.username),
+                username: Some(record.username),
                 digest,
             }) as Box<dyn HashValue>);
         }
