@@ -92,6 +92,12 @@ fn values(artifact: &Artifact) -> Result<Vec<Krb4>, ExtractError> {
             return Err(error);
         }
     } else {
+        // A raw KDC reply is one datagram.
+        if source.len() > 64 * 1024 {
+            return Err(ExtractError::Unsupported(
+                "not a Kerberos 4 KDC reply".to_owned(),
+            ));
+        }
         let data = source
             .read_all()
             .map_err(|error| ExtractError::Invalid(format!("cannot read artifact: {error}")))?;

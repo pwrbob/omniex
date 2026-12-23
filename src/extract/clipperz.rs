@@ -232,6 +232,11 @@ impl Extractor for ClipperzExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
+        let artifact = match artifact.text_prefix(super::TEXT_PROBE_PREFIX) {
+            Ok(prefix) => prefix,
+            Err(error) => return Probe::maybe(format!("cannot read artifact: {error}")),
+        };
+        let artifact = &artifact;
         match export(artifact) {
             Ok(_) => Probe::yes("Clipperz offline export"),
             Err(ExtractError::Invalid(reason)) => Probe::maybe(reason),

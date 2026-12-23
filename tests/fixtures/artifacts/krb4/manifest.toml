@@ -1,3 +1,14 @@
 type = "krb4"
 generator = "synthetic Kerberos 4 KDC reply in a packet capture"
 notes = "Synthetic TGT ciphertext; no real credentials."
+
+[[case]]
+artifact = "asrep.pcap"
+john = "$af$UMICH.EDU$bb46613c503ad92e649d99d038efddb2"
+
+[[case]]
+artifact = "multi.pcap"
+john = [
+  "$af$ENGIN.UMICH.EDU$95cd4367d4828d117b745ed63b9229be",
+  "$af$UMICH.EDU$bb46613c503ad92e649d99d038efddb2",
+]

@@ -1,3 +1,22 @@
 type = "krb5asrep23"
 generator = "synthetic Kerberos AS-REP messages in a packet capture"
 notes = "Synthetic ciphertext; no real credentials."
+
+[[case]]
+artifact = "asrep.der"
+hashcat = "$krb5asrep$23$alice@EXAMPLE.COM:000102030405060708090a0b0c0d0e0f$303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f"
+
+[[case]]
+artifact = "asrep.pcap"
+hashcat = "$krb5asrep$23$alice@EXAMPLE.COM:000102030405060708090a0b0c0d0e0f$303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f"
+
+[[case]]
+artifact = "asrep.pcapng"
+hashcat = "$krb5asrep$23$alice@EXAMPLE.COM:000102030405060708090a0b0c0d0e0f$303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f"
+
+[[case]]
+artifact = "multi.pcap"
+hashcat = [
+  "$krb5asrep$23$alice@EXAMPLE.COM:000102030405060708090a0b0c0d0e0f$303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+  "$krb5asrep$23$dave@EXAMPLE.COM:c8c9cacbcccdcecfd0d1d2d3d4d5d6d7$d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7",
+]

@@ -1,3 +1,11 @@
 type = "bks"
 generator = "synthetic empty BKS v1 and v2 keystores"
 notes = "Synthetic empty keystores; no real keys."
+
+[[case]]
+artifact = "empty-v1.bks"
+john = "$bks$0$1$20$100000$16$0102030405060708090a0b0c0d0e0f10$00$000102030405060708090a0b0c0d0e0f10111213"
+
+[[case]]
+artifact = "empty-v2.bks"
+john = "$bks$0$2$160$100000$16$02030405060708090a0b0c0d0e0f1011$00$000102030405060708090a0b0c0d0e0f10111213"

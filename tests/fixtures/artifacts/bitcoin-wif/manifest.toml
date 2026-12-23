@@ -1,3 +1,14 @@
 type = "bitcoin-wif"
 generator = "synthetic WIF private keys"
 notes = "Public test vectors; no real funds."
+
+[[case]]
+artifact = "key.txt"
+hashcat = "1Jv6EonXm9x4Dw4QjEPAhGfmzFxTL7b3Zj"
+
+[[case]]
+artifact = "two.txt"
+hashcat = [
+  "1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH",
+  "1EHNa6Q4Jz2uvNExL497mE43ikXhwF6kZm",
+]

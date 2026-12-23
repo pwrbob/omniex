@@ -15,7 +15,7 @@ that understands both hashcat and John the Ripper serializations.
 ![Rust 1.90](https://img.shields.io/badge/rust-1.90%2B-dea584)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
-![John modes](https://img.shields.io/badge/John_modes-266%2F266-1f6feb)
+![John modes](https://img.shields.io/badge/John_modes-268%2F268-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-208%2F208-8957e5)
 ![exact extractors](https://img.shields.io/badge/exact_extractors-186%2F239-8957e5)
 ![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
@@ -26,7 +26,7 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 [`EXTRACTION.md`](EXTRACTION.md); hash type and mode coverage is enforced by the
 registry and its conformance vectors.
 
-- Over 500 hash types covering 720 hashcat modes and 266 John labels.
+- Over 500 hash types covering 720 hashcat modes and 267 John labels.
 - 239 extractors for 208 artifact formats, 186 of which recognise their input
   without being told the type.
 - 623 pinned external files across 65 formats extracted in CI from 23 upstream
@@ -648,7 +648,7 @@ checked against that command in CI.
 | `mozilla-3des` | Mozilla 3DES | 26000 | - |
 | `mozilla-aes` | Mozilla AES | 26100, 26150 | - |
 | `blockchain` | Blockchain, My Wallet | 12700, 15200, 34700 | `Blockchain` |
-| `rar3p` | RAR3-p | 23700, 23800 | - |
+| `rar3p` | RAR3-p | 23700, 23800 | `rar` |
 | `oldoffice` | MS Office <= 2003 | 9700, 9710, 9720, 9800, 9810, 9820 | `oldoffice` |
 | `office` | MS Office 2007/2010/2013 | 9400, 9500, 9600 | `Office` |
 | `pdf` | PDF | 10400, 10410, 10420, 10500, 10510, 10600, 10700, 25400 | `PDF` |
@@ -874,7 +874,7 @@ checked against that command in CI.
 | `half-md5` | Half MD5 | 5100 | - |
 | `ike-psk-md5` | IKE-PSK MD5 | 5300 | - |
 | `ike-psk-sha1` | IKE-PSK SHA1 | 5400 | - |
-| `netntlmv1` | NetNTLMv1 | 5500, 27000 | - |
+| `netntlmv1` | NetNTLMv1 | 5500, 27000 | `netntlm` |
 | `netntlmv2` | NetNTLMv2 | 5600, 27100 | `netntlmv2, ntlmv2-opencl` |
 | `cisco-ios4` | Cisco-IOS type 4 | 5700 | - |
 | `samsung-android` | Samsung Android | 5800 | - |

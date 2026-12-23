@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Build a synthetic BitLocker FVE volume with password and recovery VMKs."""
+"""Build synthetic BitLocker volumes: a password VMK (sample.img) and
+password and recovery VMKs (recovery.img), each with three metadata copies."""
 
 import struct
 from pathlib import Path
@@ -24,19 +25,40 @@ def vmk_entry(protection, salt, nonce, data):
     return struct.pack("<HHHH", 8 + len(value), 0, 8, 0) + value
 
 
-def main():
-    entries = vmk_entry(0x2000, PASSWORD_SALT, PASSWORD_NONCE, PASSWORD_DATA)
-    entries += vmk_entry(0x0800, RECOVERY_SALT, RECOVERY_NONCE, RECOVERY_DATA)
-    metadata = bytes(64)
-    metadata += struct.pack("<L", 112 + len(entries))
-    metadata += bytes(44)
-    metadata += entries
+BITLOCKER_GUID = bytes.fromhex("3b4da89280dd0e4d9e4eb1e3284eaed8")
+BLOCKS = (0x400, 0x1000, 0x1C00)
 
-    image = bytearray(4096)
-    image[0:11] = b"\0\0\0-FVE-FS-"
-    image[0xA0:0xA8] = struct.pack("<Q", 0x400)
-    image[0x400 : 0x400 + len(metadata)] = metadata
-    (HERE / "recovery.img").write_bytes(bytes(image))
+
+def metadata_block(entries):
+    """An FVE metadata block: block header, metadata header, entries."""
+    size = 112 + len(entries)
+    block = b"-FVE-FS-" + struct.pack("<HH", 0, 2) + bytes(4)
+    block += struct.pack("<QLL", 0x100000, 0, 16)
+    block += struct.pack("<QQQQ", *BLOCKS, 0x2000)
+    block += struct.pack("<LLLL", size, 1, 48, size)
+    block += bytes(range(0x80, 0x90))
+    block += bytes(16)
+    return block + entries
+
+
+def volume(entries):
+    """A Windows 7 BitLocker volume header with three metadata copies."""
+    image = bytearray(0x2000)
+    image[0:11] = b"\xeb\x58\x90-FVE-FS-"
+    image[11:14] = struct.pack("<HB", 512, 8)
+    image[0xA0:0xB0] = BITLOCKER_GUID
+    image[0xB0:0xC8] = struct.pack("<QQQ", *BLOCKS)
+    block = metadata_block(entries)
+    for offset in BLOCKS:
+        image[offset : offset + len(block)] = block
+    return bytes(image)
+
+
+def main():
+    password = vmk_entry(0x2000, PASSWORD_SALT, PASSWORD_NONCE, PASSWORD_DATA)
+    recovery = vmk_entry(0x0800, RECOVERY_SALT, RECOVERY_NONCE, RECOVERY_DATA)
+    (HERE / "sample.img").write_bytes(volume(password))
+    (HERE / "recovery.img").write_bytes(volume(password + recovery))
 
 
 if __name__ == "__main__":

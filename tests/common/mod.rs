@@ -730,7 +730,16 @@ pub const VECTORS: &[Vector] = &[
                 "::5V4T:ada06359242920a500000000000000000000000000000000:0556d5297b5daa70eaffde82ef99293a3f3bb59b7c9704ea:9c23f6c094853920"
             ),
         ],
-        john: &[],
+        john: &[
+            john!(
+                "netntlm",
+                "user::DOMAIN:ada06359242920a500000000000000000000000000000000:0556d5297b5daa70eaffde82ef99293a3f3bb59b7c9704ea:9c23f6c094853920"
+            ),
+            john!(
+                "netntlm",
+                "User::::bfccaf26128ec95f9999c9792f49434267a1d9b0ef89bffb:1122334455667788"
+            ),
+        ],
     },
     Vector {
         slug: "netntlmv2",
@@ -3297,7 +3306,10 @@ pub const VECTORS: &[Vector] = &[
                 "$RAR3$*1*ad56eb40219c9da2*834064ce*32*13*1*eb47b1abe17a1a75bce6c92ab1cef3f4126035ea95deaf08b3f32a0c7b8078e1*33"
             ),
         ],
-        john: &[],
+        john: &[john!(
+            "rar",
+            "$RAR3$*1*c47c5bef0bbd1e98*965f1453*48*47*1*c5e987f81d316d9dcfdb6a1b27105ce63fca2c594da5aa2f6fdf2f65f50f0d66314f8a09da875ae19d6c15636b65c815*30"
+        )],
     },
     Vector {
         slug: "cram-md5",

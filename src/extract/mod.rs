@@ -503,6 +503,42 @@ impl Artifact {
         &self.members
     }
 
+    /// The artifact with its primary cut to at most `limit` bytes, for
+    /// probes of line-oriented text formats: a cut file ends at its last
+    /// complete line, so a parser sees whole records only. Companions and
+    /// options are kept.
+    pub fn text_prefix(&self, limit: u64) -> io::Result<Self> {
+        let primary = self.primary();
+        let len = primary.len().min(limit);
+        let mut data = primary.read_vec(0, len)?;
+        if len < primary.len()
+            && let Some(end) = data.iter().rposition(|byte| *byte == b'\n')
+        {
+            data.truncate(end + 1);
+        }
+        let mut members: Vec<ArtifactMember> = self
+            .members
+            .iter()
+            .filter(|member| member.role != MemberRole::Primary)
+            .map(|member| ArtifactMember {
+                role: member.role.clone(),
+                source: Arc::clone(&member.source),
+            })
+            .collect();
+        members.insert(
+            0,
+            ArtifactMember {
+                role: MemberRole::Primary,
+                source: Arc::new(MemorySource::from(data)),
+            },
+        );
+        Ok(Self {
+            label: self.label.clone(),
+            members,
+            options: self.options.clone(),
+        })
+    }
+
     fn bounded(&self, budget: u64) -> Self {
         Self {
             label: self.label.clone(),
@@ -549,6 +585,22 @@ fn implicit_companion(path: &Path) -> Result<Option<FileSource>, String> {
 /// and would otherwise make detection proportional to the artifact size.
 const PROBE_BUDGET: u64 = 2 * 1024 * 1024;
 
+/// How much of a text artifact a probe reads: within the probe budget, with
+/// room left for companions.
+pub const TEXT_PROBE_PREFIX: u64 = 1024 * 1024;
+
+const BUDGET_EXCEEDED: &str = "probe read budget exceeded; use --type for a full scan";
+
+/// Whether an error comes from a probe reading past its budget, for probes
+/// that answer `Maybe` rather than `No` when the evidence lies further in.
+pub(crate) fn budget_exceeded(error: &ExtractError) -> bool {
+    match error {
+        ExtractError::Invalid(message) | ExtractError::Unsupported(message) => {
+            message.contains(BUDGET_EXCEEDED)
+        }
+    }
+}
+
 /// Read budget applied to one probe.
 struct ProbeSource {
     inner: Arc<dyn ReadAt>,
@@ -569,9 +621,7 @@ impl ProbeSource {
             .lock()
             .map_err(|_| io::Error::other("probe read budget lock is poisoned"))?;
         if bytes > *remaining {
-            return Err(io::Error::other(
-                "probe read budget exceeded; use --type for a full scan",
-            ));
+            return Err(io::Error::other(BUDGET_EXCEEDED));
         }
         *remaining -= bytes;
         Ok(())

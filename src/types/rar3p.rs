@@ -9,6 +9,8 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "RAR3-p",
     slug = "rar3p",
     hashcat = [23700, 23800],
+    john = ["rar"],
+    modes_fn = rar3p_modes,
 )]
 pub struct Rar3p {
     /// Header type
@@ -79,6 +81,24 @@ impl Parse for Rar3p {
             data: parse::decode_hex(fields[6].0, fields[6].1)?,
             check: parse::decode_hex_field::<1>(fields[7].0, fields[7].1, "check")?,
         })
+    }
+}
+
+/// Largest packed and unpacked sizes hashcat 23700 and 23800 take.
+const HASHCAT_PACK_MAX: u32 = 327_680;
+const HASHCAT_UNPACK_MAX: u32 = 655_360;
+const STORED: u8 = 0x30;
+
+/// hashcat 23700 takes stored files whose data is no larger than the packed
+/// stream and 23800 compressed ones, both within its size limits; John's
+/// `rar` format takes either.
+pub fn rar3p_modes(value: &Rar3p) -> Vec<crate::Mode> {
+    let fits = value.pack_size <= HASHCAT_PACK_MAX && value.unpack_size <= HASHCAT_UNPACK_MAX;
+    match value.check[0] {
+        STORED if fits && value.unpack_size <= value.pack_size => vec![crate::Mode::Hashcat(23700)],
+        STORED => Vec::new(),
+        _ if fits => vec![crate::Mode::Hashcat(23800)],
+        _ => Vec::new(),
     }
 }
 

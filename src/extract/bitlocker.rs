@@ -62,25 +62,43 @@ const BITLOCKER_GUIDS: [[u8; 16]; 2] = [
     ],
 ];
 
-fn known_volume_guid(source: &dyn ReadAt, offset: u64, guid_offset: usize) -> bool {
+const BITLOCKER_TO_GO_GUID: usize = 0;
+const BITLOCKER_GUID: usize = 1;
+
+fn guid_at(source: &dyn ReadAt, offset: u64, kind: usize) -> bool {
     let mut guid = [0u8; 16];
-    source
-        .read_exact_at(offset.saturating_add(guid_offset as u64), &mut guid)
-        .is_ok()
-        && BITLOCKER_GUIDS.contains(&guid)
+    source.read_exact_at(offset, &mut guid).is_ok() && guid == BITLOCKER_GUIDS[kind]
 }
 
-fn volume_signature(source: &dyn ReadAt, offset: u64) -> Option<usize> {
-    let mut header = [0u8; 16];
+/// The FVE metadata block offsets a volume header records, relative to the
+/// volume: three at 0xb0 after the BitLocker GUID (Windows 7 and later),
+/// three at 0x1b8 after the To Go GUID, or Vista's first block as a cluster
+/// number at 0x38.
+fn volume_metadata_offsets(source: &dyn ReadAt, offset: u64) -> Option<Vec<u64>> {
+    let mut header = [0u8; 0x1d0];
     source.read_exact_at(offset, &mut header).ok()?;
+    let offsets = |at: usize| -> Vec<u64> {
+        (0..3)
+            .filter_map(|index| u64_at(&header, at + index * 8))
+            .filter(|offset| *offset != 0)
+            .collect()
+    };
     if &header[3..11] == BITLOCKER {
-        (offset == 0 || matches!(header[13], 1 | 2) || known_volume_guid(source, offset, 0xa0))
-            .then_some(0xa0)
-    } else if &header[3..11] == BITLOCKER_TO_GO {
-        Some(0x1a8)
-    } else {
-        None
+        if guid_at(source, offset + 0xa0, BITLOCKER_GUID) {
+            return Some(offsets(0xb0));
+        }
+        let bytes_per_sector = u64::from(u16_at(&header, 11)?);
+        let sectors_per_cluster = u64::from(header[13]);
+        let cluster = u64_at(&header, 0x38)?;
+        let first = cluster
+            .checked_mul(bytes_per_sector)?
+            .checked_mul(sectors_per_cluster)?;
+        return (first != 0).then(|| vec![first]);
     }
+    if &header[3..11] == BITLOCKER_TO_GO && guid_at(source, offset + 0x1a8, BITLOCKER_TO_GO_GUID) {
+        return Some(offsets(0x1b8));
+    }
+    None
 }
 
 fn gpt_partition_offsets(source: &dyn ReadAt) -> Vec<u64> {
@@ -164,17 +182,17 @@ fn candidate_offsets(source: &dyn ReadAt) -> Vec<u64> {
     offsets
 }
 
-fn volumes<'a>(source: &'a dyn ReadAt) -> Vec<(Window<'a>, usize)> {
+/// A volume or region to read, and the metadata block offsets within it.
+type Candidate<'a> = (Window<'a>, Vec<u64>);
+
+fn volumes<'a>(source: &'a dyn ReadAt) -> Vec<Candidate<'a>> {
     let mut results = Vec::new();
     for offset in candidate_offsets(source) {
         if offset >= source.len() {
             continue;
         }
-        if let Some(guid_offset) = volume_signature(source, offset) {
-            results.push((
-                Window::new(source, offset, source.len() - offset),
-                guid_offset,
-            ));
+        if let Some(offsets) = volume_metadata_offsets(source, offset) {
+            results.push((Window::new(source, offset, source.len() - offset), offsets));
             if results.len() >= 16 {
                 break;
             }
@@ -183,11 +201,24 @@ fn volumes<'a>(source: &'a dyn ReadAt) -> Vec<(Window<'a>, usize)> {
     results
 }
 
-fn volumes_deep<'a>(source: &'a container::Container<'a>) -> Vec<(Window<'a>, usize)> {
+/// Whether a metadata block starts at `offset`: the signature, version 1
+/// (Vista) or 2, and a metadata size the header can hold.
+fn is_metadata_block(header: &[u8]) -> bool {
+    header.len() >= METADATA_HEADER
+        && &header[..8] == BITLOCKER
+        && matches!(u16_at(header, 10), Some(1 | 2))
+        && u32_at(header, 64)
+            .and_then(|size| usize::try_from(size).ok())
+            .is_some_and(|size| (METADATA_HEADER..=MAX_METADATA).contains(&size))
+}
+
+/// Metadata blocks anywhere in the data, for volumes not at a partition
+/// start, as bitlocker2john finds them.
+fn volumes_deep<'a>(source: &'a container::Container<'a>) -> Vec<Candidate<'a>> {
     const WINDOW: usize = 1 << 20;
-    const OVERLAP: usize = 16;
-    let mut results = Vec::new();
-    let mut buffer = vec![0u8; WINDOW + OVERLAP];
+    let overlap = METADATA_HEADER;
+    let mut offsets = Vec::new();
+    let mut buffer = vec![0u8; WINDOW + overlap];
     for (start, len) in source.data_ranges() {
         let end = start.saturating_add(len);
         let mut position = start;
@@ -201,33 +232,25 @@ fn volumes_deep<'a>(source: &'a container::Container<'a>) -> Vec<(Window<'a>, us
             if read == 0 {
                 break;
             }
-            for signature in [BITLOCKER, BITLOCKER_TO_GO] {
-                let guid_offset = if signature == BITLOCKER { 0xa0 } else { 0x1a8 };
-                for index in memchr::memmem::find_iter(&buffer[..read], signature) {
-                    let signature_offset = position + index as u64;
-                    if signature == BITLOCKER {
-                        let version = buffer.get(index + 10).copied().unwrap_or(0);
-                        if !matches!(version, 1 | 2) && signature_offset != 3 {
-                            continue;
-                        }
-                    }
-                    let volume_offset = signature_offset.saturating_sub(3);
-                    results.push((
-                        Window::new(source, volume_offset, source.len() - volume_offset),
-                        guid_offset,
-                    ));
-                    if results.len() >= 16 {
-                        return results;
-                    }
+            for index in memchr::memmem::find_iter(&buffer[..read], BITLOCKER) {
+                let mut header = [0u8; METADATA_HEADER];
+                let at = position + index as u64;
+                if source.read_exact_at(at, &mut header).is_ok() && is_metadata_block(&header) {
+                    offsets.push(at);
                 }
             }
-            if read <= OVERLAP {
+            if read <= overlap {
                 break;
             }
-            position += (read - OVERLAP) as u64;
+            position += (read - overlap) as u64;
         }
     }
-    results
+    offsets.sort_unstable();
+    offsets.dedup();
+    if offsets.is_empty() {
+        return Vec::new();
+    }
+    vec![(Window::new(source, 0, source.len()), offsets)]
 }
 
 fn scan_vmk(source: &dyn ReadAt) -> Vec<Recovery> {
@@ -297,7 +320,12 @@ fn stretched_salt(entry: &[u8]) -> Option<[u8; 16]> {
     Some(out)
 }
 
+/// The encrypted VMK: a 12-byte nonce, the 16-byte MAC and the 44-byte key
+/// entry, the layout John's format decrypts.
 fn aes_ccm(entry: &[u8]) -> Option<([u8; 12], [u8; 60])> {
+    if entry.len() != 72 {
+        return None;
+    }
     let nonce = entry.get(0..12)?;
     let payload = entry.get(12..72)?;
     let mut nonce_out = [0u8; 12];
@@ -406,22 +434,6 @@ fn parse_block(block: &[u8]) -> Result<Vec<Recovery>, ExtractError> {
     Ok(found)
 }
 
-fn metadata_offsets(source: &dyn ReadAt, guid_offset: usize) -> Result<Vec<u64>, ExtractError> {
-    let mut header = [0u8; 24];
-    source
-        .read_exact_at(guid_offset as u64, &mut header)
-        .map_err(|_| ExtractError::Invalid("truncated BitLocker volume header".to_owned()))?;
-    let mut offsets = Vec::new();
-    for index in 0..3 {
-        let offset = u64_at(&header, index * 8)
-            .ok_or_else(|| ExtractError::Invalid("truncated BitLocker header".to_owned()))?;
-        if offset != 0 {
-            offsets.push(offset);
-        }
-    }
-    Ok(offsets)
-}
-
 fn read_metadata(source: &dyn ReadAt, offset: u64) -> Result<Vec<u8>, ExtractError> {
     let mut header = [0u8; METADATA_HEADER];
     source
@@ -432,9 +444,9 @@ fn read_metadata(source: &dyn ReadAt, offset: u64) -> Result<Vec<u8>, ExtractErr
             ExtractError::Invalid("truncated BitLocker metadata header".to_owned())
         })?)
         .map_err(|_| ExtractError::Invalid("invalid BitLocker metadata size".to_owned()))?;
-    if !(METADATA_HEADER..=MAX_METADATA).contains(&size) {
+    if !is_metadata_block(&header) {
         return Err(ExtractError::Invalid(
-            "invalid BitLocker metadata size".to_owned(),
+            "no BitLocker metadata block at the recorded offset".to_owned(),
         ));
     }
     let mut block = vec![0u8; size];
@@ -447,7 +459,7 @@ fn read_metadata(source: &dyn ReadAt, offset: u64) -> Result<Vec<u8>, ExtractErr
 fn candidate_volumes<'a>(
     container: &'a container::Container<'a>,
     deep: bool,
-) -> Vec<(Window<'a>, usize)> {
+) -> Vec<Candidate<'a>> {
     let structured = volumes(container);
     if deep && structured.is_empty() {
         volumes_deep(container)
@@ -468,29 +480,35 @@ fn extract(artifact: &Artifact) -> Result<Vec<BitLocker>, ExtractError> {
     let mut recoveries = Vec::new();
     let mut parsed = 0;
     let mut last_error = None;
-    for (source, guid_offset) in &candidates {
-        let offsets = match metadata_offsets(source, *guid_offset) {
-            Ok(offsets) if !offsets.is_empty() => offsets,
-            Ok(_) => continue,
-            Err(error) => {
-                last_error = Some(error);
-                continue;
-            }
-        };
-        for offset in offsets {
+    for (source, recorded) in &candidates {
+        let mut offsets = recorded.clone();
+        let mut index = 0;
+        while index < offsets.len() {
+            let offset = offsets[index];
+            index += 1;
             match read_metadata(source, offset) {
-                Ok(block) => match parse_block(&block) {
-                    Ok(mut found) => {
-                        parsed += 1;
-                        recoveries.append(&mut found);
+                Ok(block) => {
+                    // Each block header records all three copies; a damaged
+                    // copy in the volume header still leaves the others.
+                    if !artifact.deep() {
+                        for at in [32, 40, 48] {
+                            if let Some(copy) = u64_at(&block, at).filter(|copy| *copy != 0)
+                                && !offsets.contains(&copy)
+                            {
+                                offsets.push(copy);
+                            }
+                        }
                     }
-                    Err(error) => last_error = Some(error),
-                },
+                    match parse_block(&block) {
+                        Ok(mut found) => {
+                            parsed += 1;
+                            recoveries.append(&mut found);
+                        }
+                        Err(error) => last_error = Some(error),
+                    }
+                }
                 Err(error) => last_error = Some(error),
             }
-        }
-        if !recoveries.is_empty() {
-            break;
         }
     }
     if recoveries.is_empty() {

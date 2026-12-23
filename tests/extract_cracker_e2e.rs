@@ -23,6 +23,12 @@
 //! hashcat = "SQLCIPHER*..."
 //! ```
 //!
+//! A `password` is the artifact's real password: the John check recovers it
+//! from the extracted hash with a one-word wordlist, which proves the
+//! extracted fields are the ones the format verifies, not only that they
+//! parse. A synthetic artifact whose payload is not real ciphertext sets
+//! `crack = false` and says why in `crack_reason`.
+//!
 //! Extractor options that the artifact cannot supply go in an `options`
 //! table, passed as `--opt NAME=VALUE`:
 //!
@@ -51,6 +57,7 @@ struct Case {
     options: Vec<(String, String)>,
     hashcat: Option<Vec<String>>,
     john: Option<Vec<String>>,
+    password: Option<String>,
 }
 
 fn resolve(base: &Path, value: &str) -> PathBuf {
@@ -212,6 +219,13 @@ fn parse_manifest(path: &Path) -> Vec<Case> {
             options: options(entry, &root),
             hashcat: hash_field(entry, &root, "hashcat"),
             john: hash_field(entry, &root, "john"),
+            password: entry
+                .get("crack")
+                .or_else(|| root.get("crack"))
+                .and_then(Value::as_bool)
+                .unwrap_or(true)
+                .then(|| string_field(entry, &root, "password"))
+                .flatten(),
         });
     }
     cases
@@ -227,6 +241,36 @@ fn artifact_cases() -> Vec<Case> {
         .iter()
         .flat_map(|path| parse_manifest(path))
         .collect()
+}
+
+/// A manifest whose artifact cannot be resolved (no `artifact`, and not
+/// exactly one candidate file in its directory) used to be skipped without
+/// a word, so its fixtures never reached a cracker.
+#[test]
+fn every_fixture_manifest_yields_an_e2e_case() {
+    let root = Path::new("tests/fixtures/artifacts");
+    let mut manifests = Vec::new();
+    collect_manifests(root, &mut manifests);
+    manifests.sort();
+    let mut silent = Vec::new();
+    for path in &manifests {
+        let text = fs::read_to_string(path).expect("manifest");
+        let root = toml::from_str::<Value>(&text).expect("manifest TOML");
+        let opted_out = |entry: &Value| entry.get("e2e").and_then(Value::as_bool) == Some(false);
+        let all_opted_out = opted_out(&root)
+            || root
+                .get("case")
+                .and_then(Value::as_array)
+                .is_some_and(|cases| cases.iter().all(opted_out));
+        if root.get("type").is_some() && !all_opted_out && parse_manifest(path).is_empty() {
+            silent.push(path.display().to_string());
+        }
+    }
+    assert!(
+        silent.is_empty(),
+        "manifests that yield no E2E case; name the `artifact`, list `[[case]]`s, or set `e2e = false` with `e2e_reason`:\n{}",
+        silent.join("\n")
+    );
 }
 
 fn hashcat_modes(case: &Case) -> Vec<u32> {
@@ -630,18 +674,77 @@ fn check_john(john: &Path, work: &Path, case: &Case, index: usize) -> Result<(),
 
     let stdout = String::from_utf8_lossy(&show.stdout);
     let declared = john_modes(case);
-    let found = declared
+    let Some(format) = declared
         .iter()
-        .any(|format| stdout.contains(&format!("\"label\":\"{format}\"")));
-    if !found {
+        .find(|format| stdout.contains(&format!("\"label\":\"{format}\"")))
+    else {
         return Err(format!(
             "John did not load `{}` as a declared format\ndeclared: {declared:?}\n{}",
             case.descriptor.slug,
             describe(&show)
         ));
+    };
+    match &case.password {
+        Some(password) => check_john_cracks(john, &path, format, password, case),
+        None => Ok(()),
     }
+}
 
-    Ok(())
+/// Loading a hash proves only its syntax. Recovering the fixture's known
+/// password proves the extracted fields are the ones the format verifies:
+/// a wrong offset, salt or MAC region loads fine and never cracks.
+fn check_john_cracks(
+    john: &Path,
+    hashes: &Path,
+    format: &str,
+    password: &str,
+    case: &Case,
+) -> Result<(), String> {
+    if format.contains("opencl") {
+        eprintln!("skipping crack check for `{format}`: OpenCL-only format");
+        return Ok(());
+    }
+    let wordlist = hashes.with_extension("words");
+    let pot = hashes.with_extension("pot");
+    fs::write(&wordlist, format!("{password}\n"))
+        .map_err(|error| format!("write {}: {error}", wordlist.display()))?;
+    let _ = fs::remove_file(&pot);
+    let format_arg = format!("--format={format}");
+    let pot_arg = format!("--pot={}", pot.display());
+    let mut crack = Command::new("timeout");
+    crack
+        .args(["300s"])
+        .arg(john)
+        .args([&format_arg, &pot_arg, "--no-log"])
+        .arg(format!("--wordlist={}", wordlist.display()))
+        .arg(format!(
+            "--session={}",
+            hashes.with_extension("session").display()
+        ))
+        .arg(hashes);
+    let cracked = common::timed_output(&mut crack)
+        .map_err(|error| format!("run john --wordlist: {error}"))?;
+    let mut show = Command::new(john);
+    show.args(["--show", &format_arg, &pot_arg]).arg(hashes);
+    let shown =
+        common::timed_output(&mut show).map_err(|error| format!("run john --show: {error}"))?;
+    let summary = String::from_utf8_lossy(&shown.stdout);
+    let left = summary
+        .lines()
+        .rev()
+        .find_map(|line| line.split(" cracked, ").nth(1))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|count| count.parse::<usize>().ok());
+    if left == Some(0) {
+        return Ok(());
+    }
+    Err(format!(
+        "John format `{format}` did not recover the fixture password for every `{}` hash from {}\n{}\n{}",
+        case.descriptor.slug,
+        case.artifact.display(),
+        summary.trim(),
+        describe(&cracked)
+    ))
 }
 
 fn worker_count(items: usize) -> usize {
@@ -692,62 +795,16 @@ where
 }
 
 const PENDING_E2E: &[&str] = &[
-    "android-backup",
-    "android-fde",
-    "apple-dmg",
-    "apple-secure-notes",
     "armory",
-    "bitcoin-wif",
-    "bitshares",
-    "bks",
     "blockchain",
-    "chap",
-    "cloudkeychain",
-    "dashlane",
-    "diskcryptor",
-    "eigrp",
     "ethereum-pbkdf2",
     "ethereum-presale",
     "ethereum-scrypt",
     "fernet",
-    "pgp",
-    "hsrp",
-    "iphone-passcode",
-    "itunes-backup",
     "jwt",
-    "krb4",
-    "krb5asrep-aes",
-    "krb5asrep23",
-    "krb5pa17",
-    "krb5pa18",
-    "krb5pa23",
-    "krb5tgs17",
-    "krb5tgs18",
-    "krb5tgs23",
-    "kwallet",
-    "luks-v1",
-    "luks-v2",
-    "mozilla-aes",
-    "mschapv2-naive",
-    "multibit",
-    "netntlmv1",
-    "netntlmv2",
     "odf",
-    "office",
     "office2016-sheetprotection",
-    "oldoffice",
-    "openbsd-softraid",
-    "openssl-enc",
-    "ospf-md5",
-    "pdf",
-    "pkcs12",
-    "pst",
     "pwsafe-v2",
-    "rar5",
-    "sappse",
-    "truecrypt",
-    "veracrypt",
-    "wpa-pmkid",
 ];
 
 fn manifest_has_tool(root: &Value, tool: &str) -> bool {

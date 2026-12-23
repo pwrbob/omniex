@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt};
 use crate::types::Pst;
 use crate::{HashType, HashValue};
 
@@ -81,29 +81,34 @@ fn header(data: &[u8]) -> Result<Header, ExtractError> {
 }
 
 fn collect(data: &[u8], values: &mut Vec<[u8; 4]>, seen: &mut HashSet<[u8; 4]>) {
-    let mut offset = 0;
-    while offset + PASSWORD_PROPERTY.len() + 4 <= data.len() {
-        if &data[offset..offset + PASSWORD_PROPERTY.len()] == PASSWORD_PROPERTY {
-            let value = u32::from_le_bytes([
-                data[offset + 4],
-                data[offset + 5],
-                data[offset + 6],
-                data[offset + 7],
-            ]);
-            let digest = value.to_be_bytes();
-            if value != 0 && value != u32::MAX && seen.insert(digest) {
-                values.push(digest);
-            }
+    for offset in memchr::memmem::find_iter(data, PASSWORD_PROPERTY) {
+        let Some(bytes) = data.get(offset + 4..offset + 8) else {
+            continue;
+        };
+        let value = u32::from_le_bytes(bytes.try_into().expect("four bytes"));
+        let digest = value.to_be_bytes();
+        if value != 0 && value != u32::MAX && seen.insert(digest) {
+            values.push(digest);
         }
-        offset += 1;
     }
 }
 
+fn read_header(source: &dyn ReadAt) -> Result<Header, ExtractError> {
+    let len = source.len().min(HEADER_SIZE as u64);
+    let data = source
+        .read_vec(0, len)
+        .map_err(|error| ExtractError::Invalid(format!("cannot read PST header: {error}")))?;
+    header(&data)
+}
+
+/// Scans the whole store for the password property in 1 MiB chunks that
+/// overlap by a record, decoding each chunk as well when the store uses
+/// compressible encryption, a byte-for-byte substitution.
 fn parse(artifact: &Artifact) -> Result<Vec<Pst>, ExtractError> {
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
-    let header = header(&data)?;
+    const CHUNK: u64 = 1 << 20;
+    const OVERLAP: u64 = 7;
+    let source = artifact.primary();
+    let header = read_header(source)?;
     if header.encryption == ENCRYPTION_HIGH {
         return Err(ExtractError::Unsupported(
             "PST high encryption requires a per-block key".to_owned(),
@@ -111,14 +116,25 @@ fn parse(artifact: &Artifact) -> Result<Vec<Pst>, ExtractError> {
     }
     let mut values = Vec::new();
     let mut seen = HashSet::new();
-
-    collect(&data, &mut values, &mut seen);
-    if header.encryption == ENCRYPTION_COMPRESSIBLE {
-        let decrypted = data
-            .iter()
-            .map(|byte| COMPRESSIBLE[*byte as usize])
-            .collect::<Vec<_>>();
-        collect(&decrypted, &mut values, &mut seen);
+    let mut offset = 0;
+    while offset < source.len() {
+        let chunk = source
+            .read_vec(offset, (source.len() - offset).min(CHUNK))
+            .map_err(|error| {
+                ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
+            })?;
+        collect(&chunk, &mut values, &mut seen);
+        if header.encryption == ENCRYPTION_COMPRESSIBLE {
+            let decoded: Vec<u8> = chunk
+                .iter()
+                .map(|byte| COMPRESSIBLE[*byte as usize])
+                .collect();
+            collect(&decoded, &mut values, &mut seen);
+        }
+        if (chunk.len() as u64) <= OVERLAP {
+            break;
+        }
+        offset += chunk.len() as u64 - OVERLAP;
     }
     if values.is_empty() {
         return Err(ExtractError::Unsupported(
@@ -135,12 +151,10 @@ impl Extractor for PstExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        let data = match artifact.primary().read_all() {
-            Ok(data) if !data.is_empty() => data,
-            Ok(_) => return Probe::No,
-            Err(error) => return Probe::maybe(format!("cannot read artifact: {error}")),
-        };
-        match header(&data) {
+        if artifact.primary().is_empty() {
+            return Probe::No;
+        }
+        match read_header(artifact.primary()) {
             Ok(header) if header.encryption == ENCRYPTION_HIGH => {
                 Probe::maybe("PST high encryption requires a per-block key")
             }

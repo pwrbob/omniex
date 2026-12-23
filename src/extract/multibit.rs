@@ -25,6 +25,10 @@ impl Extractor for MultibitKeyExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
+        let artifact = match artifact.text_prefix(super::TEXT_PROBE_PREFIX) {
+            Ok(prefix) => prefix,
+            Err(error) => return Probe::maybe(format!("cannot read artifact: {error}")),
+        };
         let data = match artifact.primary().read_all() {
             Ok(data) => data,
             Err(error) => return Probe::maybe(format!("cannot read artifact: {error}")),

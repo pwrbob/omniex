@@ -2,7 +2,7 @@
 
 use byteorder::{ByteOrder, LittleEndian};
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, bounded};
 use crate::types::Securezip;
 use crate::{HashType, HashValue};
 
@@ -40,8 +40,8 @@ fn parse_entry(data: &[u8], start: usize) -> Option<Securezip> {
     }
 
     let name = data.get(start + 30..start + 30 + name_len)?;
-    let _ = extra_len;
-    let offset = start.checked_add(30 + name_len)?;
+    // The decryption header starts the entry data, after the extra field.
+    let offset = start.checked_add(30 + name_len + extra_len)?;
     let mut position = offset;
 
     let iv_size = read_u16(data, position)? as usize;
@@ -103,20 +103,60 @@ fn parse_entry(data: &[u8], start: usize) -> Option<Securezip> {
     })
 }
 
-fn entries(data: &[u8]) -> Vec<Securezip> {
+/// Bytes from a local header through its decryption header: the fixed
+/// header, name and extra field (at most 2 * 64 KiB), and a decryption
+/// header with at most a 16-byte IV, 256 random bytes and the verifier.
+const ENTRY_WINDOW: u64 = 30 + 2 * 65_535 + 1024 + 65_535;
+
+fn entries(source: &dyn ReadAt) -> Result<Vec<Securezip>, ExtractError> {
     let mut hashes = Vec::new();
-    let mut offset = 0;
-    while let Some(position) = data[offset..]
-        .windows(LOCAL_HEADER.len())
-        .position(|window| window == LOCAL_HEADER)
-    {
-        let start = offset + position;
-        if let Some(hash) = parse_entry(data, start) {
+    for start in bounded::find_all(source, LOCAL_HEADER, "SecureZIP archive")? {
+        let window = (source.len() - start).min(ENTRY_WINDOW);
+        let Ok(data) = source.read_vec(start, window) else {
+            continue;
+        };
+        if let Some(hash) = parse_entry(&data, 0) {
             hashes.push(hash);
         }
-        offset = start + LOCAL_HEADER.len();
     }
-    hashes
+    Ok(hashes)
+}
+
+fn parse_at(source: &dyn ReadAt, start: u64) -> Option<Securezip> {
+    let window = source.len().checked_sub(start)?.min(ENTRY_WINDOW);
+    parse_entry(&source.read_vec(start, window).ok()?, 0)
+}
+
+/// Whether a strongly encrypted entry exists, from bounded reads: the
+/// central directory names each entry's local header, and an archive whose
+/// directory is itself encrypted still starts with its first entry.
+fn probe_entry(source: &dyn ReadAt) -> Result<bool, ExtractError> {
+    let io = |error: std::io::Error| {
+        ExtractError::Invalid(format!("cannot read SecureZIP archive: {error}"))
+    };
+    if let Some(directory) = super::pkzip::central_directory(source).map_err(io)? {
+        let mut position = directory.offset;
+        for _ in 0..directory.entries {
+            let Ok(header) = source.read_vec(position, 46) else {
+                break;
+            };
+            if !header.starts_with(b"PK\x01\x02") {
+                break;
+            }
+            let flags = LittleEndian::read_u16(&header[8..10]);
+            let lengths =
+                [28, 30, 32].map(|at| u64::from(LittleEndian::read_u16(&header[at..at + 2])));
+            let offset = u64::from(LittleEndian::read_u32(&header[42..46]));
+            if flags & FLAG_ENCRYPTED != 0 && parse_at(source, offset).is_some() {
+                return Ok(true);
+            }
+            position += 46 + lengths.iter().sum::<u64>();
+        }
+    }
+    let mut magic = [0u8; 4];
+    Ok(source.read_exact_at(0, &mut magic).is_ok()
+        && magic == *LOCAL_HEADER
+        && parse_at(source, 0).is_some())
 }
 
 impl Extractor for SecurezipExtractor {
@@ -125,22 +165,15 @@ impl Extractor for SecurezipExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        let data = match artifact.primary().read_all() {
-            Ok(data) => data,
-            Err(error) => return Probe::maybe(format!("cannot read artifact: {error}")),
-        };
-        if entries(&data).is_empty() {
-            Probe::No
-        } else {
-            Probe::yes("SecureZIP strong-encryption header")
+        match probe_entry(artifact.primary()) {
+            Ok(true) => Probe::yes("SecureZIP strong-encryption header"),
+            Ok(false) => Probe::No,
+            Err(error) => Probe::maybe(error.to_string()),
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let data = artifact.primary().read_all().map_err(|error| {
-            ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-        })?;
-        let hashes = entries(&data);
+        let hashes = entries(artifact.primary())?;
         if hashes.is_empty() {
             return Err(ExtractError::Unsupported(
                 "no SecureZIP strong-encryption entries found".to_owned(),

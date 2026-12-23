@@ -23,6 +23,10 @@ strong = (
     + verification
 )
 data = bytes(0x40 + i % 16 for i in range(48))
+# An extended-timestamp extra field: the decryption header starts the
+# entry data, after the extra field, as APPNOTE 7.2.3 places it.
+extra = struct.pack("<HHBI", 0x5455, 5, 1, 0x5F5E1000)
+payload = strong + data
 local = (
     struct.pack(
         "<4sHHHHHIIIHH",
@@ -33,14 +37,14 @@ local = (
         0,
         0,
         0x12345678,
-        len(data),
+        len(payload),
         0x64,
         len(name),
-        len(strong),
+        len(extra),
     )
     + name
-    + strong
-    + data
+    + extra
+    + payload
 )
 Path("archive.zip").write_bytes(local)
 Path("archive.hash").write_text(

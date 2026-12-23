@@ -2,7 +2,7 @@
 
 use lzma_rs::decompress::raw::LzmaProperties;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, bounded};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, bounded};
 use crate::types::SevenZip;
 use crate::{HashType, HashValue};
 
@@ -32,6 +32,24 @@ const AES: &[u8] = &[0x06, 0xf1, 0x07, 0x01];
 /// The header lists names, sizes, attributes, and CRCs, so even archives
 /// with hundreds of thousands of entries stay well below this.
 const ENCODED_HEADER_LIMIT: u64 = 64 * 1024 * 1024;
+/// The signature is searched for in the first MiB, which covers
+/// self-extracting stubs.
+const SIGNATURE_WINDOW: u64 = 1 << 20;
+/// Encrypted folders larger than this are emitted in 7z2john's truncated
+/// form when AES padding allows John's padding check.
+const MAX_INLINE: u64 = 64 * 1024 * 1024;
+const TRUNCATED: u8 = 128;
+
+fn read(
+    source: &dyn ReadAt,
+    offset: usize,
+    len: usize,
+    what: &str,
+) -> Result<Vec<u8>, ExtractError> {
+    source
+        .read_vec(offset as u64, len as u64)
+        .map_err(|_| ExtractError::Invalid(format!("truncated 7-Zip {what}")))
+}
 
 struct Cursor<'a> {
     data: &'a [u8],
@@ -605,7 +623,7 @@ fn decode_lzma(
 
 fn decode_encoded_header(
     streams: &StreamsInfo,
-    data: &[u8],
+    source: &dyn ReadAt,
     base: usize,
 ) -> Result<Vec<u8>, ExtractError> {
     let pack = streams.pack.as_ref().ok_or_else(|| {
@@ -629,10 +647,13 @@ fn decode_encoded_header(
     })?;
     let size = usize::try_from(size)
         .map_err(|_| ExtractError::Unsupported("7-Zip encoded header is too large".to_owned()))?;
-    let input = start
-        .checked_add(size)
-        .and_then(|end| data.get(start..end))
-        .ok_or_else(|| ExtractError::Invalid("truncated 7-Zip encoded header".to_owned()))?;
+    if size as u64 > ENCODED_HEADER_LIMIT {
+        return Err(bounded::exceeds(
+            "7-Zip encoded header",
+            ENCODED_HEADER_LIMIT,
+        ));
+    }
+    let input = &read(source, start, size, "encoded header")?;
     let unpacked_size = folder_unpack_size(unpack, 0);
     if unpacked_size > ENCODED_HEADER_LIMIT {
         return Err(bounded::exceeds(
@@ -655,22 +676,20 @@ fn decode_encoded_header(
     }
 }
 
-fn archive_streams(data: &[u8]) -> Result<(StreamsInfo, usize), ExtractError> {
-    let (data, outer) = if data.starts_with(SIGNATURE) {
-        (data, 0)
-    } else {
-        let offset = data
-            .windows(SIGNATURE.len())
-            .position(|window| window == SIGNATURE)
-            .ok_or_else(|| ExtractError::Unsupported("no 7-Zip signature found".to_owned()))?;
-        (&data[offset..], offset)
-    };
-    if data.len() < 32 {
+fn archive_streams(source: &dyn ReadAt) -> Result<(StreamsInfo, usize), ExtractError> {
+    let search = bounded::Prefix::new(source, SIGNATURE_WINDOW + SIGNATURE.len() as u64);
+    let outer = bounded::find_all(&search, SIGNATURE, "7-Zip archive")?
+        .first()
+        .copied()
+        .ok_or_else(|| ExtractError::Unsupported("no 7-Zip signature found".to_owned()))?;
+    let outer = usize::try_from(outer).expect("signature within the file");
+    if source.len() < outer as u64 + 32 {
         return Err(ExtractError::Unsupported(
             "truncated 7-Zip archive".to_owned(),
         ));
     }
-    let mut cursor = Cursor::new(data);
+    let start = read(source, outer, 32, "archive")?;
+    let mut cursor = Cursor::new(&start);
     cursor.position = 8;
     cursor.uint32()?;
     let next_header_offset = cursor.uint64()?;
@@ -678,15 +697,14 @@ fn archive_streams(data: &[u8]) -> Result<(StreamsInfo, usize), ExtractError> {
     cursor.uint32()?;
 
     let header_offset = next_header_offset
-        .checked_add(32)
+        .checked_add(32 + outer as u64)
         .and_then(|offset| usize::try_from(offset).ok())
         .ok_or_else(|| ExtractError::Invalid("7-Zip header offset".to_owned()))?;
     let header_size = usize::try_from(next_header_size)
-        .map_err(|_| ExtractError::Invalid("7-Zip header size".to_owned()))?;
-    let header = header_offset
-        .checked_add(header_size)
-        .and_then(|end| data.get(header_offset..end))
-        .ok_or_else(|| ExtractError::Invalid("truncated 7-Zip header".to_owned()))?;
+        .ok()
+        .filter(|size| *size as u64 <= ENCODED_HEADER_LIMIT)
+        .ok_or_else(|| ExtractError::Invalid("7-Zip header size".to_owned()))?;
+    let header = &read(source, header_offset, header_size, "header")?;
     let mut header_cursor = Cursor::new(header);
     let id = header_cursor.id()?;
     let streams = if id == [HEADER] {
@@ -702,7 +720,7 @@ fn archive_streams(data: &[u8]) -> Result<(StreamsInfo, usize), ExtractError> {
         if encrypted {
             encoded
         } else {
-            let decoded = decode_encoded_header(&encoded, data, 32)?;
+            let decoded = decode_encoded_header(&encoded, source, outer + 32)?;
             let mut decoded_cursor = Cursor::new(&decoded);
             let decoded_id = decoded_cursor.id()?;
             if decoded_id != [HEADER] {
@@ -858,8 +876,10 @@ fn coder_fields(coders: &[Coder]) -> Option<(u8, String)> {
     Some(((preprocessor << 4) | compressor, fields))
 }
 
-fn hashes(data: &[u8]) -> Result<Vec<SevenZip>, ExtractError> {
-    let (streams, base) = archive_streams(data)?;
+/// The AES-encrypted folders of the archive. The probe passes
+/// `with_data = false` and reads no ciphertext.
+fn hashes(source: &dyn ReadAt, with_data: bool) -> Result<Vec<SevenZip>, ExtractError> {
+    let (streams, base) = archive_streams(source)?;
     let pack = streams
         .pack
         .ok_or_else(|| ExtractError::Unsupported("7-Zip archive has no pack info".to_owned()))?;
@@ -912,10 +932,9 @@ fn hashes(data: &[u8]) -> Result<Vec<SevenZip>, ExtractError> {
         let data_offset_usize = usize::try_from(data_offset).map_err(|_| {
             ExtractError::Unsupported("7-Zip stream offset is too large".to_owned())
         })?;
-        let ciphertext = data
-            .get(data_offset_usize..data_offset_usize + data_size_usize)
-            .ok_or_else(|| ExtractError::Invalid("truncated 7-Zip stream".to_owned()))?
-            .to_vec();
+        if data_offset.saturating_add(data_size) > source.len() {
+            return Err(ExtractError::Invalid("truncated 7-Zip stream".to_owned()));
+        }
 
         // The folder's own CRC covers its single file; otherwise the CRC and
         // length are those of the folder's first file.
@@ -936,20 +955,46 @@ fn hashes(data: &[u8]) -> Result<Vec<SevenZip>, ExtractError> {
         let unpacked_size = coder_output_size(&unpack, folder_index, aes_index);
         let attributes = aes_attributes(&folder.coders[aes_index].attributes)?;
 
-        let mut data_field = crate::format::hex(&ciphertext);
-        if data_type != 0 {
-            let crc_len = substreams
-                .as_ref()
-                .and_then(|substreams| {
-                    let file = substreams.first_file.get(folder_index).copied().flatten()?;
-                    substreams.unpack_sizes.get(file).copied()
-                })
-                .unwrap_or(folder_size);
-            data_field.push('$');
-            data_field.push_str(&crc_len.to_string());
-            data_field.push('$');
-            data_field.push_str(&coder_attributes);
-        }
+        let mut iv = crate::format::hex(attributes.iv);
+        let mut data_type = data_type;
+        let mut data_size = data_size;
+        let mut unpacked_size = unpacked_size;
+        // Like 7z2john, a folder too large to embed keeps only its last two
+        // AES blocks, which John checks through the padding; that needs at
+        // least four padding bytes.
+        let truncated = data_size > MAX_INLINE && data_size.saturating_sub(unpacked_size) > 3;
+        let data_field = if !with_data {
+            String::new()
+        } else if truncated {
+            let tail = read(
+                source,
+                data_offset_usize + data_size_usize - 32,
+                32,
+                "stream",
+            )?;
+            iv = crate::format::hex(&tail[..16]);
+            data_type = TRUNCATED;
+            data_size = 16;
+            unpacked_size %= 16;
+            crate::format::hex(&tail[16..])
+        } else {
+            let ciphertext = read(source, data_offset_usize, data_size_usize, "stream")?;
+            let mut field = crate::format::hex(&ciphertext);
+            if data_type != 0 {
+                let crc_len = substreams
+                    .as_ref()
+                    .and_then(|substreams| {
+                        let file = substreams.first_file.get(folder_index).copied().flatten()?;
+                        substreams.unpack_sizes.get(file).copied()
+                    })
+                    .unwrap_or(folder_size);
+                field.push('$');
+                field.push_str(&crc_len.to_string());
+                field.push('$');
+                field.push_str(&coder_attributes);
+            }
+            field
+        };
 
         hashes.push(SevenZip {
             data_type,
@@ -957,7 +1002,7 @@ fn hashes(data: &[u8]) -> Result<Vec<SevenZip>, ExtractError> {
             salt_size: attributes.salt_size,
             salt: crate::format::hex(&attributes.salt),
             iv_size: attributes.iv_size,
-            iv: crate::format::hex(attributes.iv),
+            iv,
             crc,
             data_size: u32::try_from(data_size).unwrap_or(u32::MAX),
             unpacked_size: u32::try_from(unpacked_size).unwrap_or(u32::MAX),
@@ -978,21 +1023,14 @@ impl Extractor for SevenZipExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        let data = match artifact.primary().read_all() {
-            Ok(data) => data,
-            Err(error) => return Probe::maybe(format!("cannot read artifact: {error}")),
-        };
-        match hashes(&data) {
+        match hashes(artifact.primary(), false) {
             Ok(hashes) if !hashes.is_empty() => Probe::yes("7-Zip AES coder"),
             _ => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let data = artifact.primary().read_all().map_err(|error| {
-            ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-        })?;
-        let hashes = hashes(&data)?;
+        let hashes = hashes(artifact.primary(), true)?;
         if hashes.is_empty() {
             return Err(ExtractError::Unsupported(
                 "no AES-encrypted 7-Zip streams found".to_owned(),

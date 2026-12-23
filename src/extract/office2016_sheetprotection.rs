@@ -1,11 +1,11 @@
 //! MS Office 2016 worksheet protection extraction.
 
-use std::io::{Cursor, Read};
+use std::io::Read;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, bounded};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, bounded};
 use crate::types::Office2016Sheetprotection;
 use crate::{HashType, HashValue};
 
@@ -291,8 +291,8 @@ impl Scanner {
     }
 }
 
-fn hashes(data: Vec<u8>, limit: u64) -> Result<Vec<Office2016Sheetprotection>, ExtractError> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(data))
+fn hashes(source: &dyn ReadAt, limit: u64) -> Result<Vec<Office2016Sheetprotection>, ExtractError> {
+    let mut archive = zip::ZipArchive::new(bounded::SourceReader::new(source))
         .map_err(|error| ExtractError::Invalid(format!("invalid Office ZIP: {error}")))?;
     let mut remaining = limit;
     let mut hashes = Vec::new();
@@ -338,21 +338,29 @@ impl Extractor for Office2016SheetprotectionExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        let data = match artifact.primary().read_all() {
-            Ok(data) => data,
-            Err(error) => return Probe::maybe(format!("cannot read artifact: {error}")),
+        let source = artifact.primary();
+        let Ok(archive) = zip::ZipArchive::new(bounded::SourceReader::new(source)) else {
+            return Probe::No;
         };
-        match hashes(data, WORKSHEET_SCAN_LIMIT) {
+        if !archive
+            .file_names()
+            .filter_map(Result::ok)
+            .any(|name| name.starts_with("xl/worksheets/") && name.ends_with(".xml"))
+        {
+            return Probe::No;
+        }
+        match hashes(source, WORKSHEET_SCAN_LIMIT) {
             Ok(hashes) if !hashes.is_empty() => Probe::yes("Office worksheet SHA-512 protection"),
-            _ => Probe::No,
+            Ok(_) => Probe::No,
+            Err(error) if super::budget_exceeded(&error) => {
+                Probe::maybe("workbook too large to scan its worksheets while probing")
+            }
+            Err(_) => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let data = artifact.primary().read_all().map_err(|error| {
-            ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-        })?;
-        let hashes = hashes(data, WORKSHEET_SCAN_LIMIT)?;
+        let hashes = hashes(artifact.primary(), WORKSHEET_SCAN_LIMIT)?;
         if hashes.is_empty() {
             return Err(ExtractError::Unsupported(
                 "no SHA-512 sheet protection records found".to_owned(),
@@ -369,8 +377,11 @@ impl Extractor for Office2016SheetprotectionExtractor {
 mod tests {
     use std::io::Write;
 
+    use std::io::Cursor;
+
     use zip::write::SimpleFileOptions;
 
+    use super::super::MemorySource;
     use super::*;
 
     const PROTECTION: &str = r#"sheetProtection algorithmName="SHA-512" hashValue="QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9gYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1+fw==" saltValue="AQIDBAUGBwgJCgsMDQ4PEA==" spinCount="100000""#;
@@ -432,15 +443,17 @@ mod tests {
         xml.extend_from_slice(format!("<{PROTECTION}/></worksheet>").as_bytes());
         let data = workbook(&xml);
 
-        assert_eq!(hashes(data.clone(), xml.len() as u64).unwrap().len(), 1);
+        let data = MemorySource::from(data);
+        assert_eq!(hashes(&data, xml.len() as u64).unwrap().len(), 1);
         assert_eq!(
-            hashes(data, 1024).unwrap_err(),
+            hashes(&data, 1024).unwrap_err(),
             ExtractError::Invalid("worksheet XML exceeds 1024 bytes".to_owned())
         );
     }
 
     #[test]
     fn worksheet_scan_rejects_unterminated_markup() {
-        assert!(hashes(workbook(b"<worksheet><!-- open"), 1024).is_err());
+        let data = MemorySource::from(workbook(b"<worksheet><!-- open"));
+        assert!(hashes(&data, 1024).is_err());
     }
 }

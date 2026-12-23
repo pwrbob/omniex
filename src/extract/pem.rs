@@ -321,6 +321,11 @@ impl Extractor for PemExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
+        let artifact = match artifact.text_prefix(omniex::extract::TEXT_PROBE_PREFIX) {
+            Ok(prefix) => prefix,
+            Err(error) => return Probe::maybe(format!("cannot read artifact: {error}")),
+        };
+        let artifact = &artifact;
         match parts_from_artifact(artifact) {
             Ok(parts) if parts.iter().any(john_compatible) => {
                 let part = parts.first().expect("non-empty parts");

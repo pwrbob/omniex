@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt};
 use crate::types::Pdf;
 use crate::{HashType, HashValue};
 
@@ -531,17 +531,63 @@ fn convert_dictionary(entries: &[(Vec<u8>, Value)], id: &[u8]) -> Result<Pdf, Ex
     })
 }
 
+/// How much of each end of a large PDF the probe reads. The trailer and
+/// cross-reference stream, which name the encryption dictionary, are at the
+/// end; a linearized file repeats them in its first-page trailer.
+const PROBE_WINDOW: u64 = 768 * 1024;
+
+fn has_header(data: &[u8]) -> bool {
+    data[..data.len().min(1024)]
+        .windows(5)
+        .any(|window| window == b"%PDF-")
+}
+
 fn parse(artifact: &Artifact) -> Result<Vec<Pdf>, ExtractError> {
     let data = artifact.primary().read_all().map_err(|error| {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
     })?;
-    if !data[..data.len().min(1024)]
-        .windows(5)
-        .any(|window| window == b"%PDF-")
-    {
+    if !has_header(&data) {
         return Err(ExtractError::Unsupported(NOT_PDF.to_owned()));
     }
-    let dictionaries = find_encryption_dictionaries(&data);
+    parse_data(&data)
+}
+
+/// Parses the whole document when it fits the probe window, and otherwise
+/// its first and last `PROBE_WINDOW` bytes.
+fn parse_for_probe(source: &dyn ReadAt) -> Result<Vec<Pdf>, ExtractError> {
+    let read = |offset: u64, len: u64| {
+        source
+            .read_vec(offset, len)
+            .map_err(|error| ExtractError::Invalid(format!("cannot read PDF: {error}")))
+    };
+    let len = source.len();
+    let head = read(0, len.min(1024))?;
+    if !has_header(&head) {
+        return Err(ExtractError::Unsupported(NOT_PDF.to_owned()));
+    }
+    if len <= 2 * PROBE_WINDOW {
+        return parse_data(&read(0, len)?);
+    }
+    let mut data = read(0, PROBE_WINDOW)?;
+    data.extend_from_slice(b"\n\n");
+    data.extend(read(len - PROBE_WINDOW, PROBE_WINDOW)?);
+    match parse_data(&data) {
+        Ok(hashes) => Ok(hashes),
+        Err(ExtractError::Unsupported(reason))
+            if reason == MISSING_STANDARD
+                && data.windows(8).any(|window| window == b"/Encrypt") =>
+        {
+            Err(ExtractError::Invalid(
+                "encrypted PDF whose encryption dictionary lies beyond the part the probe reads"
+                    .to_owned(),
+            ))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn parse_data(data: &[u8]) -> Result<Vec<Pdf>, ExtractError> {
+    let dictionaries = find_encryption_dictionaries(data);
     let standard = dictionaries
         .iter()
         .filter(|(filter, _)| filter.as_deref() == Some(b"Standard".as_slice()))
@@ -553,7 +599,7 @@ fn parse(artifact: &Artifact) -> Result<Vec<Pdf>, ExtractError> {
             None => MISSING_STANDARD.to_owned(),
         }));
     }
-    let id = document_id(&data)
+    let id = document_id(data)
         .ok_or_else(|| ExtractError::Invalid("PDF trailer has no document ID".to_owned()))?;
 
     let mut seen = HashSet::new();
@@ -611,7 +657,7 @@ impl Extractor for PdfExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match parse(artifact) {
+        match parse_for_probe(artifact.primary()) {
             Ok(hashes) if !hashes.is_empty() => Probe::yes("PDF Standard encryption dictionary"),
             Ok(_) => Probe::No,
             Err(ExtractError::Unsupported(reason))

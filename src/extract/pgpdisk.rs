@@ -17,7 +17,7 @@ fn parse(artifact: &Artifact) -> Result<Extracted, ExtractError> {
     let header_len = usize::try_from(source.len().min(4096)).expect("header length");
     source
         .read_exact_at(0, &mut data[..header_len])
-        .map_err(|error| ExtractError::Invalid(format!("cannot read DMG: {error}")))?;
+        .map_err(|error| ExtractError::Invalid(format!("cannot read PGP Virtual Disk: {error}")))?;
     let mut header = None;
     for offset in 0..data.len().saturating_sub(MAIN_SIZE) {
         if &data[offset..offset + 4] == b"PGPd" && &data[offset + 4..offset + 8] == b"MAIN" {
@@ -33,6 +33,12 @@ fn parse(artifact: &Artifact) -> Result<Extracted, ExtractError> {
         return Err(ExtractError::Unsupported(
             "unsupported PGP Virtual Disk algorithm".to_owned(),
         ));
+    }
+    let major = data[offset + 32];
+    if !matches!(major, 6 | 7) {
+        return Err(ExtractError::Unsupported(format!(
+            "unsupported PGP Virtual Disk version {major}"
+        )));
     }
     let next = LittleEndian::read_u64(&data[offset + 16..offset + 24]);
     let salt = &data[offset + 64..offset + 80];
