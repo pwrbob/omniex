@@ -4819,6 +4819,64 @@ pub const VECTORS: &[Vector] = &[
         john: &[john!("md5ns", "admin$nMjFM0rdC9iOc+xIFsGEm3LtAeGZhn")],
     },
     Vector {
+        slug: "dragonfly-crypt",
+        hashcat: &[],
+        john: &[
+            john!(
+                "dragonfly3-32",
+                "$3$z$EBG66iBCGfUfENOfqLUH/r9xQxI1cG373/hRop6j.oWs"
+            ),
+            john!(
+                "dragonfly3-64",
+                "$3$z$sNV7KLtLxvJRsj2MfBtGZFuzXP3CECITaFq/rvsy.Y.Q"
+            ),
+            john!(
+                "dragonfly4-32",
+                "$4$7E48ul$K4u43llx1P184KZBoILl2hnFLBHj6.486TtxWA.EA1pLZuQS7P5k0LQqyEULux47.5vttDbSo/Cbpsez.AUI"
+            ),
+            john!(
+                "dragonfly4-64",
+                "$4$7E48ul$9or6.L/T.iChtPIGY4.vIgdYEmMkTW7Ru4OJxtGJtonCQo.wu3.bS4UPlUc2B8CAfGo1Oi5PgQvfhzNQ.A8v"
+            ),
+        ],
+    },
+    Vector {
+        slug: "encdatavault-md5",
+        hashcat: &[],
+        john: &[
+            john!(
+                "ENCDataVault-MD5",
+                "$encdv$1$1$ae07a8354f6fe3ca$a6066363d7cfc05e"
+            ),
+            john!(
+                "ENCDataVault-MD5",
+                "$encdv$3$1$75c97f784cad5027$c58e34a9a3fcbf33$6fa3c4085acadda7c94589fe3dd8209d59a79b0ea659c4af51861f659c2d6cc645dab7c821c2cc0e8da97ce66e9be779fcf8fc33c1250aee2cd46e08a3864763a5c7f790c9965376a36fbf3b1c8b944d096e3bbe586a952f9fab5ee2f1c1ca7d2cd06ff357bb397c3eb1da66c5562998411c0b2dff04860e6f6adf818c853941"
+            ),
+        ],
+    },
+    Vector {
+        slug: "encdatavault-pbkdf2",
+        hashcat: &[],
+        john: &[
+            john!(
+                "ENCDataVault-PBKDF2",
+                "$encdv-pbkdf2$1$1$eb012112b3561e6e$01c7dca58660d6ae$32$9b1c17f7a467cf4d13b73dfd3ce12b3dd51cb980cc1f0ccfad4e47e9c9f3d774$100000"
+            ),
+            john!(
+                "ENCDataVault-PBKDF2",
+                "$encdv-pbkdf2$3$4$4f1d3889c629968c$e8b68bb804b94a23$32$fa79c83e85a41973799522f525e1316ca07ab663def47b816da76205dc1e3e80$100000$0443baa02c7e00870a24f0c16ff0454c56ad079e334bb6fb52bf39de56485dc07f4827d8d83b6f3bf135062e2869d58b8ade04db0716c75d2519797cdbb1d9d75ffe3fc156edfd3bb95747fc0286c149c3c90da8a4b4cdf11838b680b6e9b26da3a0c93f29f8bff6e70f07e6077cda620f7b808793dc127395a11bfc068f1895"
+            ),
+        ],
+    },
+    Vector {
+        slug: "epi",
+        hashcat: &[],
+        john: &[john!(
+            "EPI",
+            "0x5F1D84A6DE97E2BEFB637A3CB5318AFEF0750B856CF1836BD1D4470175BE 0x4D5EFDFA143EDF74193076F174AC47CEBF2F417F"
+        )],
+    },
+    Vector {
         slug: "monero",
         hashcat: &[],
         john: &[john!(

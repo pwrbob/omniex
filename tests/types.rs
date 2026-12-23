@@ -871,6 +871,71 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidCharacter,
         ),
         (
+            "dragonfly-crypt".into(),
+            "$3$123456789$EBG66iBCGfUfENOfqLUH/r9xQxI1cG373/hRop6j.oWs".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "dragonfly-crypt".into(),
+            "$3$z$EBG66iBCGfUfENOfqLUH/r9xQxI1cG373/hRop6j.oW".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "dragonfly-crypt".into(),
+            "$3$z$EBG66iBCGfUfENOfqLUH/r9xQxI1cG373/hRop6j.oW!".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "dragonfly-crypt".into(),
+            "$5$z$EBG66iBCGfUfENOfqLUH/r9xQxI1cG373/hRop6j.oWs".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "encdatavault-md5".into(),
+            "$encdv$2$1$ae07a8354f6fe3ca$a6066363d7cfc05e".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "encdatavault-md5".into(),
+            "$encdv$1$5$ae07a8354f6fe3ca$a6066363d7cfc05e".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "encdatavault-md5".into(),
+            "$encdv$1$1$ae07a8354f6fe3ca$a606".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "encdatavault-md5".into(),
+            "$encdv$1$1$ae07a8354f6fe3ca$a6066363d7cfc05e$00".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "encdatavault-md5".into(),
+            "$encdv$3$1$ae07a8354f6fe3ca$a6066363d7cfc05e".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "encdatavault-pbkdf2".into(),
+            "$encdv-pbkdf2$1$1$eb012112b3561e6e$01c7dca58660d6ae$4$9b1c$100000".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "encdatavault-pbkdf2".into(),
+            "$encdv-pbkdf2$1$1$eb012112b3561e6e$01c7dca58660d6ae$2$9b1c$-1".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "epi".into(),
+            "0x5F1D84A6DE97E2BEFB637A3CB5318AFEF0750B856CF1836BD1D4470175BE 0x4D5EFDFA".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "epi".into(),
+            "0x5F1D84A6DE97E2BEFB637A3CB5318AFEF0750B856CF1836BD1D4470175BE_0x4D5EFDFA143EDF74193076F174AC47CEBF2F417F".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
             "krb5tgs23".into(),
             "$krb5tgs$23$user$realm$00$00".into(),
             ParseErrorKind::InvalidCharacter,
@@ -2070,6 +2135,7 @@ fn fixed_offset_john_forms_reject_a_multibyte_character_at_a_field_boundary() {
     for (slug, format) in [
         ("axcrypt-sha1", "Raw-SHA1-AxCrypt"),
         ("truecrypt", "tc_ripemd160"),
+        ("epi", "EPI"),
     ] {
         let descriptor = registry::by_slug(slug).expect("registered");
         let vector = vector_for(descriptor).expect("vector");

@@ -59,7 +59,7 @@ version is zero, a minor release may change the CLI or a serialization.
   length, no longer to both, and AS/400 DES, DCC2, bcrypt, BitLocker, DPAPI,
   KeePass, HMAC, iTunes backup, PKZIP, RAKP and SHA-3 restrictions apply.
 - The README's John badge counts the pinned John build's formats that omniex
-  can name (279 of 286) instead of the labels omniex declares, which always
+  can name (286 of 286) instead of the labels omniex declares, which always
   showed full coverage.
 - John formats for hashes omniex already parses: `HAVAL-128-4` and
   `HAVAL-256-3`, `Tiger`, `ripemd-128` and `ripemd-160`, `skein-256`,
@@ -87,6 +87,11 @@ version is zero, a minor release may change the CLI or a serialization.
   SHA-512 and Whirlpool prefixes John does not use, is gone.
 - `#[derive(HashType)]` accepts `Option<T>` fields, described as empty when
   unset.
+- New John-only types: `dragonfly-crypt` (DragonFly BSD `$3$` and `$4$`,
+  offered to both of John's 32-bit and 64-bit formats, since the hash does not
+  say which build wrote it), `encdatavault-md5` and `encdatavault-pbkdf2`
+  (ENCSecurity DataVault), and `epi` (EPiServer SID). Every format of the
+  pinned John build that describes a hash is now named (286 of 286).
 
 ## [0.2.4] - 2026-12-14
 
