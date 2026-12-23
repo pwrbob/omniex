@@ -15,7 +15,7 @@ that understands both hashcat and John the Ripper serializations.
 ![Rust 1.90](https://img.shields.io/badge/rust-1.90%2B-dea584)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
-![John formats](https://img.shields.io/badge/John_formats-279%2F286-1f6feb)
+![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-208%2F208-8957e5)
 ![exact extractors](https://img.shields.io/badge/exact_extractors-186%2F239-8957e5)
 ![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
@@ -26,7 +26,7 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 [`EXTRACTION.md`](EXTRACTION.md); hash type and mode coverage is enforced by the
 registry and its conformance vectors.
 
-- Over 500 hash types covering 720 hashcat modes and 286 John labels.
+- Over 500 hash types covering 720 hashcat modes and 293 John labels.
 - 239 extractors for 208 artifact formats, 186 of which recognise their input
   without being told the type.
 - 623 pinned external files across 65 formats extracted in CI from 23 upstream
@@ -774,6 +774,10 @@ checked against that command in CI.
 | `leet` | leet | - | `leet` |
 | `md5ns` | md5ns | - | `md5ns` |
 | `monero` | Monero | - | `Monero` |
+| `dragonfly-crypt` | DragonFly BSD SHA-2 crypt | - | `dragonfly3-32, dragonfly3-64, dragonfly4-32, dragonfly4-64` |
+| `encdatavault-md5` | ENCSecurity DataVault (MD5) | - | `ENCDataVault-MD5` |
+| `encdatavault-pbkdf2` | ENCSecurity DataVault (PBKDF2) | - | `ENCDataVault-PBKDF2` |
+| `epi` | EPiServer SID | - | `EPI` |
 | `net-ah` | NetAH | - | `net-ah` |
 | `net-md5` | NetMD5 | - | `net-md5` |
 | `net-sha1` | NetSHA1 | - | `net-sha1` |
