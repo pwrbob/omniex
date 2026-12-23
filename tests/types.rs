@@ -2066,6 +2066,27 @@ fn fixed_offset_types_reject_a_multibyte_character_at_a_field_boundary() {
 }
 
 #[test]
+fn fixed_offset_john_forms_reject_a_multibyte_character_at_a_field_boundary() {
+    for (slug, format) in [("axcrypt-sha1", "Raw-SHA1-AxCrypt")] {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        let vector = vector_for(descriptor).expect("vector");
+        let text = vector
+            .john
+            .iter()
+            .find(|vector| vector.format == format)
+            .expect("John vector")
+            .text();
+        for index in 0..text.len() - 1 {
+            let mutated = format!("{}\u{e9}{}", &text[..index], &text[index + 2..]);
+            assert!(
+                registry::parse(descriptor, &mutated, &ParseOptions::default()).is_err(),
+                "`{slug}` accepted `{mutated}`"
+            );
+        }
+    }
+}
+
+#[test]
 fn aix_ssha_rejects_a_multibyte_character_in_the_exponent() {
     for (slug, input) in [
         (

@@ -26,7 +26,13 @@ impl Parse for AxcryptSha1 {
             return Err(parse::empty());
         }
         if !input.starts_with('$') && input.len() == 40 {
-            let (digest, zeroed) = input.split_at(32);
+            let Some((digest, zeroed)) = input.split_at_checked(32) else {
+                return Err(parse::error(
+                    ParseErrorKind::InvalidCharacter,
+                    32,
+                    "invalid hexadecimal character",
+                ));
+            };
             if zeroed != JOHN_ZEROED {
                 return Err(parse::error(
                     ParseErrorKind::InvalidCharacter,
