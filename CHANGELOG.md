@@ -7,6 +7,15 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- BitShares: SQLite (BitShares 2 light) wallets are extracted as
+  `bitshares-payload` John hashes from the last two blocks of each wallet's
+  `encryption_key`, as `bitshares2john` does. They were taken as hashcat
+  21000 digests, which fit only v0.x LevelDB `checksum` records, and a real
+  wallet's 48-byte key was rejected. `bitshares-payload` values are checked
+  against what John loads: payload type 0 or 1, whole AES blocks, at least
+  256 bytes behind a 33-byte public key for backups, and at most 1024 bytes.
+  Backups that do not fit are refused instead of rendered, and the backup
+  probe checks the content instead of the `.bin` extension.
 - `openssl-enc` extraction now requires `--opt cipher=` and `--opt digest=`.
   The `Salted__` envelope records neither, and the previous AES-256/SHA-256
   default silently produced an uncrackable hash for files made with another
