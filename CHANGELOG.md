@@ -22,6 +22,10 @@ version is zero, a minor release may change the CLI or a serialization.
   and iteration count as their own values and renders John's
   `$NSEC3$<iterations>$<salt>$<digest>$<zone>.`. The zone, salt, digest and
   iteration count are checked as hashcat and John read them.
+- `django-payload` is merged into `django-pbkdf2-sha256`, which renders
+  John's `$django$*1*pbkdf2_sha256$...` and offers it for salts of at most 31
+  bytes, the most John reads. Zero or signed iteration counts and salts over
+  255 bytes are rejected.
 - `wbb3-payload` is merged into `wbb3`, which now renders John's
   `$wbb3$*1*<salt>*<digest>`. The salt is any 40 characters, as hashcat reads
   it, instead of decimal digits only; John is offered when it is lower-case

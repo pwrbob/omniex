@@ -1280,7 +1280,10 @@ pub const VECTORS: &[Vector] = &[
             40022,
             "pbkdf2_sha256$10000$1135411628$bFYX62rfJobJ07VwrUMXfuffLfj2RDM2G6/BrTrUWkE="
         )],
-        john: &[],
+        john: &[john!(
+            "Django",
+            "$django$*1*pbkdf2_sha256$10000$qPmFbibfAY06$x/geVEkdZSlJMqvIYJ7G6i5l/6KJ0UpvLUU6cfj83VM="
+        )],
     },
     Vector {
         slug: "atlassian-pbkdf2-sha1",
@@ -5197,14 +5200,6 @@ pub const VECTORS: &[Vector] = &[
         john: &[john!(
             "Bitwarden",
             "$bitwarden$0*5000*lulu@mailinator.com*20d9c3c9daaed076026b6cb5887d3273*3bbcb4c7cec45d71c7238291573eb8a8a0f71e6191fb708b07f2cb43b26a56b533ba35a5906abdc08600baedb18fbc042a3b50f4549890210a254129b0ae749394c3c39b33ca183c605ee97b167329d3"
-        )],
-    },
-    Vector {
-        slug: "django-payload",
-        hashcat: &[],
-        john: &[john!(
-            "Django",
-            "$django$*1*pbkdf2_sha256$10000$qPmFbibfAY06$x/geVEkdZSlJMqvIYJ7G6i5l/6KJ0UpvLUU6cfj83VM="
         )],
     },
     Vector {

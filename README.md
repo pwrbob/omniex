@@ -821,7 +821,6 @@ checked against that command in CI.
 | `bestcrypt-payload` | BestCrypt payload | - | `BestCrypt` |
 | `bitshares-v2` | BitShares 2 wallet | - | `bitshares` |
 | `bitwarden-payload` | Bitwarden payload | - | `Bitwarden` |
-| `django-payload` | Django payload | - | `Django` |
 | `django-scrypt` | django-scrypt | - | `django-scrypt` |
 | `dmg-payload` | DMG payload | - | `dmg` |
 | `dominosec` | dominosec | - | `dominosec` |
@@ -971,7 +970,7 @@ checked against that command in CI.
 | `passlib-pbkdf2-sha512` | Python passlib pbkdf2-sha512 | 40042 | - |
 | `passlib-pbkdf2-sha256` | Python passlib pbkdf2-sha256 | 40043 | - |
 | `passlib-pbkdf2-sha1` | Python passlib pbkdf2-sha1 | 40044 | - |
-| `django-pbkdf2-sha256` | Django (PBKDF2-SHA256) | 40022 | - |
+| `django-pbkdf2-sha256` | Django (PBKDF2-SHA256) | 40022 | `Django` |
 | `atlassian-pbkdf2-sha1` | Atlassian (PBKDF2-HMAC-SHA1) | 40033 | - |
 | `prestashop` | PrestaShop | 40026 | - |
 | `sha1crypt` | Juniper/NetBSD sha1crypt | 40038 | `sha1crypt` |

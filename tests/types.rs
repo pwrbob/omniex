@@ -721,6 +721,31 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
+            "django-pbkdf2-sha256".into(),
+            "$django$*1*pbkdf2_sha256$0$qPmFbibfAY06$x/geVEkdZSlJMqvIYJ7G6i5l/6KJ0UpvLUU6cfj83VM=".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "django-pbkdf2-sha256".into(),
+            "$django$*1*pbkdf2_sha256$+10$qPmFbibfAY06$x/geVEkdZSlJMqvIYJ7G6i5l/6KJ0UpvLUU6cfj83VM=".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "django-pbkdf2-sha256".into(),
+            "$django$*2*pbkdf2_sha256$10000$qPmFbibfAY06$x/geVEkdZSlJMqvIYJ7G6i5l/6KJ0UpvLUU6cfj83VM=".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "django-pbkdf2-sha256".into(),
+            "$django$*1*pbkdf2_sha1$10000$qPmFbibfAY06$x/geVEkdZSlJMqvIYJ7G6i5l/6KJ0UpvLUU6cfj83VM=".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "django-pbkdf2-sha256".into(),
+            "pbkdf2_sha256$10000$ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss$x/geVEkdZSlJMqvIYJ7G6i5l/6KJ0UpvLUU6cfj83VM=".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
             "nsec3".into(),
             "pi6a89u8tca930h8mvolklmesefc5gmn:fnmlbsik.net:35537886:1".into(),
             ParseErrorKind::InvalidCharacter,
@@ -1877,7 +1902,6 @@ fn john_only_serialized_types_require_their_prefix() {
         ("cloudkeychain", "$cloudkeychain$"),
         ("bestcrypt-payload", "$BestCrypt$"),
         ("bitwarden-payload", "$bitwarden$"),
-        ("django-payload", "$django$"),
         ("django-scrypt", "scrypt$"),
         ("dmg-payload", "$dmg$"),
         ("dominosec", "("),
@@ -2407,5 +2431,26 @@ fn nsec3_renders_the_same_name_hash_for_both_tools() {
         assert_eq!(value.render(&john).unwrap(), john_form);
         let value = registry::parse(descriptor, john_form, &ParseOptions::default()).unwrap();
         assert_eq!(value.render(&RenderOptions::default()).unwrap(), hashcat);
+    }
+}
+
+#[test]
+fn django_pbkdf2_offers_john_only_for_salts_it_reads() {
+    let descriptor = registry::by_slug("django-pbkdf2-sha256").expect("registered");
+    let digest = "x/geVEkdZSlJMqvIYJ7G6i5l/6KJ0UpvLUU6cfj83VM=";
+    for (salt, john) in [("s".repeat(31), true), ("s".repeat(32), false)] {
+        let value = registry::parse(
+            descriptor,
+            &format!("pbkdf2_sha256$10000${salt}${digest}"),
+            &ParseOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            value.modes().contains(&omniex::Mode::John("Django")),
+            john,
+            "{} salt bytes",
+            salt.len()
+        );
+        assert!(value.modes().contains(&omniex::Mode::Hashcat(40022)));
     }
 }
