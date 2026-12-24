@@ -248,7 +248,7 @@ README badge counts checked lines in this file.
 - [x] RADIUS shared-secret exchanges (`radius`)
 - [x] TACACS+ exchanges (`tacacs-plus`)
 - [x] SIP digest authentication (`sip-digest`)
-- [x] IKE pre-shared-key exchanges (`ike-psk-md5`, `ike-psk-sha1`, `ike-payload`)
+- [x] IKEv1 aggressive-mode pre-shared-key exchanges (`ike-psk`)
 - [x] OSPFv2 and RIPv2 MD5 authentication (`ospf-md5`)
 - [x] TCP MD5 signatures (`tcp-md5`)
 - [x] HSRP authentication (`hsrp`)

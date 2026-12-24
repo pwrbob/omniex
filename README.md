@@ -17,7 +17,7 @@ that understands both hashcat and John the Ripper serializations.
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-208%2F208-8957e5)
-![exact extractors](https://img.shields.io/badge/exact_extractors-187%2F239-8957e5)
+![exact extractors](https://img.shields.io/badge/exact_extractors-186%2F237-8957e5)
 ![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
@@ -27,7 +27,7 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 registry and its conformance vectors.
 
 - Over 500 hash types covering 720 hashcat modes and 293 John labels.
-- 239 extractors for 208 artifact formats, 186 of which recognise their input
+- 237 extractors for 208 artifact formats, 186 of which recognise their input
   without being told the type.
 - 623 pinned external files across 65 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
@@ -795,7 +795,6 @@ checked against that command in CI.
 | `eigrp` | EIGRP | - | `eigrp` |
 | `hdaa` | HDAA | - | `hdaa` |
 | `hsrp` | HSRP | - | `hsrp` |
-| `ike-payload` | IKE payload | - | `IKE` |
 | `krb4` | Kerberos 4 | - | `krb4` |
 | `krb5-legacy` | Kerberos 5 legacy | - | `krb5` |
 | `rakp` | RAKP | - | `RAKP-MD5, RAKP-SHA1, RAKP-SHA256` |
@@ -874,8 +873,7 @@ checked against that command in CI.
 | `md5-two-salts` | MD5 (two salts) | 3730, 31700, 32300, 33000 | - |
 | `iscsi-chap` | iSCSI CHAP | 4800 | - |
 | `half-md5` | Half MD5 | 5100 | - |
-| `ike-psk-md5` | IKE-PSK MD5 | 5300 | - |
-| `ike-psk-sha1` | IKE-PSK SHA1 | 5400 | - |
+| `ike-psk` | IKE-PSK | 5300, 5400 | `IKE` |
 | `netntlmv1` | NetNTLMv1 | 5500, 27000 | `netntlm` |
 | `netntlmv2` | NetNTLMv2 | 5600, 27100 | `netntlmv2, ntlmv2-opencl` |
 | `cisco-ios4` | Cisco-IOS type 4 | 5700 | - |

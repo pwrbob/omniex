@@ -185,7 +185,7 @@ This file documents the extractors currently registered in
 - `sntp-ms` - MS SNTP authenticated packets.
 - `pkcs8-pbes2` - PKCS#8 PBES2 private keys in the John serialization.
 - `krb5db17`, `krb5db18`, `krb5db-old` - Kerberos database extracts from mimikatz, DSInternals, secretsdump/gosecretsdump and ntdissector. Keys printed without a salt need `--opt realm=`, as krb5db2hashcat's `--realm`; machine accounts and password history are left out.
-- `ike-psk-md5`, `ike-psk-sha1`, `ike-payload` - IKE pre-shared-key exchanges.
+- `ike-psk` - IKEv1 aggressive-mode pre-shared-key exchanges, MD5 and SHA-1.
 - `ntlm` - SAM registry hives and plain NTLM hash lists.
 - Plain hash lists for `md4`, `md5`, `lm`, `sha1`, `ripemd`, `sha224`, `sha256`, `sha384`, and `sha512`.
 - Plain hash lists also cover `gost`, `keccak`, `md2`, `sha0`, `sha3`, `sm3`, `streebog`, `tiger`, `whirlpool`, and `skein-512`.

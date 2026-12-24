@@ -1,25 +1,16 @@
 //! IKEv1 aggressive-mode extraction tests.
 
-#[path = "../src/extract/ike_john.rs"]
-mod ike_john;
-#[path = "../src/extract/ike_psk_md5.rs"]
-mod ike_psk_md5;
-#[path = "../src/extract/ike_psk_sha1.rs"]
-mod ike_psk_sha1;
+#[path = "../src/extract/ike_psk.rs"]
+mod ike_psk;
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use omniex::extract::{Artifact, Extractor, Probe};
 use omniex::{Mode, RenderOptions, Tool};
 
-use ike_john::IkeJohnExtractor;
-use ike_psk_md5::IkePskMd5Extractor;
-use ike_psk_sha1::IkePskSha1Extractor;
+use ike_psk::IkePskExtractor;
 
-static MD5: IkePskMd5Extractor = IkePskMd5Extractor;
-static SHA1: IkePskSha1Extractor = IkePskSha1Extractor;
-static JOHN: IkeJohnExtractor = IkeJohnExtractor;
+static IKE: IkePskExtractor = IkePskExtractor;
 
 fn fixture(kind: &str, name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -55,163 +46,92 @@ fn render(extractor: &dyn Extractor, artifact: &Artifact, tool: Tool) -> Vec<Str
         .collect()
 }
 
-fn hashes(extractor: &dyn Extractor, artifact: &Artifact) -> Vec<String> {
-    render(extractor, artifact, Tool::Hashcat)
+fn hashes(artifact: &Artifact) -> Vec<String> {
+    render(&IKE, artifact, Tool::Hashcat)
 }
 
-fn john_hashes(extractor: &dyn Extractor, artifact: &Artifact) -> Vec<String> {
-    render(extractor, artifact, Tool::John)
+fn john_hashes(artifact: &Artifact) -> Vec<String> {
+    render(&IKE, artifact, Tool::John)
 }
 
-#[test]
-fn ike_extractors_match_their_fixtures() {
-    assert_eq!(
-        hashes(&MD5, &artifact("ike-psk-md5", "aggressive.pcap")),
-        vec![expected("ike-psk-md5", "aggressive.hash")]
-    );
-    assert_eq!(
-        hashes(&MD5, &artifact("ike-psk-md5", "aggressive.pcapng")),
-        vec![expected("ike-psk-md5", "aggressive.hash")]
-    );
-
-    assert_eq!(
-        hashes(&SHA1, &artifact("ike-psk-sha1", "aggressive.pcap")),
-        vec![expected("ike-psk-sha1", "aggressive.hash")]
-    );
-    assert_eq!(
-        hashes(&SHA1, &artifact("ike-psk-sha1", "aggressive.pcapng")),
-        vec![expected("ike-psk-sha1", "aggressive.hash")]
-    );
-
-    assert_eq!(
-        john_hashes(&JOHN, &artifact("ike-payload", "aggressive.pcap")),
-        expected("ike-payload", "aggressive.john")
-            .lines()
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(
-        john_hashes(&JOHN, &artifact("ike-payload", "aggressive.pcapng")),
-        expected("ike-payload", "aggressive.john")
-            .lines()
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    );
-}
-
-#[test]
-fn ike_extractors_scan_every_exchange() {
-    let values: BTreeSet<String> = hashes(&MD5, &artifact("ike-psk-md5", "multi.pcap"))
-        .into_iter()
-        .collect();
-    let wanted: BTreeSet<String> = expected("ike-psk-md5", "multi.hash")
+fn lines(name: &str) -> Vec<String> {
+    expected("ike-psk", name)
         .lines()
         .map(str::to_owned)
-        .collect();
-    assert_eq!(values, wanted);
-
-    let values: BTreeSet<String> = john_hashes(&JOHN, &artifact("ike-payload", "aggressive.pcap"))
-        .into_iter()
-        .collect();
-    let wanted: BTreeSet<String> = expected("ike-payload", "aggressive.john")
-        .lines()
-        .map(str::to_owned)
-        .collect();
-    assert_eq!(values, wanted);
+        .collect()
 }
 
 #[test]
-fn ike_extractors_report_their_modes() {
-    let values = MD5
-        .extract(&artifact("ike-psk-md5", "aggressive.pcap"))
-        .unwrap();
-    assert!(values[0].modes().contains(&Mode::Hashcat(5300)));
+fn ike_psk_extracts_md5_and_sha1_exchanges_for_both_tools() {
+    for (capture, expected) in [
+        ("md5.pcap", "md5"),
+        ("md5.pcapng", "md5"),
+        ("sha1.pcap", "sha1"),
+        ("sha1.pcapng", "sha1"),
+        ("multi.pcap", "multi"),
+        ("mixed.pcap", "mixed"),
+        ("mixed.pcapng", "mixed"),
+    ] {
+        let capture_artifact = artifact("ike-psk", capture);
+        assert_eq!(
+            hashes(&capture_artifact),
+            lines(&format!("{expected}.hash")),
+            "{capture}"
+        );
+        assert_eq!(
+            john_hashes(&capture_artifact),
+            lines(&format!("{expected}.john")),
+            "{capture}"
+        );
+    }
+}
 
-    let values = SHA1
-        .extract(&artifact("ike-psk-sha1", "aggressive.pcap"))
-        .unwrap();
-    assert!(values[0].modes().contains(&Mode::Hashcat(5400)));
-
-    let values = JOHN
-        .extract(&artifact("ike-payload", "aggressive.pcap"))
-        .unwrap();
-    assert!(values[0].modes().contains(&Mode::John("IKE")));
+#[test]
+fn ike_psk_offers_the_hashcat_mode_of_its_digest() {
+    let values = IKE.extract(&artifact("ike-psk", "mixed.pcap")).unwrap();
+    let modes = values.iter().map(|value| value.modes()).collect::<Vec<_>>();
+    assert_eq!(
+        modes,
+        vec![
+            vec![Mode::Hashcat(5300), Mode::John("IKE")],
+            vec![Mode::Hashcat(5400), Mode::John("IKE")],
+        ]
+    );
 }
 
 #[test]
 fn ike_probes_require_structural_evidence() {
-    for (extractor, kind, name) in [
-        (&MD5 as &dyn Extractor, "ike-psk-md5", "aggressive.pcap"),
-        (&MD5, "ike-psk-md5", "aggressive.pcapng"),
-        (&SHA1, "ike-psk-sha1", "aggressive.pcap"),
-        (&SHA1, "ike-psk-sha1", "aggressive.pcapng"),
+    for name in [
+        "md5.pcap",
+        "md5.pcapng",
+        "sha1.pcap",
+        "sha1.pcapng",
+        "multi.pcap",
+        "mixed.pcap",
+        "mixed.pcapng",
     ] {
         assert!(
-            matches!(extractor.probe(&artifact(kind, name)), Probe::Yes(_)),
-            "{kind} {name}"
+            matches!(IKE.probe(&artifact("ike-psk", name)), Probe::Yes(_)),
+            "{name}"
         );
     }
-
-    // The John serialization is a rendering of the same exchange, so it is
-    // only selected explicitly.
-    for name in ["aggressive.pcap", "aggressive.pcapng"] {
-        assert!(
-            matches!(JOHN.probe(&artifact("ike-payload", name)), Probe::Maybe(_)),
-            "ike-payload {name}"
-        );
-    }
-
-    for (extractor, kind, name) in [
-        (&MD5 as &dyn Extractor, "ike-psk-sha1", "aggressive.pcap"),
-        (&SHA1, "ike-psk-md5", "aggressive.pcap"),
-        (&MD5, "wpa-pmkid", "eapol.pcap"),
-        (&SHA1, "wpa-pmkid", "eapol.pcap"),
-        (&JOHN, "wpa-pmkid", "eapol.pcap"),
-    ] {
-        assert_eq!(
-            extractor.probe(&artifact(kind, name)),
-            Probe::No,
-            "{kind} {name}"
-        );
-    }
+    assert_eq!(IKE.probe(&artifact("wpa-pmkid", "eapol.pcap")), Probe::No);
 
     let text = Artifact::from_bytes("note.txt", b"not a capture".to_vec());
-    for extractor in [&MD5 as &dyn Extractor, &SHA1, &JOHN] {
-        assert_eq!(extractor.probe(&text), Probe::No);
-        assert!(extractor.extract(&text).is_err());
-    }
+    assert_eq!(IKE.probe(&text), Probe::No);
+    assert!(IKE.extract(&text).is_err());
 }
 
 #[test]
 fn truncated_captures_probe_maybe_and_fail_to_extract() {
-    for (extractor, kind) in [
-        (&MD5 as &dyn Extractor, "ike-psk-md5"),
-        (&SHA1, "ike-psk-sha1"),
-        (&JOHN, "ike-payload"),
-    ] {
-        let truncated = artifact(kind, "truncated.pcap");
-        assert!(matches!(extractor.probe(&truncated), Probe::Maybe(_)));
-        assert!(extractor.extract(&truncated).is_err());
-    }
+    let truncated = artifact("ike-psk", "truncated.pcap");
+    assert!(matches!(IKE.probe(&truncated), Probe::Maybe(_)));
+    assert!(IKE.extract(&truncated).is_err());
 }
 
 #[test]
 fn empty_input_is_never_recognized() {
     let empty = Artifact::from_bytes("empty", Vec::new());
-    for extractor in [&MD5 as &dyn Extractor, &SHA1, &JOHN] {
-        assert_eq!(extractor.probe(&empty), Probe::No);
-        assert!(extractor.extract(&empty).is_err());
-    }
-}
-
-#[test]
-fn ike_extractors_reject_the_wrong_digest_length() {
-    assert!(
-        MD5.extract(&artifact("ike-psk-sha1", "aggressive.pcap"))
-            .is_err()
-    );
-    assert!(
-        SHA1.extract(&artifact("ike-psk-md5", "aggressive.pcap"))
-            .is_err()
-    );
+    assert_eq!(IKE.probe(&empty), Probe::No);
+    assert!(IKE.extract(&empty).is_err());
 }

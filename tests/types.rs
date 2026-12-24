@@ -75,31 +75,10 @@ fn every_type_describes_every_field() {
         ("iscsi-chap", &["digest", "challenge", "chap_id"]),
         ("half-md5", &["digest"]),
         (
-            "ike-psk-md5",
+            "ike-psk",
             &[
-                "message_0",
-                "message_1",
-                "message_2",
-                "message_3",
-                "message_4",
-                "message_5",
-                "nonce_0",
-                "nonce_1",
-                "digest",
-            ],
-        ),
-        (
-            "ike-psk-sha1",
-            &[
-                "message_0",
-                "message_1",
-                "message_2",
-                "message_3",
-                "message_4",
-                "message_5",
-                "nonce_0",
-                "nonce_1",
-                "digest",
+                "g_xr", "g_xi", "cky_r", "cky_i", "sai_b", "idir_b", "ni_b", "nr_b", "hash_r",
+                "nortel",
             ],
         ),
         (
@@ -641,13 +620,28 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
-            "ike-psk-md5".into(),
+            "ike-psk".into(),
             "abc".into(),
             ParseErrorKind::InvalidLength,
         ),
         (
-            "ike-psk-sha1".into(),
-            "abc".into(),
+            "ike-psk".into(),
+            format!("{}:{}", "00:".repeat(8).trim_end_matches(':'), zeros(18)),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "ike-psk".into(),
+            format!("$ike$*2*{}*{}", "00*".repeat(8).trim_end_matches('*'), zeros(16)),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "ike-psk".into(),
+            format!("$ike$*0*{}*{}", "AA*".repeat(8).trim_end_matches('*'), zeros(16)),
+            ParseErrorKind::InvalidHex,
+        ),
+        (
+            "ike-psk".into(),
+            format!("{}:{}:00:{}", "00:".repeat(6).trim_end_matches(':'), zeros(128), zeros(32)),
             ParseErrorKind::InvalidLength,
         ),
         (
@@ -1841,8 +1835,8 @@ fn netntlm_and_ike_parsers_require_all_fields() {
     let cases = [
         ("netntlmv1", "user:domain:00:00:00"),
         ("netntlmv2", "user:domain:00:00:00"),
-        ("ike-psk-md5", "00:00:00:00:00:00:00:00"),
-        ("ike-psk-sha1", "00:00:00:00:00:00:00:00"),
+        ("ike-psk", "00:00:00:00:00:00:00:00"),
+        ("ike-psk", "$ike$*0*00*00*00*00*00*00*00*00"),
     ];
     for (slug, input) in cases {
         let descriptor = registry::by_slug(slug).expect("registered");

@@ -22,6 +22,11 @@ version is zero, a minor release may change the CLI or a serialization.
   and iteration count as their own values and renders John's
   `$NSEC3$<iterations>$<salt>$<digest>$<zone>.`. The zone, salt, digest and
   iteration count are checked as hashcat and John read them.
+- `ike-psk-md5`, `ike-psk-sha1` and `ike-payload` are one type, `ike-psk`,
+  with one extractor. The digest length selects hashcat 5300 or 5400, and
+  John's `$ike$` is rendered from the same fields, which now carry
+  psk-crack's names (`g_xr` to `hash_r`) and a `nortel` flag for John's
+  Nortel variant, which hashcat does not read.
 - `krb5tgs-payload` is merged into `krb5tgs23` and `krb5asrep-payload` into
   `krb5asrep23` and `krb5asrep-aes`. Both etype 23 types offer John's
   `krb5tgs` and `krb5asrep` and keep the account as optional: hashcat and

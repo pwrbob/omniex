@@ -1,8 +1,8 @@
-//! IKEv1 aggressive-mode pre-shared-key extraction (MD5).
+//! IKEv1 aggressive-mode pre-shared-key extraction, MD5 and SHA-1 alike.
 
 use omniex::extract::{Artifact, ExtractError, Extracted, Extractor, Probe};
-use omniex::types::IkePskMd5;
-use omniex::{HashType, HashValue, Render};
+use omniex::types::IkePsk;
+use omniex::{HashType, HashValue};
 
 pub(crate) mod ike {
     //! IKEv1 aggressive-mode payload decoding shared by the IKE extractors.
@@ -58,24 +58,6 @@ pub(crate) mod ike {
         pub(crate) nr_b: Vec<u8>,
         /// Responder HASH payload body.
         pub(crate) hash_r: Vec<u8>,
-    }
-
-    impl Exchange {
-        /// Renders the John `$ike$*0*` serialization.
-        pub(crate) fn john_fields(&self) -> String {
-            format!(
-                "*0*{}*{}*{}*{}*{}*{}*{}*{}*{}",
-                omniex::format::hex(&self.g_xr),
-                omniex::format::hex(&self.g_xi),
-                omniex::format::hex(self.cky_r),
-                omniex::format::hex(self.cky_i),
-                omniex::format::hex(&self.sai_b),
-                omniex::format::hex(&self.idir_b),
-                omniex::format::hex(&self.ni_b),
-                omniex::format::hex(&self.nr_b),
-                omniex::format::hex(&self.hash_r)
-            )
-        }
     }
 
     struct Packet {
@@ -482,33 +464,26 @@ pub(crate) mod ike {
     }
 }
 
-fn scan_records(artifact: &Artifact) -> Result<Vec<IkePskMd5>, ExtractError> {
+fn scan_records(artifact: &Artifact) -> Result<Vec<IkePsk>, ExtractError> {
     let (exchanges, _) = ike::scan(artifact)?;
-    let mut seen = std::collections::BTreeSet::new();
-    let mut values = Vec::new();
+    let mut values: Vec<IkePsk> = Vec::new();
     for exchange in exchanges {
-        if exchange.hash_r.len() != 16 {
+        if !matches!(exchange.hash_r.len(), 16 | 20) {
             continue;
         }
-        let Ok(digest) = exchange.hash_r.as_slice().try_into() else {
-            continue;
+        let value = IkePsk {
+            g_xr: exchange.g_xr,
+            g_xi: exchange.g_xi,
+            cky_r: exchange.cky_r.to_vec(),
+            cky_i: exchange.cky_i.to_vec(),
+            sai_b: exchange.sai_b,
+            idir_b: exchange.idir_b,
+            ni_b: exchange.ni_b,
+            nr_b: exchange.nr_b,
+            hash_r: exchange.hash_r,
+            nortel: false,
         };
-        let value = IkePskMd5 {
-            message_0: exchange.g_xr,
-            message_1: exchange.g_xi,
-            message_2: exchange.cky_r.to_vec(),
-            message_3: exchange.cky_i.to_vec(),
-            message_4: exchange.sai_b,
-            message_5: exchange.idir_b,
-            nonce_0: exchange.ni_b,
-            nonce_1: exchange.nr_b,
-            digest,
-        };
-        if seen.insert(
-            value
-                .render(&omniex::RenderOptions::default())
-                .unwrap_or_default(),
-        ) {
+        if !values.contains(&value) {
             values.push(value);
         }
     }
@@ -521,8 +496,11 @@ fn probe_records(artifact: &Artifact) -> Probe {
     }
     match ike::scan(artifact) {
         Ok((exchanges, saw_ike)) => {
-            if exchanges.iter().any(|exchange| exchange.hash_r.len() == 16) {
-                Probe::yes("IKEv1 aggressive-mode MD5 exchange")
+            if exchanges
+                .iter()
+                .any(|exchange| matches!(exchange.hash_r.len(), 16 | 20))
+            {
+                Probe::yes("IKEv1 aggressive-mode exchange")
             } else if exchanges.is_empty() && saw_ike {
                 Probe::maybe("IKEv1 aggressive-mode packets without a complete exchange")
             } else {
@@ -534,12 +512,12 @@ fn probe_records(artifact: &Artifact) -> Probe {
     }
 }
 
-/// Extractor for IKEv1 aggressive-mode MD5 hashes.
-pub struct IkePskMd5Extractor;
+/// Extractor for IKEv1 aggressive-mode PSK responses.
+pub struct IkePskExtractor;
 
-impl Extractor for IkePskMd5Extractor {
+impl Extractor for IkePskExtractor {
     fn slug(&self) -> &'static str {
-        IkePskMd5::SLUG
+        IkePsk::SLUG
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
@@ -550,7 +528,7 @@ impl Extractor for IkePskMd5Extractor {
         let values = scan_records(artifact)?;
         if values.is_empty() {
             return Err(ExtractError::Unsupported(
-                "no IKEv1 aggressive-mode MD5 exchanges".to_owned(),
+                "no IKEv1 aggressive-mode exchanges".to_owned(),
             ));
         }
         Ok(values
