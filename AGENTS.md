@@ -47,22 +47,47 @@ raises the real requirement.
 
 ## Adding a hash type
 
-1. Decide whether an existing type already has the same algorithm, field
-   meanings, and serialization. If it does, add the mode to its `#[hash(...)]`
+1. Before writing anything, review the whole registry for a type that already
+   describes the same hash, under any name, slug, tool or serialization:
+   search `src/types/` and `omniex types` for the product, the algorithm and
+   the key derivation, and compare fields, not strings. Merging comes first;
+   a type is added only when no existing one fits, and the commit message
+   names the types considered and why each does not fit. Decide whether an
+   existing type already has the same algorithm and field meanings. If it
+   does, add the mode to its `#[hash(...)]`
    metadata and, when compatibility depends on the values, add or update
    `modes_fn`. Group algorithm families whose only difference is a parameter
    such as output size or pass count; the serialized hash cannot distinguish
    those parameters, so one type can expose all matching modes. Do not merge a
    salt with an HMAC key.
+   A tool-specific serialization of a hash an existing type already models is
+   rendered by that type for that tool (`RenderOptions::tool`), never added as
+   a separate type: one logical hash is one type, whichever tools read it.
 2. Otherwise add a module under `src/types/`, a struct with a doc comment on
    every field following `internals/MACROS.md#field-descriptions`, manual `Parse` and
    `Render`, and the derive for metadata.
-3. Register the descriptor in `src/registry.rs`.
-4. Add hashcat vectors (one per mode, with that mode's own canonical hash) and
-   John vectors only where John accepts the same serialization to
-   `tests/common/mod.rs`.
-5. Add invalid-input and field-decoding cases to `tests/types.rs`.
-6. Run conformance against the reference tools under `tmp/` when available.
+3. Model every field. Never store a hash, or any part of one, as an opaque
+   string: a struct whose fields are the serialized line, a `data`,
+   `payload` or `fields` text, or a remainder kept verbatim is not a hash
+   type. Each value the serialization carries gets its own field of its real
+   type (bytes for binary data, integers for counts and lengths, an enum or
+   `Option` for variants), parse rejects what the reference tool's loader
+   rejects (prefix, field count, alphabet, lengths, ranges, and lengths that
+   must agree with a length field), and render rebuilds the line from the
+   fields. Read the reference format's `valid()` or parser before writing
+   `Parse`, and add a test for each rule it enforces.
+4. Name a type for the hash it describes: the product or format and, where it
+   varies, the algorithm or key derivation (`django-scrypt`,
+   `bitshares-v2`). Never name it for its serialization or origin
+   (`-payload`, `-john`).
+5. Register the descriptor in `src/registry.rs`.
+6. Add hashcat vectors (one per mode, with that mode's own canonical hash) and
+   John vectors (one per format, in John's serialization, preferably from the
+   format's own tests) to `tests/common/mod.rs`. A pairing of a type with a
+   format or mode is verified by cracking that tool's known hash, not by its
+   loading.
+7. Add invalid-input and field-decoding cases to `tests/types.rs`.
+8. Run conformance against the reference tools under `tmp/` when available.
 
 ## Adding an extractor
 
