@@ -65,8 +65,8 @@ format = "john"
 
 [[case]]
 name = "dmg-v2"
-path = "tests/fixtures/artifacts/dmg/sample.dmg"
-slug = "dmg-payload"
+path = "tests/fixtures/artifacts/apple-dmg-v2-3des/sample.dmg"
+slug = "apple-dmg-v2-3des"
 reference = "john:dmg2john.py"
 format = "john"
 

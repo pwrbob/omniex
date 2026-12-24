@@ -1,4 +1,4 @@
-type = "apple-dmg"
+type = "apple-dmg-v2-aes"
 generator = "synthetic encrcdsa v2 header with an AES-192 key blob"
 notes = "Synthetic image; no real encrypted disk contents."
 

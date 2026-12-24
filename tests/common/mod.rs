@@ -4481,7 +4481,7 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "apple-dmg",
+        slug: "apple-dmg-v2-aes",
         hashcat: &[hc!(
             38300,
             "$dmg$3*20*20a528dfdc3dc653d5da26923cd7b07d03eda76e*192*64*17b5d1683f6cd8b076943f1397d96f2d7a966596bd4c816334f444b26c33b6dd1a2f309a375ed9c3a612b5877c75ea6c2f3053fdb4c2b9a477d6291573fcb7cd*384615"
@@ -5223,7 +5223,15 @@ pub const VECTORS: &[Vector] = &[
         )],
     },
     Vector {
-        slug: "dmg-payload",
+        slug: "apple-dmg-v1",
+        hashcat: &[],
+        john: &[john!(
+            "dmg",
+            "$dmg$1*20*9c82b419bdac1b3e6b71f8a6b99a7501f34b6950*40*5da479e292e0acf67a9fa3e24d0a767cae2f645ff63836665068637188f4b80295de79aabdbc2536*48*9b136165ee73418631ccf28d5e77073788ae921df596649a7a7789585db0f13f446d5927967e2ede20ce8a4f5389185d*1000"
+        )],
+    },
+    Vector {
+        slug: "apple-dmg-v2-3des",
         hashcat: &[],
         john: &[john!(
             "dmg",

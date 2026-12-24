@@ -47,8 +47,9 @@ README badge counts checked lines in this file.
 - [x] iTunes and Finder iOS backups (`itunes-backup`)
 - [x] Apple iWork 2013/2014 documents with an iwpv2 verifier (`iwork`)
 - [x] Apple iWork 2009 documents (`iwork`)
-- [x] Apple DMG encrcdsa v2 images (`dmg-payload`)
-- [x] Apple DMG encrcdsa v3 images (`apple-dmg`)
+- [x] Apple DMG cdsaencr (header v1) images (`apple-dmg-v1`)
+- [x] Apple DMG encrcdsa (header v2) images with a 3DES key blob (`apple-dmg-v2-3des`)
+- [x] Apple DMG encrcdsa (header v2) images with an AES key blob (`apple-dmg-v2-aes`)
 
 ## Disk and filesystem encryption
 

@@ -827,6 +827,7 @@ pub fn detect(extractors: &[&'static dyn Extractor], artifact: &Artifact) -> Det
 mod adxcrypt;
 mod aix;
 mod ansible;
+mod apple_dmg_v2_3des;
 mod bisq;
 mod bitshares_v2;
 mod bks;
@@ -836,7 +837,6 @@ mod cardano;
 mod cloudkeychain;
 mod container;
 mod dashlane;
-mod dmg;
 mod ecryptfs;
 mod electrum;
 mod encfs;
@@ -927,7 +927,8 @@ mod android_backup;
 mod android_fde;
 mod android_fde_samsung;
 mod apfs;
-mod apple_dmg;
+mod apple_dmg_v1;
+mod apple_dmg_v2_aes;
 mod apple_keychain;
 mod apple_secure_notes;
 mod bitlocker;
@@ -1004,7 +1005,8 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &cardano::CardanoExtractor,
     &cloudkeychain::CloudkeychainExtractor,
     &dashlane::DashlaneExtractor,
-    &dmg::DmgExtractor,
+    &apple_dmg_v1::AppleDmgV1Extractor,
+    &apple_dmg_v2_3des::AppleDmgV2DesExtractor,
     &ecryptfs::EcryptfsExtractor,
     &electrum::ElectrumExtractor,
     &encfs::EncfsExtractor,
@@ -1178,7 +1180,7 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &macos_sha512::MacosSha512Extractor,
     &iphone_passcode::IphonePasscodeExtractor,
     &itunes_backup::ItunesBackupExtractor,
-    &apple_dmg::AppleDmgExtractor,
+    &apple_dmg_v2_aes::AppleDmgV2AesExtractor,
     &android_backup::AndroidBackupExtractor,
     &android_fde::AndroidFdeExtractor,
     &luks_v1::LuksV1Extractor,

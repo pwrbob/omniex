@@ -1,12 +1,13 @@
-//! Apple DMG encrcdsa v1 and v2 extraction.
+//! Apple DMG `encrcdsa` (header version 2) extraction for key blobs wrapped
+//! with 3DES, as dmg2john reads them.
 
 use byteorder::{BigEndian, ByteOrder};
 
 use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe};
-use crate::types::DmgJohn;
+use crate::types::AppleDmgV2Des;
 use crate::{HashType, HashValue};
 
-pub struct DmgExtractor;
+pub struct AppleDmgV2DesExtractor;
 
 const HEADER_SIZE: usize = 76;
 const POINTER_SIZE: u64 = 20;
@@ -16,6 +17,8 @@ const PASSWORD_HEADER_SIZE: usize = 104;
 const MAX_SALT: usize = 20;
 const MAX_KEYBLOB: usize = 128;
 const MAGIC: &[u8] = b"encrcdsa";
+/// CSSM_ALGID_3DES_3KEY_EDE, the key-blob cipher John's DMG format unwraps.
+const DES3_ALGORITHM: u32 = 0x11;
 
 fn number<const N: usize>(data: &[u8], offset: usize) -> Result<[u8; N], ExtractError> {
     data.get(offset..offset + N)
@@ -23,46 +26,8 @@ fn number<const N: usize>(data: &[u8], offset: usize) -> Result<[u8; N], Extract
         .ok_or_else(|| ExtractError::Invalid("truncated DMG header".to_owned()))
 }
 
-const V1_HEADER_SIZE: usize = 1276;
-const V1_MAGIC: &[u8] = b"cdsaencr";
-
-fn parse_v1(source: &dyn super::ReadAt) -> Result<DmgJohn, ExtractError> {
-    if source.len() < V1_HEADER_SIZE as u64 {
-        return Err(ExtractError::Invalid(
-            "DMG v1 header is truncated".to_owned(),
-        ));
-    }
-    let mut header = vec![0; V1_HEADER_SIZE];
-    source
-        .read_exact_at(source.len() - V1_HEADER_SIZE as u64, &mut header)
-        .map_err(|error| ExtractError::Invalid(format!("cannot read DMG v1 header: {error}")))?;
-    let iterations = BigEndian::read_u32(&number::<4>(&header, 48)?);
-    let salt_len = BigEndian::read_u32(&number::<4>(&header, 52)?);
-    let aes_len = BigEndian::read_u32(&number::<4>(&header, 136)?);
-    let hmac_len = BigEndian::read_u32(&number::<4>(&header, 436)?);
-    if salt_len as usize > MAX_SALT || aes_len > 296 || hmac_len > 300 {
-        return Err(ExtractError::Unsupported(
-            "DMG v1 key blob is too large".to_owned(),
-        ));
-    }
-    let salt = &header[56..56 + salt_len as usize];
-    let aes_key = &header[140..140 + aes_len as usize];
-    let hmac_key = &header[440..440 + hmac_len as usize];
-    Ok(DmgJohn {
-        data: format!(
-            "1*{}*{}*{}*{}*{}*{}*{}",
-            salt_len,
-            crate::format::hex(salt),
-            aes_len,
-            crate::format::hex(aes_key),
-            hmac_len,
-            crate::format::hex(hmac_key),
-            iterations
-        ),
-    })
-}
-
 struct PasswordHeader {
+    algorithm: u32,
     iterations: u32,
     salt: Vec<u8>,
     iv: Vec<u8>,
@@ -106,6 +71,7 @@ fn password_header(
             .read_exact_at(offset + PASSWORD_HEADER_SIZE as u64, &mut keyblob)
             .map_err(|error| ExtractError::Invalid(format!("truncated DMG key blob: {error}")))?;
         return Ok(PasswordHeader {
+            algorithm: BigEndian::read_u32(&header[88..92]),
             iterations,
             salt: header[16..16 + salt_len].to_vec(),
             iv: header[52..84].to_vec(),
@@ -117,17 +83,8 @@ fn password_header(
     ))
 }
 
-fn parse(artifact: &Artifact) -> Result<DmgJohn, ExtractError> {
+fn parse(artifact: &Artifact) -> Result<AppleDmgV2Des, ExtractError> {
     let source = artifact.primary();
-    if source.len() >= 8 {
-        let mut tail = [0; 8];
-        source
-            .read_exact_at(source.len() - 8, &mut tail)
-            .map_err(|error| ExtractError::Invalid(format!("cannot read DMG tail: {error}")))?;
-        if tail.as_slice() == V1_MAGIC {
-            return parse_v1(source);
-        }
-    }
     let mut header = vec![0; HEADER_SIZE];
     source.read_exact_at(0, &mut header).map_err(|error| {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
@@ -140,13 +97,17 @@ fn parse(artifact: &Artifact) -> Result<DmgJohn, ExtractError> {
     let keycount = BigEndian::read_u32(&number::<4>(&header, 72)?);
     let password = password_header(source, keycount)?;
     let PasswordHeader {
+        algorithm,
         iterations,
         salt,
         iv: blob_iv,
         keyblob,
     } = password;
-    let salt_len = salt.len();
-    let keyblob_size = keyblob.len();
+    if algorithm != DES3_ALGORITHM {
+        return Err(ExtractError::Unsupported(format!(
+            "DMG key blob uses algorithm {algorithm:#x}, not 3DES (0x11), which John's format unwraps; an AES-192 key blob is apple-dmg-v2-aes"
+        )));
+    }
     let sparsebundle = artifact.member("data").is_some();
     let (chunks, data_size, dataoffset) = if sparsebundle {
         (1, 8192, 0)
@@ -175,34 +136,27 @@ fn parse(artifact: &Artifact) -> Result<DmgJohn, ExtractError> {
         .read_exact_at(dataoffset, &mut chunk2)
         .map_err(|error| ExtractError::Invalid(format!("cannot read DMG data: {error}")))?;
 
-    let keyblob_hex = crate::format::hex(&keyblob);
-
-    Ok(DmgJohn {
-        data: format!(
-            "2*{}*{}*32*{}*{}*{}*{}*{}*{}*1*{}*{}",
-            salt_len,
-            crate::format::hex(&salt),
-            crate::format::hex(&blob_iv),
-            keyblob_size,
-            keyblob_hex,
-            chunks,
-            data_size,
-            crate::format::hex(&chunk1),
-            crate::format::hex(chunk2),
-            iterations
-        ),
+    Ok(AppleDmgV2Des {
+        salt,
+        iv: blob_iv,
+        key_blob: keyblob,
+        chunk_number: u32::try_from(chunks)
+            .map_err(|_| ExtractError::Invalid("DMG has too many chunks".to_owned()))?,
+        chunk: chunk1,
+        first_chunk: Some(chunk2.to_vec()),
+        iterations: Some(iterations),
     })
 }
 
 const COMPANIONS: &[CompanionSpec] = &[CompanionSpec::optional("data", "sparsebundle data fork")];
 
-impl Extractor for DmgExtractor {
+impl Extractor for AppleDmgV2DesExtractor {
     fn companions(&self) -> &'static [CompanionSpec] {
         COMPANIONS
     }
 
     fn slug(&self) -> &'static str {
-        DmgJohn::SLUG
+        AppleDmgV2Des::SLUG
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {

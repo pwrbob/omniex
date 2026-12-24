@@ -22,6 +22,16 @@ version is zero, a minor release may change the CLI or a serialization.
   and iteration count as their own values and renders John's
   `$NSEC3$<iterations>$<salt>$<digest>$<zone>.`. The zone, salt, digest and
   iteration count are checked as hashcat and John read them.
+- Apple DMG types are named for their header and key-blob cipher:
+  `dmg-payload` is split into `apple-dmg-v1` (cdsaencr headers) and
+  `apple-dmg-v2-3des` (encrcdsa headers with a 3DES-wrapped key blob, as
+  John's `dmg` reads them), each with its own fields and extractor, and
+  `apple-dmg` is renamed `apple-dmg-v2-aes` (AES-192 key blobs, hashcat
+  38300), whose constant size fields are now checks. They are not merged:
+  hashcat's AES-192 blob and John's 3DES blob with a data chunk are
+  different schemes, and neither line carries what the other tool needs.
+  The 3DES extractor now refuses key blobs of any other algorithm instead
+  of emitting a hash John cannot crack.
 - `ike-psk-md5`, `ike-psk-sha1` and `ike-payload` are one type, `ike-psk`,
   with one extractor. The digest length selects hashcat 5300 or 5400, and
   John's `$ike$` is rendered from the same fields, which now carry

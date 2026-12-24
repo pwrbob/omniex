@@ -3,10 +3,10 @@
 use byteorder::{BigEndian, ByteOrder};
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
-use crate::types::AppleDmg;
+use crate::types::AppleDmgV2Aes;
 use crate::{HashType, HashValue};
 
-pub struct AppleDmgExtractor;
+pub struct AppleDmgV2AesExtractor;
 
 const HEADER_SIZE: usize = 264;
 const MAGIC: &[u8] = b"encrcdsa";
@@ -18,7 +18,7 @@ fn number<const N: usize>(data: &[u8], offset: usize) -> Result<[u8; N], Extract
         .ok_or_else(|| ExtractError::Invalid("truncated DMG header".to_owned()))
 }
 
-fn parse(artifact: &Artifact) -> Result<AppleDmg, ExtractError> {
+fn parse(artifact: &Artifact) -> Result<AppleDmgV2Aes, ExtractError> {
     let source = artifact.primary();
     let mut header = vec![0; HEADER_SIZE];
     source.read_exact_at(0, &mut header).map_err(|error| {
@@ -66,19 +66,16 @@ fn parse(artifact: &Artifact) -> Result<AppleDmg, ExtractError> {
             "DMG data offset is outside the artifact".to_owned(),
         ));
     }
-    Ok(AppleDmg {
-        salt_size: u8::try_from(salt_len).unwrap_or(20),
+    Ok(AppleDmgV2Aes {
         salt: salt.try_into().expect("twenty-byte DMG salt"),
-        key_bits: u16::try_from(key_bits).unwrap_or(192),
-        blob_size: u8::try_from(blob_size).unwrap_or(64),
         key_blob: key_blob.try_into().expect("sixty-four-byte DMG key blob"),
         iterations,
     })
 }
 
-impl Extractor for AppleDmgExtractor {
+impl Extractor for AppleDmgV2AesExtractor {
     fn slug(&self) -> &'static str {
-        AppleDmg::SLUG
+        AppleDmgV2Aes::SLUG
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {

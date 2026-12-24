@@ -39,7 +39,8 @@ This file documents the extractors currently registered in
 - `kwallet` - legacy KDE KWallet files.
 - `odf` - encrypted OpenDocument packages.
 - `winzip` - WinZip AES ZIP entries.
-- `dmg-payload` - Apple DMG encrcdsa v2 images.
+- `apple-dmg-v1` - Apple DMG cdsaencr (header v1) images.
+- `apple-dmg-v2-3des` - Apple DMG encrcdsa (header v2) images whose key blob is wrapped with 3DES, as dmg2john reads them.
 - `bisq` - Bisq bitcoinj wallets.
 - `blockchain` - Blockchain.com wallet JSON.
 - `cardano-payload` - Cardano legacy secret key files.
@@ -153,7 +154,7 @@ This file documents the extractors currently registered in
 - `macos-sha1`, `macos-sha512`, `macos-pbkdf2-sha512` - macOS local account password plists.
 - `iphone-passcode` - iOS backup keychain records.
 - `itunes-backup` - iTunes and Finder iOS backups.
-- `apple-dmg` - Apple DMG encrcdsa v3 images.
+- `apple-dmg-v2-aes` - Apple DMG encrcdsa (header v2) images whose key blob is AES-192 key-wrapped (hashcat 38300).
 - `android-backup` - Android backups.
 - `android-fde`, `android-fde-samsung` - Android FDE footers.
 - `luks-v1`, `luks-v2` - LUKS volume headers.

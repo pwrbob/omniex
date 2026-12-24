@@ -8,7 +8,7 @@ use omniex::{Mode, RenderOptions, Tool};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/artifacts/dmg")
+        .join("tests/fixtures/artifacts/apple-dmg-v2-3des")
         .join(name)
 }
 
@@ -24,7 +24,7 @@ fn omniex() -> Command {
 
 #[test]
 fn dmg_probe_recognizes_encrypted_images() {
-    let extractor = extract::by_slug("dmg-payload").expect("DMG extractor");
+    let extractor = extract::by_slug("apple-dmg-v2-3des").expect("DMG extractor");
     assert!(matches!(
         extractor.probe(&artifact()),
         Probe::Yes(reason) if reason == "Apple DMG encrcdsa header"
@@ -37,7 +37,7 @@ fn dmg_probe_recognizes_encrypted_images() {
 
 #[test]
 fn dmg_extracts_the_legacy_john_serialization() {
-    let extractor = extract::by_slug("dmg-payload").expect("DMG extractor");
+    let extractor = extract::by_slug("apple-dmg-v2-3des").expect("DMG extractor");
     let hashes = extractor.extract(&artifact()).expect("extract");
     assert_eq!(hashes.len(), 1);
     assert_eq!(
@@ -73,12 +73,12 @@ fn dmg_auto_detects_and_reports_json() {
         .unwrap();
     assert!(json.status.success());
     let value: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
-    assert_eq!(value["results"][0]["type"], "dmg-payload");
+    assert_eq!(value["results"][0]["type"], "apple-dmg-v2-3des");
 }
 
 #[test]
 fn dmg_rejects_truncated_and_oversized_parameters() {
-    let extractor = extract::by_slug("dmg-payload").expect("DMG extractor");
+    let extractor = extract::by_slug("apple-dmg-v2-3des").expect("DMG extractor");
     let data = std::fs::read(fixture("sample.dmg")).unwrap();
     assert!(
         extractor
@@ -131,6 +131,8 @@ fn password_header(iterations: u32, salt: &[u8], keyblob: &[u8]) -> Vec<u8> {
     header[16..16 + salt.len()].copy_from_slice(salt);
     header[48..52].copy_from_slice(&32u32.to_be_bytes());
     header[52..84].copy_from_slice(&[0x1f; 32]);
+    header[84..88].copy_from_slice(&192u32.to_be_bytes());
+    header[88..92].copy_from_slice(&0x11u32.to_be_bytes());
     header[100..104].copy_from_slice(&(keyblob.len() as u32).to_be_bytes());
     header.extend_from_slice(keyblob);
     header
@@ -138,7 +140,7 @@ fn password_header(iterations: u32, salt: &[u8], keyblob: &[u8]) -> Vec<u8> {
 
 #[test]
 fn dmg_follows_the_key_table_to_the_password_header() {
-    let extractor = extract::by_slug("dmg-payload").expect("dmg extractor");
+    let extractor = extract::by_slug("apple-dmg-v2-3des").expect("dmg extractor");
     let salt = [0xa5; 20];
     let keyblob = [0xc3; 48];
     let other = vec![0xee; 200];
@@ -181,4 +183,16 @@ fn dmg_follows_the_key_table_to_the_password_header() {
             "salt {salt_len}, key blob {keyblob_len}"
         );
     }
+}
+
+#[test]
+fn dmg_v2_3des_refuses_key_blobs_john_cannot_unwrap() {
+    let extractor = extract::by_slug("apple-dmg-v2-3des").expect("dmg extractor");
+    let mut header = password_header(1000, &[0xa5; 20], &[0xc3; 64]);
+    header[88..92].copy_from_slice(&0x8000_0001u32.to_be_bytes());
+    let image = v2_image(&[(1, header)]);
+    assert!(matches!(
+        extractor.extract(&Artifact::from_bytes("aes.dmg", image)),
+        Err(omniex::extract::ExtractError::Unsupported(message)) if message.contains("0x80000001")
+    ));
 }

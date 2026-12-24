@@ -16,9 +16,9 @@ that understands both hashcat and John the Ripper serializations.
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
-![extractor formats](https://img.shields.io/badge/extractor_formats-208%2F208-8957e5)
-![exact extractors](https://img.shields.io/badge/exact_extractors-186%2F237-8957e5)
-![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
+![extractor formats](https://img.shields.io/badge/extractor_formats-209%2F209-8957e5)
+![exact extractors](https://img.shields.io/badge/exact_extractors-187%2F238-8957e5)
+![external samples](https://img.shields.io/badge/external_samples-66_formats_%2F_623_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
 that describes a hash is implemented, and every artifact format on the
@@ -27,7 +27,7 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 registry and its conformance vectors.
 
 - Over 500 hash types covering 720 hashcat modes and 293 John labels.
-- 237 extractors for 208 artifact formats, 186 of which recognise their input
+- 238 extractors for 209 artifact formats, 187 of which recognise their input
   without being told the type.
 - 623 pinned external files across 65 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
@@ -405,7 +405,7 @@ Registered extractors and their supported serializations are documented in
 | OpenPGP and PGP | 5 |
 | Windows | 7 |
 | Unix and directory credentials | 11 |
-| Apple and macOS | 10 |
+| Apple and macOS | 11 |
 | Disk and filesystem encryption | 23 |
 | Archives and documents | 15 |
 | Keys and certificate containers | 8 |
@@ -731,7 +731,7 @@ checked against that command in CI.
 | `totp` | TOTP (HMAC-SHA1) | 18100 | - |
 | `bip39` | BIP39 Passphrase Recovery | 36000 | - |
 | `onepassword-mobile` | 1Password mobile keychain | 31800 | - |
-| `apple-dmg` | Apple DMG | 38300 | - |
+| `apple-dmg-v2-aes` | Apple DMG (header v2, AES key blob) | 38300 | - |
 | `pkzip` | PKZIP | 17200, 17210, 17220, 17225, 17230 | `PKZIP` |
 | `yescrypt` | yescrypt | 36100 | - |
 | `gost-yescrypt` | gost-yescrypt | 36200 | - |
@@ -821,7 +821,8 @@ checked against that command in CI.
 | `bitshares-v2` | BitShares 2 wallet | - | `bitshares` |
 | `bitwarden-payload` | Bitwarden payload | - | `Bitwarden` |
 | `django-scrypt` | django-scrypt | - | `django-scrypt` |
-| `dmg-payload` | DMG payload | - | `dmg` |
+| `apple-dmg-v1` | Apple DMG (header v1) | - | `dmg` |
+| `apple-dmg-v2-3des` | Apple DMG (header v2, 3DES key blob) | - | `dmg` |
 | `dominosec` | dominosec | - | `dominosec` |
 | `dominosec8` | dominosec8 | - | `dominosec8` |
 | `krb5pa-md5` | krb5pa-md5 | - | `krb5pa-md5` |
