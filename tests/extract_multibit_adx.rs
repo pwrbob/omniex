@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
-use omniex::extract::{self, Artifact, Probe};
+use omniex::extract::{self, Artifact, Extractor, Probe};
 use omniex::{Mode, RenderOptions, Tool};
 
 fn fixture(kind: &str, name: &str) -> PathBuf {
@@ -76,33 +76,83 @@ fn multibit_extracts_classic_and_hd_serializations() {
 
 #[test]
 fn bitshares_backup_requires_explicit_type_and_round_trips() {
-    let extractor = extract::by_slug("bitshares-payload").expect("BitShares extractor");
-    assert!(!extractor.exact());
+    let extractor = extract::by_slug("bitshares-v2").expect("BitShares extractor");
     assert!(matches!(
-        extractor.probe(&artifact("bitshares", "wallet.bin")),
-        Probe::Maybe(reason) if reason.contains("extension")
+        extractor.probe(&artifact("bitshares-v2", "backup.bin")),
+        Probe::Maybe(reason) if reason.contains("signature")
     ));
-    let hashes = extractor
-        .extract(&artifact("bitshares", "wallet.bin"))
-        .expect("extract");
-    assert_eq!(
-        hashes[0]
-            .render(&RenderOptions {
-                tool: Tool::John,
-                ..RenderOptions::default()
-            })
-            .unwrap(),
-        std::fs::read_to_string(fixture("bitshares", "wallet.hash"))
-            .unwrap()
-            .trim_end()
-    );
+    assert_eq!(john(extractor, "backup.bin"), expected_lines("backup.hash"));
 
     let auto = omniex()
         .arg("extract")
-        .arg(fixture("bitshares", "wallet.bin"))
+        .arg(fixture("bitshares-v2", "backup.bin"))
         .output()
         .unwrap();
     assert_eq!(auto.status.code(), Some(1));
+}
+
+#[test]
+fn bitshares_sqlite_wallet_yields_every_wallet_key() {
+    let extractor = extract::by_slug("bitshares-v2").expect("BitShares extractor");
+    assert!(matches!(
+        extractor.probe(&artifact("bitshares-v2", "wallet.sqlite")),
+        Probe::Yes(reason) if reason.contains("SQLite")
+    ));
+    assert_eq!(
+        john(extractor, "wallet.sqlite"),
+        expected_lines("wallet.hash")
+    );
+}
+
+#[test]
+fn bitshares_payload_rejects_what_john_cannot_load() {
+    let extractor = extract::by_slug("bitshares-v2").expect("BitShares extractor");
+    let backup = std::fs::read(fixture("bitshares-v2", "backup.bin")).unwrap();
+    let mut no_key = backup.clone();
+    no_key[0] = 0x04;
+    let mut too_large = backup.clone();
+    too_large.resize(1024 + 16, 0);
+    for (name, data) in [
+        ("empty", Vec::new()),
+        ("short", backup[..33 + 16 * 13].to_vec()),
+        ("partial block", backup[..backup.len() - 1].to_vec()),
+        ("no public key", no_key),
+        ("too large", too_large),
+    ] {
+        let artifact = Artifact::from_bytes("backup.bin", data);
+        assert_eq!(extractor.probe(&artifact), Probe::No, "{name}");
+        assert!(extractor.extract(&artifact).is_err(), "{name}");
+    }
+
+    let mut keyless = b"SQLite format 3\0".to_vec();
+    keyless.resize(4096, 0);
+    let keyless = Artifact::from_bytes("wallet.sqlite", keyless);
+    assert_eq!(extractor.probe(&keyless), Probe::No);
+    assert!(extractor.extract(&keyless).is_err());
+}
+
+fn john(extractor: &dyn Extractor, name: &str) -> Vec<String> {
+    extractor
+        .extract(&artifact("bitshares-v2", name))
+        .expect("extract")
+        .iter()
+        .map(|value| {
+            value
+                .render(&RenderOptions {
+                    tool: Tool::John,
+                    ..RenderOptions::default()
+                })
+                .unwrap()
+        })
+        .collect()
+}
+
+fn expected_lines(name: &str) -> Vec<String> {
+    std::fs::read_to_string(fixture("bitshares-v2", name))
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect()
 }
 
 #[test]

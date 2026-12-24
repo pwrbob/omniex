@@ -217,21 +217,13 @@ fn bitcoin_wif_derives_the_matching_address() {
 }
 
 #[test]
-fn bitshares_wallet_extracts_sqlite_and_leveldb_records() {
+fn bitshares_wallet_extracts_leveldb_checksum_records() {
     let extractor = bitshares_wallet::BitsharesWalletExtractor;
     assert_eq!(extractor.slug(), "bitshares");
-    assert!(matches!(
-        extractor.probe(&artifact("bitshares", "wallet.sqlite")),
-        Probe::Yes(reason) if reason.contains("SQLite")
-    ));
     assert!(matches!(
         extractor.probe(&artifact("bitshares", "wallet.ldb")),
         Probe::Yes(reason) if reason.contains("LevelDB")
     ));
-    assert_eq!(
-        rendered(extractor.extract(&artifact("bitshares", "wallet.sqlite"))),
-        vec![expected("bitshares", "sqlite.hash")]
-    );
     assert_eq!(
         rendered(extractor.extract(&artifact("bitshares", "wallet.ldb"))),
         vec![expected("bitshares", "leveldb.hash")]
@@ -247,26 +239,28 @@ fn bitshares_wallet_extracts_sqlite_and_leveldb_records() {
 }
 
 #[test]
-fn bitshares_wallet_scans_every_record() {
+fn bitshares_wallet_scans_every_checksum_record() {
     let first = "aa".repeat(64);
     let second = "bb".repeat(64);
-    let mut data = b"SQLite format 3\0".to_vec();
-    data.extend_from_slice(
-        format!("{{\"encryption_key\":\"{first}\"}} garbage {{\"encryption_key\": \"{second}\"}}")
-            .as_bytes(),
-    );
+    let data = format!("key-checksumXYZ{first} other records key-checksumXYZ{second}");
     let values = rendered(
-        bitshares_wallet::BitsharesWalletExtractor.extract(&Artifact::from_bytes("db", data)),
+        bitshares_wallet::BitsharesWalletExtractor
+            .extract(&Artifact::from_bytes("db", data.into_bytes())),
     );
     assert_eq!(values, vec![first, second]);
 }
 
 #[test]
-fn bitshares_wallet_marks_a_keyless_sqlite_file_as_maybe() {
-    let mut data = b"SQLite format 3\0".to_vec();
-    data.extend_from_slice(b"no wallet records here");
-    let probe = bitshares_wallet::BitsharesWalletExtractor.probe(&Artifact::from_bytes("db", data));
-    assert!(matches!(probe, Probe::Maybe(reason) if reason.contains("SQLite")));
+fn bitshares_wallet_leaves_sqlite_wallets_to_the_payload_type() {
+    let wallet = Artifact::from_bytes(
+        "wallet.sqlite",
+        std::fs::read(fixture("bitshares-v2", "wallet.sqlite")).unwrap(),
+    );
+    assert_eq!(
+        bitshares_wallet::BitsharesWalletExtractor.probe(&wallet),
+        Probe::No,
+        "an encryption_key is not a SHA-512 digest"
+    );
 }
 
 #[test]

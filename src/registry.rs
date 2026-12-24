@@ -271,7 +271,7 @@ pub static REGISTRY: &[&HashTypeDescriptor] = &[
     &Po::DESCRIPTOR,
     &CloudkeychainJohn::DESCRIPTOR,
     &BestcryptJohn::DESCRIPTOR,
-    &BitsharesJohn::DESCRIPTOR,
+    &BitsharesV2::DESCRIPTOR,
     &BitwardenJohn::DESCRIPTOR,
     &DjangoJohn::DESCRIPTOR,
     &DjangoScryptJohn::DESCRIPTOR,

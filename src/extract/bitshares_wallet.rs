@@ -1,4 +1,8 @@
-//! BitShares SQLite and LevelDB wallet extraction.
+//! BitShares v0.x LevelDB wallet extraction: the `checksum` record, which
+//! holds SHA-512 of the password's SHA-512.
+//!
+//! BitShares 2 SQLite wallets hold an encrypted key instead; they are
+//! `bitshares-v2`.
 
 use std::collections::HashSet;
 
@@ -8,7 +12,6 @@ use crate::{HashType, HashValue};
 
 pub struct BitsharesWalletExtractor;
 
-const SQLITE_HEADER: &[u8] = b"SQLite format 3\0";
 const CHUNK: usize = 64 * 1024;
 const OVERLAP: usize = 512;
 
@@ -51,38 +54,6 @@ fn find_all(haystack: &[u8], needle: &[u8]) -> Vec<usize> {
     offsets
 }
 
-fn after_whitespace(data: &[u8], mut index: usize) -> usize {
-    while data.get(index).is_some_and(u8::is_ascii_whitespace) {
-        index += 1;
-    }
-    index
-}
-
-fn sqlite_values(chunk: &[u8], base: u64, found: &mut Vec<(u64, [u8; 64])>) {
-    let marker = b"\"encryption_key\"";
-    for offset in find_all(chunk, marker) {
-        let mut index = offset + marker.len();
-        index = after_whitespace(chunk, index);
-        if chunk.get(index) != Some(&b':') {
-            continue;
-        }
-        index = after_whitespace(chunk, index + 1);
-        if chunk.get(index) != Some(&b'"') {
-            continue;
-        }
-        let start = index + 1;
-        let Some(text) = chunk.get(start..start + 128) else {
-            continue;
-        };
-        if chunk.get(start + 128) != Some(&b'"') {
-            continue;
-        }
-        if let Some(digest) = decode_digest(text) {
-            found.push((base + offset as u64, digest));
-        }
-    }
-}
-
 fn leveldb_values(chunk: &[u8], base: u64, found: &mut Vec<(u64, [u8; 64])>) {
     for offset in find_all(chunk, b"checksum") {
         let start = offset + b"checksum".len() + 3;
@@ -95,7 +66,7 @@ fn leveldb_values(chunk: &[u8], base: u64, found: &mut Vec<(u64, [u8; 64])>) {
     }
 }
 
-fn scan(source: &dyn ReadAt, sqlite: bool) -> Result<Vec<(u64, [u8; 64])>, ExtractError> {
+fn scan(source: &dyn ReadAt) -> Result<Vec<(u64, [u8; 64])>, ExtractError> {
     let length = source.len();
     let mut found = Vec::new();
     let mut offset = 0;
@@ -108,11 +79,7 @@ fn scan(source: &dyn ReadAt, sqlite: bool) -> Result<Vec<(u64, [u8; 64])>, Extra
             break;
         }
         buffer.truncate(read);
-        if sqlite {
-            sqlite_values(&buffer, offset, &mut found);
-        } else {
-            leveldb_values(&buffer, offset, &mut found);
-        }
+        leveldb_values(&buffer, offset, &mut found);
         if offset + read as u64 >= length {
             break;
         }
@@ -133,16 +100,10 @@ fn parse(artifact: &Artifact) -> Result<Vec<Bitshares>, ExtractError> {
             "BitShares wallet is empty".to_owned(),
         ));
     }
-    let mut header = [0; 16];
-    let read = source.read_at(0, &mut header).map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
-    let sqlite = read == SQLITE_HEADER.len() && header == SQLITE_HEADER;
-
-    let found = scan(source, sqlite)?;
+    let found = scan(source)?;
     if found.is_empty() {
         return Err(ExtractError::Unsupported(
-            "BitShares wallet has no encrypted key".to_owned(),
+            "BitShares wallet has no checksum record".to_owned(),
         ));
     }
     Ok(found
@@ -157,16 +118,9 @@ impl Extractor for BitsharesWalletExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        let source = artifact.primary();
-        let mut header = [0; 16];
-        let read = source.read_at(0, &mut header).unwrap_or(0);
-        let sqlite = read == SQLITE_HEADER.len() && header == SQLITE_HEADER;
         match parse(artifact) {
-            Ok(_values) if sqlite => Probe::yes("BitShares SQLite wallet"),
-            Ok(values) if !sqlite && !values.is_empty() => Probe::yes("BitShares LevelDB wallet"),
-            Ok(_) => Probe::No,
-            Err(_) if sqlite => Probe::maybe("SQLite database without a BitShares wallet"),
-            Err(_) => Probe::No,
+            Ok(values) if !values.is_empty() => Probe::yes("BitShares LevelDB wallet"),
+            _ => Probe::No,
         }
     }
 

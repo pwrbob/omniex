@@ -15,6 +15,7 @@ const TOLERATED: &[&str] = &[
     "apple-dmg/aes.dmg",
     "as400-des/dump.txt",
     "as400-des/profile.bin",
+    "bitshares-v2/backup.bin",
     "blockchain-second/wallet.json",
     "dashlane/sample.aes",
     "iscsi-chap/login.pcap",

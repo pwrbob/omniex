@@ -1,0 +1,15 @@
+type = "bitshares-v2"
+password = "omniex-bts"
+generator = "tests/fixtures/generate_bitshares_v2_wallets.py"
+notes = "A BitShares 2 light-wallet database with two wallets and a backup file, made with the wallet's own key derivation and encryption."
+
+[[case]]
+artifact = "wallet.sqlite"
+john = [
+  "$BitShares$0*7c8e893054cc68d27d9e42197af44e72d9e86e5382d3e9e4acb75e8a0bebfb07",
+  "$BitShares$0*e80fb83c38f94d7abc42cce1f6a528bf3f4cec63ad6d6389675587b3fed42355",
+]
+
+[[case]]
+artifact = "backup.bin"
+john = "$BitShares$1*02fd9244a061fecebcb2b8716abdeddc85c93ae9695df035f88405045b10d5698dffeff35398f73eb7a05a682e1715eb8d4e3cd1df3f9b21a31cd8fe791f529c532a82b15a634e109db7506ee3e96226d26eafc40b3c9a0600f55d452a30fb6530b82b0eb3a51ee0623d42348df8301c7c3d2b28d7181cc5f51f3a050af68efabb5f865be40944e69207ab5630be897a93a52b20a04953bca9a345e439ede599b71119db2a6affc77870d48c4ed424353f68ec3f9dba4e5dab2287a23e252a32f7dd1caa637088979df94338a0934116be7ef8def6bd32ef61abf181f45ebafb8f5aadacd011eb53ce5212efd103b275ba6aa46a0991eb5fc1d86d08ab986a9cbe"

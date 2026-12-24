@@ -51,7 +51,7 @@ This file documents the extractors currently registered in
 - `metamask` - MetaMask browser-extension vaults.
 - `metamask-mobile` - MetaMask mobile vaults.
 - `adxcrypt` - IBM/Toshiba 4690 ADXCSOUF user databases.
-- `bitshares-payload` - BitShares backup wallets in the John serialization.
+- `bitshares-v2` - BitShares 2 SQLite wallets (the last two blocks of each `encryption_key`) and backup files, as `bitshares2john` reads them.
 - `multibit` - MultiBit Classic `.key` files.
 - `multibit-hd` - MultiBit HD `.wallet.aes` files.
 - `vdi` - VirtualBox VDI key stores from `.vbox` configuration files.
@@ -137,7 +137,7 @@ This file documents the extractors currently registered in
 - `bitcoin-wif` - raw WIF private keys.
 - `bitcoin-wallet` - Bitcoin Core `wallet.dat` files.
 - `multibit-wallet` - MultiBit Classic `.wallet` files.
-- `bitshares` - BitShares SQLite and LevelDB wallets.
+- `bitshares` - BitShares v0.x LevelDB wallets: the `checksum` record.
 - `wpa-pmkid` - WPA/WPA2 EAPOL handshakes and PMKID captures.
 - `wpa-pmkid-legacy` - legacy WPA PMKID captures.
 - `krb5asrep23` - Kerberos AS-REP etype 23 exchanges.
