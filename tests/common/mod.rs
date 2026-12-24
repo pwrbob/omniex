@@ -4445,7 +4445,7 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "cardano",
+        slug: "cardano-eternl",
         hashcat: &[hc!(
             37700,
             "ETERNL:42391a067b83d88e429c63da8004599b1f8b0e94ed47f1acea9c274b55d8b311b38cc419fd3b63c12ed48cd8b307651fd4e4be4a400f19df778146d7e392d8bb5811e376cff1bd71810f4c92ac973d6eb3e390ade856febd97c067e5cf40e9fe23c3655c25dc406686679e601a544acda56a51553f57305c969a2eb58331db5b215023b0de63e7cc15fe1de0afdb9cc45e45d6e127c20c28c63ccb32c8d6346240e7b81dfe7367a0e3a2f6f9f20c4b6e75a8486d5c052e42a085be2f41817ccbc6c0be5e9518253f7e0a66d33fdea5966aca494d6230a92092349d8659d982e346"
@@ -5011,7 +5011,7 @@ pub const VECTORS: &[Vector] = &[
         )],
     },
     Vector {
-        slug: "cardano-payload",
+        slug: "cardano-byron",
         hashcat: &[],
         john: &[john!(
             "cardano",

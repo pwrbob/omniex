@@ -1,10 +1,10 @@
 //! Cardano legacy secret key (`secret.key`) extraction.
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
-use crate::types::CardanoJohn;
+use crate::types::CardanoByron;
 use crate::{HashType, HashValue};
 
-pub struct CardanoExtractor;
+pub struct CardanoByronExtractor;
 
 /// Secret key, public key and chain code: 64 + 32 + 32 bytes.
 const ESK_LEN: usize = 128;
@@ -160,7 +160,7 @@ fn value(data: &[u8]) -> Result<(Cbor, &[u8]), ExtractError> {
     }
 }
 
-fn parse(artifact: &Artifact) -> Result<Vec<CardanoJohn>, ExtractError> {
+fn parse(artifact: &Artifact) -> Result<Vec<CardanoByron>, ExtractError> {
     let data = artifact.primary().read_all().map_err(|error| {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
     })?;
@@ -198,8 +198,8 @@ fn parse(artifact: &Artifact) -> Result<Vec<CardanoJohn>, ExtractError> {
                     esk.len()
                 )));
             }
-            hashes.push(CardanoJohn {
-                fields: format!("1${}", crate::format::hex(esk)),
+            hashes.push(CardanoByron {
+                encrypted_key: esk.to_vec(),
             });
         }
     }
@@ -211,9 +211,9 @@ fn parse(artifact: &Artifact) -> Result<Vec<CardanoJohn>, ExtractError> {
     Ok(hashes)
 }
 
-impl Extractor for CardanoExtractor {
+impl Extractor for CardanoByronExtractor {
     fn slug(&self) -> &'static str {
-        CardanoJohn::SLUG
+        CardanoByron::SLUG
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {

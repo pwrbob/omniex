@@ -726,7 +726,7 @@ checked against that command in CI.
 | `xca` | XCA database | 40000 | - |
 | `iclass` | iClass | 36900, 36901 | - |
 | `mifare` | MIFARE Ultralight C | 37000 | - |
-| `cardano` | Cardano Eternl Wallet | 37700 | - |
+| `cardano-eternl` | Cardano Eternl Wallet | 37700 | - |
 | `mikrotik` | Mikrotik RouterOS | 38000 | - |
 | `totp` | TOTP (HMAC-SHA1) | 18100 | - |
 | `bip39` | BIP39 Passphrase Recovery | 36000 | - |
@@ -790,7 +790,7 @@ checked against that command in CI.
 | `vdi` | VDI | - | `vdi` |
 | `keystore` | Keystore | - | `keystore` |
 | `chap` | CHAP | - | `chap` |
-| `cardano-payload` | Cardano payload | - | `cardano` |
+| `cardano-byron` | Cardano Byron secret key | - | `cardano` |
 | `dmd5` | SASL DIGEST-MD5 | - | `dmd5` |
 | `eigrp` | EIGRP | - | `eigrp` |
 | `hdaa` | HDAA | - | `hdaa` |

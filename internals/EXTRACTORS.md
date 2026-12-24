@@ -43,7 +43,7 @@ This file documents the extractors currently registered in
 - `apple-dmg-v2-3des` - Apple DMG encrcdsa (header v2) images whose key blob is wrapped with 3DES, as dmg2john reads them.
 - `bisq` - Bisq bitcoinj wallets.
 - `blockchain` - Blockchain.com wallet JSON.
-- `cardano-payload` - Cardano legacy secret key files.
+- `cardano-byron` - Cardano Byron-era (Daedalus) `secret.key` files.
 - `electrum` - encrypted Electrum wallets.
 - `exodus` - Exodus `seed.seco` wallets.
 - `ethereum-pbkdf2` - Ethereum keystore wallets using PBKDF2.

@@ -157,7 +157,7 @@ README badge counts checked lines in this file.
 - [x] Bisq wallets (`bisq`)
 - [x] Monero wallets (`monero`)
 - [x] Tezos wallets (`tezos`)
-- [x] Cardano wallets (`cardano-payload`)
+- [x] Cardano Byron-era `secret.key` files (`cardano-byron`)
 - [x] Keplr wallets (`keplr`)
 - [x] Stellar wallets (`stellar`)
 - [x] Terra wallets (`terra`)

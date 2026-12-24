@@ -1071,7 +1071,7 @@ requires = ["python:scapy"]
 [[case]]
 name = "cardano-secret-key"
 path = "Cardano/secret.key"
-slug = "cardano-payload"
+slug = "cardano-byron"
 reference = "john:cardano2john.py"
 format = "john"
 requires = ["python:cbor2"]

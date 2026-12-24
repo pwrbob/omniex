@@ -22,6 +22,13 @@ version is zero, a minor release may change the CLI or a serialization.
   and iteration count as their own values and renders John's
   `$NSEC3$<iterations>$<salt>$<digest>$<zone>.`. The zone, salt, digest and
   iteration count are checked as hashcat and John read them.
+- Cardano types are named for their wallets and model their fields:
+  `cardano-payload` is `cardano-byron` (Byron-era `secret.key` files, John's
+  `cardano`), holding the 128-byte encrypted key, and `cardano` is
+  `cardano-eternl` (hashcat 37700), holding the salt, nonce, tag and
+  ciphertext instead of one unchecked string. They are different schemes.
+  The `secret.key` fixture was declared as the Eternl type, which has no
+  extractor, so its extraction was never checked end to end; it now is.
 - `netlmv2-payload` is merged into `netntlmv2`: an LMv2 response is the
   NTLMv2 computation over an 8-byte client challenge, which hashcat 5600 reads
   as the blob. A NetNTLMv2 value with an 8-byte blob is offered to John's

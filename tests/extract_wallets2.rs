@@ -37,7 +37,7 @@ fn wallet_probes_are_structural() {
         ("metamask-mobile", "metamask-mobile", "vault.json"),
         ("exodus", "exodus", "seed.seco"),
         ("bisq", "bisq", "bisq.wallet"),
-        ("cardano-payload", "cardano", "secret.key"),
+        ("cardano-byron", "cardano-byron", "secret.key"),
     ] {
         let extractor = extract::by_slug(slug).expect("wallet extractor");
         assert!(matches!(
@@ -102,15 +102,17 @@ fn exodus_bisq_and_cardano_extract_reference_hashes() {
         expected("bisq", "bisq.hash")
     );
 
-    let cardano = extract::by_slug("cardano-payload").expect("Cardano extractor");
+    let cardano = extract::by_slug("cardano-byron").expect("Cardano extractor");
     assert_eq!(
-        cardano.extract(&artifact("cardano", "secret.key")).unwrap()[0]
+        cardano
+            .extract(&artifact("cardano-byron", "secret.key"))
+            .unwrap()[0]
             .render(&RenderOptions {
                 tool: Tool::John,
                 ..RenderOptions::default()
             })
             .unwrap(),
-        expected("cardano", "secret.hash")
+        expected("cardano-byron", "secret.hash")
     );
 }
 
@@ -137,14 +139,14 @@ fn wallet_files_auto_detect_without_type_hints() {
 
     let output = omniex()
         .arg("extract")
-        .arg(fixture("cardano", "secret.key"))
+        .arg(fixture("cardano-byron", "secret.key"))
         .args(["--tool", "john"])
         .output()
         .unwrap();
     assert!(output.status.success());
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim_end(),
-        expected("cardano", "secret.hash")
+        expected("cardano-byron", "secret.hash")
     );
 }
 
@@ -155,7 +157,7 @@ fn truncated_wallets_are_rejected() {
         ("metamask-mobile", "metamask-mobile", "vault.json"),
         ("exodus", "exodus", "seed.seco"),
         ("bisq", "bisq", "bisq.wallet"),
-        ("cardano-payload", "cardano", "secret.key"),
+        ("cardano-byron", "cardano-byron", "secret.key"),
     ] {
         let data = std::fs::read(fixture(kind, name)).unwrap();
         let extractor = extract::by_slug(slug).expect("wallet extractor");
@@ -170,7 +172,7 @@ fn truncated_wallets_are_rejected() {
 
 #[test]
 fn cardano_keys_must_have_the_encrypted_secret_key_length() {
-    let extractor = extract::by_slug("cardano-payload").expect("Cardano extractor");
+    let extractor = extract::by_slug("cardano-byron").expect("Cardano extractor");
     let secret = |esk_len: usize| {
         let mut esk = vec![0x58];
         if esk_len > 0xff {

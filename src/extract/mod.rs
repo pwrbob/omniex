@@ -833,7 +833,7 @@ mod bitshares_v2;
 mod bks;
 mod blockchain;
 mod bounded;
-mod cardano;
+mod cardano_byron;
 mod cloudkeychain;
 mod container;
 mod dashlane;
@@ -1002,7 +1002,7 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &bks::BksExtractor,
     &bisq::BisqExtractor,
     &blockchain::BlockchainExtractor,
-    &cardano::CardanoExtractor,
+    &cardano_byron::CardanoByronExtractor,
     &cloudkeychain::CloudkeychainExtractor,
     &dashlane::DashlaneExtractor,
     &apple_dmg_v1::AppleDmgV1Extractor,
