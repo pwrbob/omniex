@@ -285,8 +285,8 @@ fn values(artifact: &Artifact) -> Result<Vec<Krb5AsRep23>, ExtractError> {
     Ok(records
         .into_iter()
         .map(|(username, realm, checksum, ciphertext)| Krb5AsRep23 {
-            username,
-            realm,
+            username: Some(username),
+            realm: Some(realm).filter(|realm: &String| !realm.is_empty()),
             checksum,
             ciphertext,
         })

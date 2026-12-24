@@ -825,10 +825,8 @@ checked against that command in CI.
 | `dmg-payload` | DMG payload | - | `dmg` |
 | `dominosec` | dominosec | - | `dominosec` |
 | `dominosec8` | dominosec8 | - | `dominosec8` |
-| `krb5asrep-payload` | Kerberos 5 AS-REP payload | - | `krb5asrep` |
 | `krb5pa-md5` | krb5pa-md5 | - | `krb5pa-md5` |
 | `krb5pa-sha1` | krb5pa-sha1 | - | `krb5pa-sha1` |
-| `krb5tgs-payload` | Kerberos 5 TGS-REP payload | - | `krb5tgs` |
 | `mschapv2-naive` | mschapv2-naive | - | `mschapv2-naive, MSCHAPv2` |
 | `nethalflm` | nethalflm | - | `nethalflm` |
 | `netlmv2-payload` | NetLMv2 payload | - | `netlmv2` |
@@ -1025,9 +1023,9 @@ checked against that command in CI.
 | `krb5db-old` | Kerberos 5, etype 1/2/3, DB | 38400 | `krb5-3` |
 | `krb5tgs17` | Kerberos 5, etype 17, TGS-REP | 19600 | `krb5tgs-sha1` |
 | `krb5tgs18` | Kerberos 5, etype 18, TGS-REP | 19700 | - |
-| `krb5tgs23` | Kerberos 5, etype 23, TGS-REP | 13100, 35300 | - |
+| `krb5tgs23` | Kerberos 5, etype 23, TGS-REP | 13100, 35300 | `krb5tgs` |
 | `krb5tgs3` | Kerberos 5, etype 3, TGS-REP | 38500 | - |
-| `krb5asrep23` | Kerberos 5, etype 23, AS-REP | 18200, 35400 | - |
+| `krb5asrep23` | Kerberos 5, etype 23, AS-REP | 18200, 35400 | `krb5asrep` |
 | `krb5asrep3` | Kerberos 5, etype 3, AS-REP | 38600 | - |
 | `sspr-md5` | NetIQ SSPR (MD5) | 40057 | - |
 | `sspr-sha1` | NetIQ SSPR (SHA1) | 40058 | `sspr` |

@@ -1,4 +1,7 @@
-//! Kerberos 5, etype 23, TGS-REP, rendered as `$krb5tgs$23$*<user>$<realm>$<spn>*$<checksum>$<ciphertext>`.
+//! Kerberos 5, etype 23, TGS-REP, rendered as
+//! `$krb5tgs$23$*<user>$<realm>$<spn>*$<checksum>$<ciphertext>`, or without
+//! the account as `$krb5tgs$23$<checksum>$<ciphertext>`. hashcat and John
+//! read both.
 
 use crate::parse;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
@@ -9,20 +12,21 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "Kerberos 5, etype 23, TGS-REP",
     slug = "krb5tgs23",
     hashcat = [13100, 35300],
+    john = ["krb5tgs"],
     modes_fn = krb5tgs23_modes,
 )]
 pub struct Krb5Tgs23 {
-    /// Kerberos username
+    /// Kerberos username (if recorded)
     #[field(role = username, encoding = ascii)]
-    pub username: String,
+    pub username: Option<String>,
 
-    /// Kerberos realm
+    /// Kerberos realm (if recorded)
     #[field(role = other, encoding = ascii)]
-    pub realm: String,
+    pub realm: Option<String>,
 
-    /// Service principal name
+    /// Service principal name (if recorded)
     #[field(role = other, encoding = ascii)]
-    pub spn: String,
+    pub spn: Option<String>,
 
     /// 16-byte checksum
     #[field(role = digest, encoding = hex)]
@@ -33,8 +37,36 @@ pub struct Krb5Tgs23 {
     pub ciphertext: Vec<u8>,
 }
 
-pub fn krb5tgs23_modes(_value: &Krb5Tgs23) -> Vec<crate::Mode> {
-    vec![crate::Mode::Hashcat(13100), crate::Mode::Hashcat(35300)]
+const TAG: &str = "$krb5tgs$23$";
+/// hashcat reads at least 32 bytes of ciphertext, John at least 40.
+const HASHCAT_MIN_CIPHERTEXT: usize = 32;
+const JOHN_MIN_CIPHERTEXT: usize = 40;
+const HASHCAT_MAX_CIPHERTEXT: usize = 20479;
+/// hashcat keeps the account, with its `*` and `*$`, in 512 bytes.
+const HASHCAT_MAX_ACCOUNT: usize = 511;
+
+/// Both tools read the line with or without the account.
+pub fn krb5tgs23_modes(value: &Krb5Tgs23) -> Vec<crate::Mode> {
+    let mut modes = Vec::new();
+    if value.ciphertext.len() <= HASHCAT_MAX_CIPHERTEXT
+        && value.account().len() <= HASHCAT_MAX_ACCOUNT
+    {
+        modes.extend([crate::Mode::Hashcat(13100), crate::Mode::Hashcat(35300)]);
+    }
+    if value.ciphertext.len() >= JOHN_MIN_CIPHERTEXT {
+        modes.push(crate::Mode::John("krb5tgs"));
+    }
+    modes
+}
+
+impl Krb5Tgs23 {
+    /// The account part as written, `*<user>$<realm>$<spn>*$`, or empty.
+    fn account(&self) -> String {
+        match (&self.username, &self.realm, &self.spn) {
+            (Some(username), Some(realm), Some(spn)) => format!("*{username}${realm}${spn}*$"),
+            _ => String::new(),
+        }
+    }
 }
 
 impl Parse for Krb5Tgs23 {
@@ -42,32 +74,41 @@ impl Parse for Krb5Tgs23 {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        let rest = parse::strip_prefix(input, "$krb5tgs$23$", 0)?;
-        let Some(account) = rest.strip_prefix('*') else {
-            return Err(parse::error(
-                ParseErrorKind::InvalidCharacter,
-                "$krb5tgs$23$".len(),
-                "expected `*` before Kerberos account information",
-            ));
+        let rest = parse::strip_prefix(input, TAG, 0)?;
+        let (account, rest, base) = match rest.strip_prefix('*') {
+            Some(account) => {
+                let Some(end) = account.find("*$") else {
+                    return Err(parse::error(
+                        ParseErrorKind::InvalidCharacter,
+                        TAG.len() + 1,
+                        "expected `*$` after Kerberos account information",
+                    ));
+                };
+                let fields = parse::split_fields(&account[..end], '$', 3)?;
+                let names = [fields[0].0, fields[1].0, fields[2].0].map(str::to_owned);
+                (Some(names), &account[end + 2..], TAG.len() + 1 + end + 2)
+            }
+            None => (None, rest, TAG.len()),
         };
-        let Some(end) = account.find("*$") else {
+        let (checksum, ciphertext, ciphertext_offset) = parse::split_once(rest, '$', base)?;
+        let ciphertext = parse::decode_hex(ciphertext, ciphertext_offset)?;
+        if ciphertext.len() < HASHCAT_MIN_CIPHERTEXT {
             return Err(parse::error(
-                ParseErrorKind::InvalidCharacter,
-                "$krb5tgs$23$*".len(),
-                "expected `*$` after Kerberos account information",
+                ParseErrorKind::InvalidLength,
+                ciphertext_offset,
+                "Kerberos TGS-REP ciphertexts are at least 32 bytes",
             ));
+        }
+        let [username, realm, spn] = match account {
+            Some([username, realm, spn]) => [Some(username), Some(realm), Some(spn)],
+            None => [None, None, None],
         };
-        let (account, rest) = account.split_at(end);
-        let rest = &rest[2..];
-        let account_fields = parse::split_fields(account, '$', 3)?;
-        let (checksum, ciphertext, ciphertext_offset) = parse::split_once(rest, '$', 0)?;
-
         Ok(Self {
-            username: account_fields[0].0.to_owned(),
-            realm: account_fields[1].0.to_owned(),
-            spn: account_fields[2].0.to_owned(),
-            checksum: parse::decode_hex_field::<16>(checksum, 0, "checksum")?,
-            ciphertext: parse::decode_hex(ciphertext, ciphertext_offset)?,
+            username,
+            realm,
+            spn,
+            checksum: parse::decode_hex_field::<16>(checksum, base, "checksum")?,
+            ciphertext,
         })
     }
 }
@@ -75,10 +116,8 @@ impl Parse for Krb5Tgs23 {
 impl Render for Krb5Tgs23 {
     fn render_value(&self, _opts: &RenderOptions) -> String {
         format!(
-            "$krb5tgs$23$*{}${}${}*${}${}",
-            self.username,
-            self.realm,
-            self.spn,
+            "{TAG}{}{}${}",
+            self.account(),
             crate::format::hex(self.checksum),
             crate::format::hex(&self.ciphertext)
         )

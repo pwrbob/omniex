@@ -22,6 +22,13 @@ version is zero, a minor release may change the CLI or a serialization.
   and iteration count as their own values and renders John's
   `$NSEC3$<iterations>$<salt>$<digest>$<zone>.`. The zone, salt, digest and
   iteration count are checked as hashcat and John read them.
+- `krb5tgs-payload` is merged into `krb5tgs23` and `krb5asrep-payload` into
+  `krb5asrep23` and `krb5asrep-aes`. Both etype 23 types offer John's
+  `krb5tgs` and `krb5asrep` and keep the account as optional: hashcat and
+  John read TGS-REP lines with or without it; John's AS-REP lines leave it
+  out and hashcat's need it, so an AS-REP read from John's form renders only
+  for John. Ciphertexts shorter than the 32 bytes hashcat reads are
+  rejected, and John is offered from the 40 it reads.
 - `mozilla-payload` is merged into `mozilla-3des`, which renders John's
   `Mozilla` key3.db line. The global and entry salts are bytes instead of
   unchecked hex text and the constant cipher name is gone; hashcat is offered

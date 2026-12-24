@@ -1093,7 +1093,7 @@ fn invalid_inputs_return_stable_error_kinds() {
         (
             "krb5tgs23".into(),
             "$krb5tgs$23$user$realm$00$00".into(),
-            ParseErrorKind::InvalidCharacter,
+            ParseErrorKind::InvalidLength,
         ),
         (
             "krb5asrep3".into(),
@@ -1936,10 +1936,8 @@ fn john_only_serialized_types_require_their_prefix() {
         ("dmg-payload", "$dmg$"),
         ("dominosec", "("),
         ("dominosec8", "("),
-        ("krb5asrep-payload", "$krb5asrep$"),
         ("krb5pa-md5", "$krb5pa$23$"),
         ("krb5pa-sha1", "$krb5pa$17$"),
-        ("krb5tgs-payload", "$krb5tgs$"),
         ("ospf", "$ospf$"),
         ("padlock", "$padlock$"),
         ("palshop", "$palshop$"),
@@ -2481,5 +2479,49 @@ fn django_pbkdf2_offers_john_only_for_salts_it_reads() {
             salt.len()
         );
         assert!(value.modes().contains(&omniex::Mode::Hashcat(40022)));
+    }
+}
+
+#[test]
+fn kerberos_etype_23_accounts_are_optional_where_the_tools_allow() {
+    let john = RenderOptions {
+        tool: omniex::Tool::John,
+        ..RenderOptions::default()
+    };
+    let checksum = "3e156ada591263b8aab0965f5aebd837";
+    let data = "00".repeat(40);
+    let short = "00".repeat(32);
+
+    let asrep = registry::by_slug("krb5asrep23").expect("registered");
+    let with = format!("$krb5asrep$23$user@domain.com:{checksum}${data}");
+    let without = format!("$krb5asrep$23${checksum}${data}");
+    let value = registry::parse(asrep, &with, &ParseOptions::default()).unwrap();
+    assert_eq!(value.render(&RenderOptions::default()).unwrap(), with);
+    assert_eq!(value.render(&john).unwrap(), without);
+    let value = registry::parse(asrep, &without, &ParseOptions::default()).unwrap();
+    assert!(
+        value.render(&RenderOptions::default()).is_err(),
+        "hashcat needs the account"
+    );
+    let value = registry::parse(
+        asrep,
+        &format!("$krb5asrep$23$user:{checksum}${short}"),
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert!(value.render(&john).is_err(), "John reads 40 bytes or more");
+    assert_eq!(
+        value.render(&RenderOptions::default()).unwrap(),
+        format!("$krb5asrep$23$user:{checksum}${short}")
+    );
+
+    let tgs = registry::by_slug("krb5tgs23").expect("registered");
+    for line in [
+        format!("$krb5tgs$23$*user$realm$test/spn*${checksum}${data}"),
+        format!("$krb5tgs$23${checksum}${data}"),
+    ] {
+        let value = registry::parse(tgs, &line, &ParseOptions::default()).unwrap();
+        assert_eq!(value.render(&RenderOptions::default()).unwrap(), line);
+        assert_eq!(value.render(&john).unwrap(), line);
     }
 }
