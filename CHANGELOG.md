@@ -22,6 +22,13 @@ version is zero, a minor release may change the CLI or a serialization.
   and iteration count as their own values and renders John's
   `$NSEC3$<iterations>$<salt>$<digest>$<zone>.`. The zone, salt, digest and
   iteration count are checked as hashcat and John read them.
+- BestCrypt types are named for their products and model their fields:
+  `bestcrypt-payload` is `bestcrypt-container` (Jetico `.jbc` containers,
+  John's `BestCrypt`) and `bestcrypt` is `bestcrypt-volume` (BestCrypt Volume
+  Encryption, hashcat 23900 and 24000). John's `BestCryptVE4` is offered for
+  version 4 volumes only, as it reads no version 3 salt, and not for RC6.
+  Containers with key generator 4 are refused instead of extracted as lines
+  John does not load.
 - Cardano types are named for their wallets and model their fields:
   `cardano-payload` is `cardano-byron` (Byron-era `secret.key` files, John's
   `cardano`), holding the 128-byte encrypted key, and `cardano` is

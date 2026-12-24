@@ -201,7 +201,10 @@ fn encdv_auto_detects_and_reports_json() {
 #[test]
 fn encdv_does_not_claim_bestcrypt_containers() {
     assert_eq!(
-        probe("encdv", &artifact("bestcrypt", "container-openwall.jbc")),
+        probe(
+            "encdv",
+            &artifact("bestcrypt-container", "container-openwall.jbc")
+        ),
         omniex::extract::Probe::No
     );
 }
@@ -209,23 +212,23 @@ fn encdv_does_not_claim_bestcrypt_containers() {
 #[test]
 fn bestcrypt_extracts_every_key_slot() {
     for name in ["container-openwall.jbc", "container-password@123.jbc"] {
-        let entry = artifact("bestcrypt", name);
+        let entry = artifact("bestcrypt-container", name);
         assert!(
             matches!(
-                probe("bestcrypt-payload", &entry),
+                probe("bestcrypt-container", &entry),
                 omniex::extract::Probe::Yes(reason)
                     if reason == "BestCrypt keygen container header"
             ),
             "{name}"
         );
-        let hashes = extract::by_slug("bestcrypt-payload")
+        let hashes = extract::by_slug("bestcrypt-container")
             .unwrap()
             .extract(&entry)
             .expect("extract BestCrypt");
         assert_eq!(hashes.len(), 1, "{name}");
         assert_eq!(
             render(hashes[0].as_ref(), Tool::John),
-            expected("bestcrypt", &name.replace(".jbc", ".hash")),
+            expected("bestcrypt-container", &name.replace(".jbc", ".hash")),
             "{name}"
         );
         assert!(
@@ -237,7 +240,7 @@ fn bestcrypt_extracts_every_key_slot() {
 
 #[test]
 fn bestcrypt_probe_requires_the_keygen_header() {
-    let extractor = extract::by_slug("bestcrypt-payload").unwrap();
+    let extractor = extract::by_slug("bestcrypt-container").unwrap();
     assert_eq!(
         extractor.probe(&Artifact::from_bytes("empty", Vec::new())),
         omniex::extract::Probe::No
@@ -248,7 +251,7 @@ fn bestcrypt_probe_requires_the_keygen_header() {
             .is_err()
     );
 
-    let data = contents("bestcrypt", "container-openwall.jbc");
+    let data = contents("bestcrypt-container", "container-openwall.jbc");
     assert_eq!(
         extractor.probe(&Artifact::from_bytes("truncated", data[..1024].to_vec())),
         omniex::extract::Probe::No
@@ -276,7 +279,7 @@ fn bestcrypt_probe_requires_the_keygen_header() {
 
 #[test]
 fn bestcrypt_auto_detects_and_honors_json() {
-    let path = fixture("bestcrypt", "container-openwall.jbc");
+    let path = fixture("bestcrypt-container", "container-openwall.jbc");
     let auto = omniex()
         .arg("extract")
         .arg(&path)
@@ -286,13 +289,13 @@ fn bestcrypt_auto_detects_and_honors_json() {
     assert!(auto.status.success());
     assert_eq!(
         String::from_utf8_lossy(&auto.stdout).trim_end(),
-        expected("bestcrypt", "container-openwall.hash")
+        expected("bestcrypt-container", "container-openwall.hash")
     );
 
     let json = omniex()
         .arg("extract")
         .arg("--type")
-        .arg("bestcrypt-payload")
+        .arg("bestcrypt-container")
         .args(["--tool", "john"])
         .args(["--format", "json"])
         .arg(&path)
@@ -300,25 +303,28 @@ fn bestcrypt_auto_detects_and_honors_json() {
         .unwrap();
     assert!(json.status.success());
     let value: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
-    assert_eq!(value["results"][0]["type"], "bestcrypt-payload");
+    assert_eq!(value["results"][0]["type"], "bestcrypt-container");
     assert_eq!(
         value["results"][0]["hash"],
-        expected("bestcrypt", "container-openwall.hash")
+        expected("bestcrypt-container", "container-openwall.hash")
     );
 }
 
 #[test]
 fn bestcrypt_does_not_claim_encdv_vaults() {
     assert_eq!(
-        probe("bestcrypt-payload", &artifact("encdv", "filesystem-v1.dat")),
+        probe(
+            "bestcrypt-container",
+            &artifact("encdv", "filesystem-v1.dat")
+        ),
         omniex::extract::Probe::No
     );
 }
 
 #[test]
 fn extracted_bestcrypt_values_round_trip_through_the_registry() {
-    let entry = artifact("bestcrypt", "container-openwall.jbc");
-    let value = &extract::by_slug("bestcrypt-payload")
+    let entry = artifact("bestcrypt-container", "container-openwall.jbc");
+    let value = &extract::by_slug("bestcrypt-container")
         .unwrap()
         .extract(&entry)
         .unwrap()[0];
@@ -342,7 +348,7 @@ fn extracted_bestcrypt_values_round_trip_through_the_registry() {
 
 fn parse_bestcrypt(hash: &str) -> Box<dyn omniex::HashValue> {
     omniex::registry::parse(
-        omniex::registry::by_slug("bestcrypt-payload").unwrap(),
+        omniex::registry::by_slug("bestcrypt-container").unwrap(),
         hash,
         &omniex::ParseOptions::default(),
     )

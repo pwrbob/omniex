@@ -715,6 +715,46 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
+            "bestcrypt-container".into(),
+            "$BestCrypt$1$4$3$16384$240$3154116612$128$32$51f7450dccbb1c947dd46138bf0d80d588b6938b02505642dde9e1ea61481485$1$a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "bestcrypt-container".into(),
+            "$BestCrypt$1$5$3$16384$241$3154116612$128$32$51f7450dccbb1c947dd46138bf0d80d588b6938b02505642dde9e1ea61481485$1$a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "bestcrypt-container".into(),
+            "$BestCrypt$1$5$3$16384$240$3154116611$128$32$51f7450dccbb1c947dd46138bf0d80d588b6938b02505642dde9e1ea61481485$1$a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "bestcrypt-container".into(),
+            "$BestCrypt$1$5$3$16384$240$3154116612$128$31$51f7450dccbb1c947dd46138bf0d80d588b6938b02505642dde9e1ea61481485$1$a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "bestcrypt-container".into(),
+            "$BestCrypt$1$5$3$16384$240$3154116612$128$32$51f7450dccbb1c947dd46138bf0d80d588b6938b02505642dde9e1ea61481485$2$a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "bestcrypt-volume".into(),
+            "$bcve$5$08$234b8182cee7098b$000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "bestcrypt-volume".into(),
+            "$bcve$3$08$000000000000000000000000000000000000000000000000$000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "bestcrypt-volume".into(),
+            "$bcve$3$008$234b8182cee7098b$000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
             "cardano-byron".into(),
             "$cardano$1$00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
             ParseErrorKind::InvalidLength,
@@ -1989,7 +2029,6 @@ fn john_only_serialized_types_require_their_prefix() {
     let cases = [
         ("agilekeychain", "$agilekeychain$"),
         ("cloudkeychain", "$cloudkeychain$"),
-        ("bestcrypt-payload", "$BestCrypt$"),
         ("bitwarden-payload", "$bitwarden$"),
         ("django-scrypt", "scrypt$"),
         ("dominosec", "("),
@@ -2609,5 +2648,31 @@ fn netntlmv2_with_a_client_challenge_is_johns_lmv2() {
     assert!(
         value.render(&RenderOptions::default()).is_err(),
         "hashcat's domain field holds 45 bytes"
+    );
+}
+
+#[test]
+fn bestcrypt_volume_offers_john_for_version_4_only() {
+    let descriptor = registry::by_slug("bestcrypt-volume").expect("registered");
+    let data = "00".repeat(96);
+    let v3 = registry::parse(
+        descriptor,
+        &format!("$bcve$3$08$234b8182cee7098b${data}"),
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(v3.modes(), vec![omniex::Mode::Hashcat(23900)]);
+    let v4 = registry::parse(
+        descriptor,
+        &format!("$bcve$4$08${}${data}", "00".repeat(24)),
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        v4.modes(),
+        vec![
+            omniex::Mode::Hashcat(24000),
+            omniex::Mode::John("BestCryptVE4")
+        ]
     );
 }

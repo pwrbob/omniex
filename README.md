@@ -648,7 +648,7 @@ checked against that command in CI.
 | `lotus-notes` | Lotus Notes/Domino 6/8 | 8700, 9100 | - |
 | `axcrypt1` | AxCrypt 1 | 13200 | `AxCrypt` |
 | `axcrypt-sha1` | AxCrypt 1 in-memory SHA1 | 13300 | `Raw-SHA1-AxCrypt` |
-| `bestcrypt` | BestCrypt | 23900, 24000 | `BestCryptVE4` |
+| `bestcrypt-volume` | BestCrypt Volume Encryption | 23900, 24000 | `BestCryptVE4` |
 | `pkzip-master-key` | PKZIP Master Key | 20500, 20510 | - |
 | `mozilla-3des` | Mozilla 3DES | 26000 | `Mozilla` |
 | `mozilla-aes` | Mozilla AES | 26100, 26150 | - |
@@ -817,7 +817,7 @@ checked against that command in CI.
 | `lotus85` | Lotus Notes 8.5 | - | `lotus85` |
 | `po` | PO | - | `po` |
 | `cloudkeychain` | cloudkeychain | - | `cloudkeychain` |
-| `bestcrypt-payload` | BestCrypt payload | - | `BestCrypt` |
+| `bestcrypt-container` | BestCrypt container | - | `BestCrypt` |
 | `bitshares-v2` | BitShares 2 wallet | - | `bitshares` |
 | `bitwarden-payload` | Bitwarden payload | - | `Bitwarden` |
 | `django-scrypt` | django-scrypt | - | `django-scrypt` |

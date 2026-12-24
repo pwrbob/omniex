@@ -74,7 +74,7 @@ README badge counts checked lines in this file.
 - [x] VMware VMX encryption keySafe (`vmx-keysafe`)
 - [x] VMware VMX hashcat metadata (`vmware-vmx`)
 - [x] Veeam backup metadata (`veeam`)
-- [x] BestCrypt containers (`bestcrypt`, `bestcrypt-payload`)
+- [x] BestCrypt containers (`bestcrypt-container`)
 - [x] ENCDataVault containers (`encdv`)
 
 ## Archives and documents

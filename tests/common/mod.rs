@@ -3332,7 +3332,7 @@ pub const VECTORS: &[Vector] = &[
         )],
     },
     Vector {
-        slug: "bestcrypt",
+        slug: "bestcrypt-volume",
         hashcat: &[
             hc!(
                 23900,
@@ -5189,7 +5189,7 @@ pub const VECTORS: &[Vector] = &[
         )],
     },
     Vector {
-        slug: "bestcrypt-payload",
+        slug: "bestcrypt-container",
         hashcat: &[],
         john: &[john!(
             "BestCrypt",

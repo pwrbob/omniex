@@ -1,7 +1,7 @@
-//! Jetico BestCrypt container extraction in the John serialization.
+//! Jetico BestCrypt container (`.jbc`) extraction, as bestcrypt2john reads it.
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
-use crate::types::BestcryptJohn;
+use crate::types::BestcryptContainer;
 use crate::{HashType, HashValue};
 
 const HEADER_SIZE: usize = 4096;
@@ -25,7 +25,6 @@ const MAX_SLOTS: usize = 10;
 const SIGNATURE: &[u8] = b"LOCOS94 ";
 const VOLUME_LABEL: &[u8] = b"BC_KeyGenID";
 const KEYGEN_V5: u16 = 5;
-const KEYGEN_V4: u16 = 4;
 const RIJNDAEL: u32 = 240;
 const MODE_CBC: u32 = 0xBC00_0002;
 const MODE_XTS: u32 = 0xBC00_0004;
@@ -36,7 +35,7 @@ const SLOT_PART: i16 = -1;
 const SLOT_EMPTY: i16 = 0;
 const SLOT_SALT: i16 = 5;
 
-pub struct BestcryptJohnExtractor;
+pub struct BestcryptContainerExtractor;
 
 fn le_u16(data: &[u8], offset: usize) -> u16 {
     u16::from_le_bytes([data[offset], data[offset + 1]])
@@ -63,7 +62,7 @@ fn salt_size(hash_id: u32) -> Option<usize> {
     }
 }
 
-fn parse(artifact: &Artifact) -> Result<Vec<BestcryptJohn>, ExtractError> {
+fn parse(artifact: &Artifact) -> Result<Vec<BestcryptContainer>, ExtractError> {
     let source = artifact.primary();
     if source.len() < HEADER_SIZE as u64 {
         return Err(ExtractError::Unsupported(
@@ -90,9 +89,9 @@ fn parse(artifact: &Artifact) -> Result<Vec<BestcryptJohn>, ExtractError> {
     let mode = le_u32(&data, MODE_OFFSET);
     let hash_id = le_u32(&data, HASH_OFFSET);
 
-    if keygen != KEYGEN_V5 && (keygen != KEYGEN_V4 || iterations != 3) {
+    if keygen != KEYGEN_V5 {
         return Err(ExtractError::Unsupported(format!(
-            "unsupported BestCrypt key generator {keygen} version {iterations}"
+            "BestCrypt key generator {keygen}; John's format reads key generator 5 only"
         )));
     }
     if algorithm != RIJNDAEL {
@@ -116,7 +115,7 @@ fn parse(artifact: &Artifact) -> Result<Vec<BestcryptJohn>, ExtractError> {
         ));
     }
     let keys = &data[KEYS_OFFSET..];
-    let salt = crate::format::hex(&keys[..salt_size]);
+    let salt = &keys[..salt_size];
 
     let mut values = Vec::new();
     for slot in 0..MAX_SLOTS {
@@ -125,19 +124,23 @@ fn parse(artifact: &Artifact) -> Result<Vec<BestcryptJohn>, ExtractError> {
             continue;
         }
         let key = &keys[KEY_SIZE * slot..KEY_SIZE * (slot + 1)];
-        let fields = format!(
-            "1${keygen}${version}${iterations}${algorithm}${mode}${hash_id}${salt_size}${salt}$1${}",
-            crate::format::hex(key)
-        );
-        values.push(BestcryptJohn { data: fields });
+        values.push(BestcryptContainer {
+            version: 1,
+            key_generator_version: u32::from(version),
+            iterations,
+            mode,
+            hash: hash_id,
+            salt: salt.to_vec(),
+            key: key.to_vec(),
+        });
     }
 
     Ok(values)
 }
 
-impl Extractor for BestcryptJohnExtractor {
+impl Extractor for BestcryptContainerExtractor {
     fn slug(&self) -> &'static str {
-        BestcryptJohn::SLUG
+        BestcryptContainer::SLUG
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {

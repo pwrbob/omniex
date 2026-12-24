@@ -1100,7 +1100,7 @@ format = "john"
 [[case]]
 name = "bestcrypt-{base}"
 glob = "Jetico_BestCrypt/*.jbc"
-slug = "bestcrypt-payload"
+slug = "bestcrypt-container"
 reference = "john:bestcrypt2john.py"
 format = "john"
 
