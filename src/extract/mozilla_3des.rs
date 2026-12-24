@@ -136,9 +136,8 @@ fn parse_key3(artifact: &Artifact) -> Result<Mozilla3des, ExtractError> {
         .filter(|digest| digest.len() == 16)
         .ok_or_else(|| ExtractError::Invalid("truncated key3.db verifier".to_owned()))?;
     Ok(Mozilla3des {
-        cipher: "3DES".to_owned(),
-        salt: crate::format::hex(global_salt),
-        entry_salt: crate::format::hex(entry_salt),
+        salt: global_salt.to_vec(),
+        entry_salt: entry_salt.to_vec(),
         digest: digest.try_into().expect("16-byte digest"),
     })
 }
@@ -154,9 +153,8 @@ fn parse(artifact: &Artifact) -> Result<Mozilla3des, ExtractError> {
                 entry_salt,
                 digest,
             } => Ok(Mozilla3des {
-                cipher: "3DES".to_owned(),
-                salt: crate::format::hex(&global_salt),
-                entry_salt: crate::format::hex(&entry_salt),
+                salt: global_salt,
+                entry_salt,
                 digest,
             }),
             super::mozilla_aes::Key4::Aes(_) => Err(ExtractError::Unsupported(

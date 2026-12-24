@@ -721,6 +721,36 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
+            "mozilla-3des".into(),
+            "$mozilla$*3*19*1*5199adfab24e85e3f308bacf692115f23dcd4f8f*11*2a864886f70d010c050103*16*9debdebd4596b278de029b2b2285ce2e*20*2c4d938ccb3f7f1551262185ccee947deae3b8ae".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "mozilla-3des".into(),
+            "$mozilla$*3*20*1*5199adfab24e85e3f308bacf692115f23dcd4f8f*11*2a864886f70d010c050104*16*9debdebd4596b278de029b2b2285ce2e*20*2c4d938ccb3f7f1551262185ccee947deae3b8ae".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "mozilla-3des".into(),
+            "$mozilla$*3*20*1*5199adfab24e85e3f308bacf692115f23dcd4f8f*11*2a864886f70d010c050103*16*9debdebd4596b278de029b2b2285ce2e*20*2C4D938CCB3F7F1551262185CCEE947DEAE3B8AE".into(),
+            ParseErrorKind::InvalidHex,
+        ),
+        (
+            "mozilla-3des".into(),
+            "$mozilla$*3*20*1*5199adfab24e85e3f308bacf692115f23dcd4f8f*11*2a864886f70d010c050103*20*9debdebd4596b278de029b2b2285ce2e00000000*20*2c4d938ccb3f7f1551262185ccee947deae3b8ae".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "mozilla-3des".into(),
+            "$mozilla$*3DES*2c4d938ccb3f7f1551262185ccee947deae3b8*5199adfab24e85e3f308bacf692115f23dcd4f8f*9debdebd4596b278de029b2b2285ce2e".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "mozilla-3des".into(),
+            "$mozilla$*AES*2c4d938ccb3f7f1551262185ccee947deae3b8ae*5199adfab24e85e3f308bacf692115f23dcd4f8f*9debdebd4596b278de029b2b2285ce2e".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
             "django-pbkdf2-sha256".into(),
             "$django$*1*pbkdf2_sha256$0$qPmFbibfAY06$x/geVEkdZSlJMqvIYJ7G6i5l/6KJ0UpvLUU6cfj83VM=".into(),
             ParseErrorKind::InvalidCharacter,
@@ -1910,7 +1940,6 @@ fn john_only_serialized_types_require_their_prefix() {
         ("krb5pa-md5", "$krb5pa$23$"),
         ("krb5pa-sha1", "$krb5pa$17$"),
         ("krb5tgs-payload", "$krb5tgs$"),
-        ("mozilla-payload", "$mozilla$"),
         ("ospf", "$ospf$"),
         ("padlock", "$padlock$"),
         ("palshop", "$palshop$"),

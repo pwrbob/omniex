@@ -650,7 +650,7 @@ checked against that command in CI.
 | `axcrypt-sha1` | AxCrypt 1 in-memory SHA1 | 13300 | `Raw-SHA1-AxCrypt` |
 | `bestcrypt` | BestCrypt | 23900, 24000 | `BestCryptVE4` |
 | `pkzip-master-key` | PKZIP Master Key | 20500, 20510 | - |
-| `mozilla-3des` | Mozilla 3DES | 26000 | - |
+| `mozilla-3des` | Mozilla 3DES | 26000 | `Mozilla` |
 | `mozilla-aes` | Mozilla AES | 26100, 26150 | - |
 | `blockchain` | Blockchain, My Wallet | 12700, 15200, 34700 | `Blockchain` |
 | `rar3p` | RAR3-p | 23700, 23800 | `rar` |
@@ -829,7 +829,6 @@ checked against that command in CI.
 | `krb5pa-md5` | krb5pa-md5 | - | `krb5pa-md5` |
 | `krb5pa-sha1` | krb5pa-sha1 | - | `krb5pa-sha1` |
 | `krb5tgs-payload` | Kerberos 5 TGS-REP payload | - | `krb5tgs` |
-| `mozilla-payload` | Mozilla payload | - | `Mozilla` |
 | `mschapv2-naive` | mschapv2-naive | - | `mschapv2-naive, MSCHAPv2` |
 | `nethalflm` | nethalflm | - | `nethalflm` |
 | `netlmv2-payload` | NetLMv2 payload | - | `netlmv2` |

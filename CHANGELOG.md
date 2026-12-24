@@ -22,6 +22,10 @@ version is zero, a minor release may change the CLI or a serialization.
   and iteration count as their own values and renders John's
   `$NSEC3$<iterations>$<salt>$<digest>$<zone>.`. The zone, salt, digest and
   iteration count are checked as hashcat and John read them.
+- `mozilla-payload` is merged into `mozilla-3des`, which renders John's
+  `Mozilla` key3.db line. The global and entry salts are bytes instead of
+  unchecked hex text and the constant cipher name is gone; hashcat is offered
+  for the 20-byte salts it reads, John for any up to 20 bytes.
 - `django-payload` is merged into `django-pbkdf2-sha256`, which renders
   John's `$django$*1*pbkdf2_sha256$...` and offers it for salts of at most 31
   bytes, the most John reads. Zero or signed iteration counts and salts over
