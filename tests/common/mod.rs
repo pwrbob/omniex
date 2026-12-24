@@ -769,6 +769,10 @@ pub const VECTORS: &[Vector] = &[
                 "netntlmv2",
                 "0UL5G37JOI0SX::6VB1IS0KA74:ebe1afa18b7fbfa6:aab8bf8675658dd2a939458a1077ba08:010100000000000031c8aa092510945398b9f7b7dde1a9fb00000000f7876f2b04b700"
             ),
+            john!(
+                "netlmv2",
+                "$NETLMv2$USER1$1122334455667788$b1d163ea5881504f3963dc50fcdc26c1$eb4d9e8138149e20"
+            ),
         ],
     },
     Vector {
@@ -5287,14 +5291,6 @@ pub const VECTORS: &[Vector] = &[
         john: &[john!(
             "nethalflm",
             "domain\\username:::6E1EC36D3417CE9E09A4424309F116C4C991948DAEB4ADAD::1122334455667788"
-        )],
-    },
-    Vector {
-        slug: "netlmv2-payload",
-        hashcat: &[],
-        john: &[john!(
-            "netlmv2",
-            "FOODOM\\Administrator:::1122334455667788:6F64C5C1E35F68DD80388C0F00F34406:F0F3FF27037AA69F"
         )],
     },
     Vector {

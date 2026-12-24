@@ -22,6 +22,11 @@ version is zero, a minor release may change the CLI or a serialization.
   and iteration count as their own values and renders John's
   `$NSEC3$<iterations>$<salt>$<digest>$<zone>.`. The zone, salt, digest and
   iteration count are checked as hashcat and John read them.
+- `netlmv2-payload` is merged into `netntlmv2`: an LMv2 response is the
+  NTLMv2 computation over an 8-byte client challenge, which hashcat 5600 reads
+  as the blob. A NetNTLMv2 value with an 8-byte blob is offered to John's
+  `netlmv2` as `$NETLMv2$<USER><domain>$...`, and such lines parse back with
+  the combined identity as the domain.
 - Apple DMG types are named for their header and key-blob cipher:
   `dmg-payload` is split into `apple-dmg-v1` (cdsaencr headers) and
   `apple-dmg-v2-3des` (encrcdsa headers with a 3DES-wrapped key blob, as

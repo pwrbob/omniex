@@ -281,7 +281,6 @@ pub static REGISTRY: &[&HashTypeDescriptor] = &[
     &Krb5paSha1John::DESCRIPTOR,
     &Mschapv2NaiveJohn::DESCRIPTOR,
     &NethalflmJohn::DESCRIPTOR,
-    &Netlmv2John::DESCRIPTOR,
     &NetlmJohn::DESCRIPTOR,
     &NetntlmNaiveJohn::DESCRIPTOR,
     &OspfJohn::DESCRIPTOR,

@@ -2150,13 +2150,7 @@ fn structured_john_formats_reject_other_serializations() {
 
 #[test]
 fn john_only_plain_serialized_types_reject_empty_input() {
-    for slug in [
-        "mschapv2-naive",
-        "nethalflm",
-        "netlmv2-payload",
-        "netlm",
-        "netntlm-naive",
-    ] {
+    for slug in ["mschapv2-naive", "nethalflm", "netlm", "netntlm-naive"] {
         let descriptor = registry::by_slug(slug).expect("registered");
         for input in ["", "user:domain"] {
             assert!(
@@ -2557,4 +2551,38 @@ fn kerberos_etype_23_accounts_are_optional_where_the_tools_allow() {
         assert_eq!(value.render(&RenderOptions::default()).unwrap(), line);
         assert_eq!(value.render(&john).unwrap(), line);
     }
+}
+
+#[test]
+fn netntlmv2_with_a_client_challenge_is_johns_lmv2() {
+    let john = RenderOptions {
+        tool: omniex::Tool::John,
+        ..RenderOptions::default()
+    };
+    let descriptor = registry::by_slug("netntlmv2").expect("registered");
+    let hashcat =
+        "Administrator::FOODOM:1122334455667788:6f64c5c1e35f68dd80388c0f00f34406:f0f3ff27037aa69f";
+    let lmv2 = "$NETLMv2$ADMINISTRATORFOODOM$1122334455667788$6f64c5c1e35f68dd80388c0f00f34406$f0f3ff27037aa69f";
+    let value = registry::parse(descriptor, hashcat, &ParseOptions::default()).unwrap();
+    assert_eq!(value.render(&john).unwrap(), lmv2);
+    assert!(value.modes().contains(&omniex::Mode::John("netlmv2")));
+    assert!(!value.modes().contains(&omniex::Mode::John("netntlmv2")));
+
+    let value = registry::parse(descriptor, lmv2, &ParseOptions::default()).unwrap();
+    assert_eq!(value.render(&john).unwrap(), lmv2);
+    assert_eq!(
+        value.render(&RenderOptions::default()).unwrap(),
+        "::ADMINISTRATORFOODOM:1122334455667788:6f64c5c1e35f68dd80388c0f00f34406:f0f3ff27037aa69f",
+        "hashcat hashes the uppercased user name and the domain, so an empty user and the identity are the same hash"
+    );
+
+    let long = format!(
+        "$NETLMv2${}$1122334455667788$6f64c5c1e35f68dd80388c0f00f34406$f0f3ff27037aa69f",
+        "A".repeat(50)
+    );
+    let value = registry::parse(descriptor, &long, &ParseOptions::default()).unwrap();
+    assert!(
+        value.render(&RenderOptions::default()).is_err(),
+        "hashcat's domain field holds 45 bytes"
+    );
 }

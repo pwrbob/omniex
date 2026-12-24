@@ -9,14 +9,15 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "NetNTLMv2",
     slug = "netntlmv2",
     hashcat = [5600, 27100],
-    john = ["netntlmv2", "ntlmv2-opencl"],
+    john = ["netntlmv2", "ntlmv2-opencl", "netlmv2"],
+    modes_fn = netntlmv2_modes,
 )]
 pub struct NetNtlmV2 {
-    /// User name
+    /// User name (empty when only the combined identity is known)
     #[field(role = username, encoding = ascii)]
     pub username: String,
 
-    /// Domain or workgroup
+    /// Domain or workgroup (or the uppercased user name and domain together)
     #[field(role = other, encoding = ascii)]
     pub domain: String,
 
@@ -28,15 +29,72 @@ pub struct NetNtlmV2 {
     #[field(role = ciphertext, encoding = hex)]
     pub nt_proof: [u8; 16],
 
-    /// NTLMv2 client blob
+    /// NTLMv2 client blob (the 8-byte client challenge for LMv2)
     #[field(role = salt, encoding = hex)]
     pub blob: Vec<u8>,
+}
+
+const LMV2_TAG: &str = "$NETLMv2$";
+/// An LMv2 response is the NTLMv2 computation over an 8-byte client challenge.
+const LMV2_BLOB: usize = 8;
+const MAX_USERNAME: usize = 60;
+const MAX_DOMAIN: usize = 45;
+
+/// LMv2 responses are John's netlmv2; John's NTLMv2 formats need a longer
+/// blob. hashcat reads both, within its user and domain limits.
+pub fn netntlmv2_modes(value: &NetNtlmV2) -> Vec<crate::Mode> {
+    let mut modes = Vec::new();
+    if value.username.len() <= MAX_USERNAME && value.domain.len() <= MAX_DOMAIN {
+        modes.extend([crate::Mode::Hashcat(5600), crate::Mode::Hashcat(27100)]);
+    }
+    if value.blob.len() == LMV2_BLOB {
+        modes.push(crate::Mode::John("netlmv2"));
+    } else {
+        modes.extend([
+            crate::Mode::John("netntlmv2"),
+            crate::Mode::John("ntlmv2-opencl"),
+        ]);
+    }
+    modes
+}
+
+impl NetNtlmV2 {
+    /// What both tools hash: the uppercased user name, then the domain.
+    fn identity(&self) -> String {
+        format!("{}{}", self.username.to_ascii_uppercase(), self.domain)
+    }
+}
+
+fn parse_lmv2(input: &str) -> Result<NetNtlmV2, ParseError> {
+    let rest = &input[LMV2_TAG.len()..];
+    let fields = parse::split_fields(rest, '$', 4)?;
+    let field = |index: usize| (fields[index].0, LMV2_TAG.len() + fields[index].1);
+    let (identity, identity_offset) = field(0);
+    if identity.len() > MAX_USERNAME + MAX_DOMAIN || identity.bytes().any(|byte| byte < 0x20) {
+        return Err(parse::error(
+            ParseErrorKind::InvalidLength,
+            identity_offset,
+            "the LMv2 identity is at most 105 printable bytes",
+        ));
+    }
+    let (challenge, proof, client) = (field(1), field(2), field(3));
+    Ok(NetNtlmV2 {
+        username: String::new(),
+        domain: identity.to_owned(),
+        challenge: parse::decode_hex_field::<8>(challenge.0, challenge.1, "challenge")?,
+        nt_proof: parse::decode_hex_field::<16>(proof.0, proof.1, "LMv2 response")?,
+        blob: parse::decode_hex_field::<LMV2_BLOB>(client.0, client.1, "client challenge")?
+            .to_vec(),
+    })
 }
 
 impl Parse for NetNtlmV2 {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
             return Err(parse::empty());
+        }
+        if input.starts_with(LMV2_TAG) {
+            return parse_lmv2(input);
         }
 
         let fields = parse::split_fields(input, ':', 6)?;
@@ -78,7 +136,16 @@ impl Parse for NetNtlmV2 {
 }
 
 impl Render for NetNtlmV2 {
-    fn render_value(&self, _opts: &RenderOptions) -> String {
+    fn render_value(&self, opts: &RenderOptions) -> String {
+        if opts.tool == crate::Tool::John && self.blob.len() == LMV2_BLOB {
+            return format!(
+                "{LMV2_TAG}{}${}${}${}",
+                self.identity(),
+                crate::format::hex(self.challenge),
+                crate::format::hex(self.nt_proof),
+                crate::format::hex(&self.blob)
+            );
+        }
         format!(
             "{}::{}:{}:{}:{}",
             self.username,

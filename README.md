@@ -829,7 +829,6 @@ checked against that command in CI.
 | `krb5pa-sha1` | krb5pa-sha1 | - | `krb5pa-sha1` |
 | `mschapv2-naive` | mschapv2-naive | - | `mschapv2-naive, MSCHAPv2` |
 | `nethalflm` | nethalflm | - | `nethalflm` |
-| `netlmv2-payload` | NetLMv2 payload | - | `netlmv2` |
 | `netlm` | netlm | - | `netlm` |
 | `netntlm-naive` | netntlm-naive | - | `netntlm-naive` |
 | `ospf` | ospf | - | `ospf` |
@@ -876,7 +875,7 @@ checked against that command in CI.
 | `half-md5` | Half MD5 | 5100 | - |
 | `ike-psk` | IKE-PSK | 5300, 5400 | `IKE` |
 | `netntlmv1` | NetNTLMv1 | 5500, 27000 | `netntlm` |
-| `netntlmv2` | NetNTLMv2 | 5600, 27100 | `netntlmv2, ntlmv2-opencl` |
+| `netntlmv2` | NetNTLMv2 | 5600, 27100 | `netntlmv2, ntlmv2-opencl, netlmv2` |
 | `cisco-ios4` | Cisco-IOS type 4 | 5700 | - |
 | `samsung-android` | Samsung Android | 5800 | - |
 | `whirlpool` | Whirlpool | 6100, 40174, 40175 | `whirlpool, whirlpool0, whirlpool1` |
