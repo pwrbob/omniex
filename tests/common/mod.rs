@@ -2778,7 +2778,10 @@ pub const VECTORS: &[Vector] = &[
             8300,
             "pi6a89u8tca930h8mvolklmesefc5gmn:.fnmlbsik.net:35537886:1"
         )],
-        john: &[],
+        john: &[john!(
+            "nsec3",
+            "$NSEC3$100$4141414141414141$8c2d583acbe22616c69bb457e0c2111ced0a6e77$example.com."
+        )],
     },
     Vector {
         slug: "ethereum-pbkdf2",
@@ -5317,14 +5320,6 @@ pub const VECTORS: &[Vector] = &[
         john: &[john!(
             "netntlm-naive",
             "User:::lm-hash:35B62750E1B9B3205C50D6BA351092C12A1B9B3CDC65D44A:1122334455667788"
-        )],
-    },
-    Vector {
-        slug: "nsec3-payload",
-        hashcat: &[],
-        john: &[john!(
-            "nsec3",
-            "$NSEC3$100$4141414141414141$8c2d583acbe22616c69bb457e0c2111ced0a6e77$example.com."
         )],
     },
     Vector {

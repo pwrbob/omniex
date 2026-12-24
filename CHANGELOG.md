@@ -18,6 +18,10 @@ version is zero, a minor release may change the CLI or a serialization.
   256 bytes behind a 33-byte public key for backups, and at most 1024 bytes.
   Backups that do not fit are refused instead of rendered, and the backup
   probe checks the content instead of the `.bin` extension.
+- `nsec3-payload` is merged into `nsec3`, which now holds the digest, salt
+  and iteration count as their own values and renders John's
+  `$NSEC3$<iterations>$<salt>$<digest>$<zone>.`. The zone, salt, digest and
+  iteration count are checked as hashcat and John read them.
 - `wbb3-payload` is merged into `wbb3`, which now renders John's
   `$wbb3$*1*<salt>*<digest>`. The salt is any 40 characters, as hashcat reads
   it, instead of decimal digits only; John is offered when it is lower-case

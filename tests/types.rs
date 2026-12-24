@@ -721,6 +721,51 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
+            "nsec3".into(),
+            "pi6a89u8tca930h8mvolklmesefc5gmn:fnmlbsik.net:35537886:1".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "nsec3".into(),
+            "pi6a89u8tca930h8mvolklmesefc5gmn:.fnmlbsik..net:35537886:1".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "nsec3".into(),
+            "pi6a89u8tca930h8mvolklmesefc5gmw:.fnmlbsik.net:35537886:1".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "nsec3".into(),
+            "pi6a89u8tca930h8mvolklmesefc5gmn:.fnmlbsik.net:3553788:1".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "nsec3".into(),
+            "pi6a89u8tca930h8mvolklmesefc5gmn:.fnmlbsik.net:35537886:65536".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "nsec3".into(),
+            "$NSEC3$100$4141414141414141$8c2d583acbe22616c69bb457e0c2111ced0a6e77$example.com".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "nsec3".into(),
+            "$NSEC3$100$4141414141414141$8C2D583ACBE22616C69BB457E0C2111CED0A6E77$example.com.".into(),
+            ParseErrorKind::InvalidHex,
+        ),
+        (
+            "nsec3".into(),
+            "$NSEC3$100$4141414141414141$8c2d583acbe22616c69bb457e0c2111ced0a6e$example.com.".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "nsec3".into(),
+            "$NSEC3$100000$4141414141414141$8c2d583acbe22616c69bb457e0c2111ced0a6e77$example.com.".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
             "wbb3".into(),
             "$wbb3$*1*0b053db07dc02bc6f6e24e00462f17e3c550af*e2063f7c629d852302d3020599376016ff340399".into(),
             ParseErrorKind::InvalidLength,
@@ -1842,7 +1887,6 @@ fn john_only_serialized_types_require_their_prefix() {
         ("krb5pa-sha1", "$krb5pa$17$"),
         ("krb5tgs-payload", "$krb5tgs$"),
         ("mozilla-payload", "$mozilla$"),
-        ("nsec3-payload", "$NSEC3$"),
         ("ospf", "$ospf$"),
         ("padlock", "$padlock$"),
         ("palshop", "$palshop$"),
@@ -2340,4 +2384,28 @@ fn kerberos_db_keys_render_for_both_tools_while_the_username_is_known() {
         .is_err(),
         "John reads at most 121 salt bytes after `$krb17$`"
     );
+}
+
+#[test]
+fn nsec3_renders_the_same_name_hash_for_both_tools() {
+    let john = RenderOptions {
+        tool: omniex::Tool::John,
+        ..RenderOptions::default()
+    };
+    let descriptor = registry::by_slug("nsec3").expect("registered");
+    for (hashcat, john_form) in [
+        (
+            "pi6a89u8tca930h8mvolklmesefc5gmn:.fnmlbsik.net:35537886:1",
+            "$NSEC3$1$35537886$cc8ca427c8eb14918228b7f15a56cee39ec2c2d7$fnmlbsik.net.",
+        ),
+        (
+            "fhnbpl94kf8c1ma8hd2v6ihlkf6ktpmn::42:0",
+            "$NSEC3$0$42$7c6ebcd524a3d0c0d9488b45f34a35a3cd4ee6d7$.",
+        ),
+    ] {
+        let value = registry::parse(descriptor, hashcat, &ParseOptions::default()).unwrap();
+        assert_eq!(value.render(&john).unwrap(), john_form);
+        let value = registry::parse(descriptor, john_form, &ParseOptions::default()).unwrap();
+        assert_eq!(value.render(&RenderOptions::default()).unwrap(), hashcat);
+    }
 }

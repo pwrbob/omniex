@@ -614,7 +614,7 @@ checked against that command in CI.
 | `radmin3` | Radmin3 | 29200 | - |
 | `wpa-pmkid-legacy` | WPA-PMKID (legacy) | 16800, 16801 | - |
 | `mysql-a` | MySQL $A$ (sha256crypt) | 7401 | - |
-| `nsec3` | DNSSEC (NSEC3) | 8300 | - |
+| `nsec3` | DNSSEC (NSEC3) | 8300 | `nsec3` |
 | `ethereum-pbkdf2` | Ethereum Wallet, PBKDF2-HMAC-SHA256 | 15600 | `ethereum` |
 | `ethereum-scrypt` | Ethereum Wallet, SCRYPT | 15700 | - |
 | `solarwinds` | SolarWinds Orion | 21500, 21501 | `solarwinds` |
@@ -836,7 +836,6 @@ checked against that command in CI.
 | `netlmv2-payload` | NetLMv2 payload | - | `netlmv2` |
 | `netlm` | netlm | - | `netlm` |
 | `netntlm-naive` | netntlm-naive | - | `netntlm-naive` |
-| `nsec3-payload` | NSEC3 payload | - | `nsec3` |
 | `ospf` | ospf | - | `ospf` |
 | `padlock` | Padlock | - | `Padlock` |
 | `palshop` | Palshop | - | `Palshop` |
