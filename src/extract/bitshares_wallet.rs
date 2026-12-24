@@ -2,7 +2,7 @@
 //! holds SHA-512 of the password's SHA-512.
 //!
 //! BitShares 2 SQLite wallets hold an encrypted key instead; they are
-//! `bitshares-payload`.
+//! `bitshares-v2`.
 
 use std::collections::HashSet;
 

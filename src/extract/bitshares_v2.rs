@@ -2,10 +2,10 @@
 //! bitshares2john reads them.
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe, sqlite};
-use crate::types::BitsharesJohn;
+use crate::types::BitsharesV2;
 use crate::{HashType, HashValue};
 
-pub struct BitsharesExtractor;
+pub struct BitsharesV2Extractor;
 
 /// The type 0 payload: the IV block and the padding block John decrypts.
 const WALLET_KEY_TAIL: usize = 32;
@@ -69,11 +69,11 @@ fn backup(artifact: &Artifact) -> Result<Vec<u8>, ExtractError> {
             "BitShares backup wallet is empty".to_owned(),
         ));
     }
-    if source.len() > BitsharesJohn::MAX_PAYLOAD as u64 {
+    if source.len() > BitsharesV2::MAX_PAYLOAD as u64 {
         return Err(ExtractError::Unsupported(format!(
             "BitShares backup is {} bytes; John reads backups of at most {} bytes",
             source.len(),
-            BitsharesJohn::MAX_PAYLOAD
+            BitsharesV2::MAX_PAYLOAD
         )));
     }
     let data = source.read_all().map_err(|error| {
@@ -84,7 +84,7 @@ fn backup(artifact: &Artifact) -> Result<Vec<u8>, ExtractError> {
             "BitShares backup does not start with a compressed public key".to_owned(),
         ));
     }
-    if let Some(message) = BitsharesJohn::payload_error(1, data.len()) {
+    if let Some(message) = BitsharesV2::payload_error(1, data.len()) {
         return Err(ExtractError::Invalid(format!(
             "not a BitShares backup: {message}"
         )));
@@ -92,7 +92,7 @@ fn backup(artifact: &Artifact) -> Result<Vec<u8>, ExtractError> {
     Ok(data)
 }
 
-fn values(artifact: &Artifact) -> Result<Vec<BitsharesJohn>, ExtractError> {
+fn values(artifact: &Artifact) -> Result<Vec<BitsharesV2>, ExtractError> {
     if let Some(keys) = sqlite_wallet(artifact)? {
         if keys.is_empty() {
             return Err(ExtractError::Unsupported(
@@ -101,21 +101,21 @@ fn values(artifact: &Artifact) -> Result<Vec<BitsharesJohn>, ExtractError> {
         }
         return Ok(keys
             .into_iter()
-            .map(|data| BitsharesJohn {
+            .map(|data| BitsharesV2 {
                 payload_type: 0,
                 data,
             })
             .collect());
     }
-    Ok(vec![BitsharesJohn {
+    Ok(vec![BitsharesV2 {
         payload_type: 1,
         data: backup(artifact)?,
     }])
 }
 
-impl Extractor for BitsharesExtractor {
+impl Extractor for BitsharesV2Extractor {
     fn slug(&self) -> &'static str {
-        BitsharesJohn::SLUG
+        BitsharesV2::SLUG
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {

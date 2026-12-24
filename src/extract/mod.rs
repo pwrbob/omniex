@@ -828,7 +828,7 @@ mod adxcrypt;
 mod aix;
 mod ansible;
 mod bisq;
-mod bitshares;
+mod bitshares_v2;
 mod bks;
 mod blockchain;
 mod bounded;
@@ -999,7 +999,7 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &aix::AixSsha256Extractor,
     &aix::AixSsha512Extractor,
     &ansible::AnsibleVaultExtractor,
-    &bitshares::BitsharesExtractor,
+    &bitshares_v2::BitsharesV2Extractor,
     &bks::BksExtractor,
     &bisq::BisqExtractor,
     &blockchain::BlockchainExtractor,

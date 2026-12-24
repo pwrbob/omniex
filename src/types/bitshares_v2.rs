@@ -11,8 +11,8 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
 /// Type 1 is a backup file: a 33-byte public key followed by AES-CBC data
 /// keyed through ECDH with SHA-256 of the password.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "BitShares payload", slug = "bitshares-payload", hashcat = [], john = ["bitshares"])]
-pub struct BitsharesJohn {
+#[hash(name = "BitShares 2 wallet", slug = "bitshares-v2", hashcat = [], john = ["bitshares"])]
+pub struct BitsharesV2 {
     /// Payload type (`0` wallet key, `1` backup)
     #[field(role = other, encoding = decimal)]
     pub payload_type: u8,
@@ -26,7 +26,7 @@ const TAG: &str = "$BitShares$";
 const BLOCK: usize = 16;
 const BACKUP_PUBLIC_KEY: usize = 33;
 
-impl BitsharesJohn {
+impl BitsharesV2 {
     /// John's largest payload, in bytes.
     pub const MAX_PAYLOAD: usize = 1024;
 
@@ -48,7 +48,7 @@ impl BitsharesJohn {
     }
 }
 
-impl Parse for BitsharesJohn {
+impl Parse for BitsharesV2 {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
             return Err(parse::empty());
@@ -78,7 +78,7 @@ impl Parse for BitsharesJohn {
     }
 }
 
-impl Render for BitsharesJohn {
+impl Render for BitsharesV2 {
     fn render_value(&self, _opts: &RenderOptions) -> String {
         format!(
             "{TAG}{}*{}",

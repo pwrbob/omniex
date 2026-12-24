@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the BitShares 2 wallet fixtures with the wallet's real crypto.
 
-Writes tests/fixtures/artifacts/bitshares-payload/wallet.sqlite, a light
+Writes tests/fixtures/artifacts/bitshares-v2/wallet.sqlite, a light
 wallet database whose `wallet` rows hold an AES-CBC `encryption_key` keyed by
 SHA-512 of the password, and backup.bin, a backup file: a compressed
 secp256k1 public key followed by AES-CBC data keyed through ECDH with
@@ -19,7 +19,7 @@ import sqlite3
 from Crypto.Cipher import AES
 
 PASSWORD = b"omniex-bts"
-OUT = pathlib.Path(__file__).resolve().parent / "artifacts" / "bitshares-payload"
+OUT = pathlib.Path(__file__).resolve().parent / "artifacts" / "bitshares-v2"
 
 # secp256k1
 P = 2**256 - 2**32 - 977

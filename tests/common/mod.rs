@@ -5172,7 +5172,7 @@ pub const VECTORS: &[Vector] = &[
         )],
     },
     Vector {
-        slug: "bitshares-payload",
+        slug: "bitshares-v2",
         hashcat: &[],
         john: &[
             john!(

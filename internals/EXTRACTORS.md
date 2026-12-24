@@ -51,7 +51,7 @@ This file documents the extractors currently registered in
 - `metamask` - MetaMask browser-extension vaults.
 - `metamask-mobile` - MetaMask mobile vaults.
 - `adxcrypt` - IBM/Toshiba 4690 ADXCSOUF user databases.
-- `bitshares-payload` - BitShares 2 SQLite wallets (the last two blocks of each `encryption_key`) and backup files, as `bitshares2john` reads them.
+- `bitshares-v2` - BitShares 2 SQLite wallets (the last two blocks of each `encryption_key`) and backup files, as `bitshares2john` reads them.
 - `multibit` - MultiBit Classic `.key` files.
 - `multibit-hd` - MultiBit HD `.wallet.aes` files.
 - `vdi` - VirtualBox VDI key stores from `.vbox` configuration files.

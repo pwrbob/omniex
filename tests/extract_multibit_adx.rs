@@ -76,16 +76,16 @@ fn multibit_extracts_classic_and_hd_serializations() {
 
 #[test]
 fn bitshares_backup_requires_explicit_type_and_round_trips() {
-    let extractor = extract::by_slug("bitshares-payload").expect("BitShares extractor");
+    let extractor = extract::by_slug("bitshares-v2").expect("BitShares extractor");
     assert!(matches!(
-        extractor.probe(&artifact("bitshares-payload", "backup.bin")),
+        extractor.probe(&artifact("bitshares-v2", "backup.bin")),
         Probe::Maybe(reason) if reason.contains("signature")
     ));
     assert_eq!(john(extractor, "backup.bin"), expected_lines("backup.hash"));
 
     let auto = omniex()
         .arg("extract")
-        .arg(fixture("bitshares-payload", "backup.bin"))
+        .arg(fixture("bitshares-v2", "backup.bin"))
         .output()
         .unwrap();
     assert_eq!(auto.status.code(), Some(1));
@@ -93,9 +93,9 @@ fn bitshares_backup_requires_explicit_type_and_round_trips() {
 
 #[test]
 fn bitshares_sqlite_wallet_yields_every_wallet_key() {
-    let extractor = extract::by_slug("bitshares-payload").expect("BitShares extractor");
+    let extractor = extract::by_slug("bitshares-v2").expect("BitShares extractor");
     assert!(matches!(
-        extractor.probe(&artifact("bitshares-payload", "wallet.sqlite")),
+        extractor.probe(&artifact("bitshares-v2", "wallet.sqlite")),
         Probe::Yes(reason) if reason.contains("SQLite")
     ));
     assert_eq!(
@@ -106,8 +106,8 @@ fn bitshares_sqlite_wallet_yields_every_wallet_key() {
 
 #[test]
 fn bitshares_payload_rejects_what_john_cannot_load() {
-    let extractor = extract::by_slug("bitshares-payload").expect("BitShares extractor");
-    let backup = std::fs::read(fixture("bitshares-payload", "backup.bin")).unwrap();
+    let extractor = extract::by_slug("bitshares-v2").expect("BitShares extractor");
+    let backup = std::fs::read(fixture("bitshares-v2", "backup.bin")).unwrap();
     let mut no_key = backup.clone();
     no_key[0] = 0x04;
     let mut too_large = backup.clone();
@@ -133,7 +133,7 @@ fn bitshares_payload_rejects_what_john_cannot_load() {
 
 fn john(extractor: &dyn Extractor, name: &str) -> Vec<String> {
     extractor
-        .extract(&artifact("bitshares-payload", name))
+        .extract(&artifact("bitshares-v2", name))
         .expect("extract")
         .iter()
         .map(|value| {
@@ -148,7 +148,7 @@ fn john(extractor: &dyn Extractor, name: &str) -> Vec<String> {
 }
 
 fn expected_lines(name: &str) -> Vec<String> {
-    std::fs::read_to_string(fixture("bitshares-payload", name))
+    std::fs::read_to_string(fixture("bitshares-v2", name))
         .unwrap()
         .lines()
         .map(str::to_owned)

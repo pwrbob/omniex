@@ -1,6 +1,6 @@
-type = "bitshares-payload"
+type = "bitshares-v2"
 password = "omniex-bts"
-generator = "tests/fixtures/generate_bitshares_wallets.py"
+generator = "tests/fixtures/generate_bitshares_v2_wallets.py"
 notes = "A BitShares 2 light-wallet database with two wallets and a backup file, made with the wallet's own key derivation and encryption."
 
 [[case]]

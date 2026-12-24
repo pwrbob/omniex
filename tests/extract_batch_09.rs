@@ -254,7 +254,7 @@ fn bitshares_wallet_scans_every_checksum_record() {
 fn bitshares_wallet_leaves_sqlite_wallets_to_the_payload_type() {
     let wallet = Artifact::from_bytes(
         "wallet.sqlite",
-        std::fs::read(fixture("bitshares-payload", "wallet.sqlite")).unwrap(),
+        std::fs::read(fixture("bitshares-v2", "wallet.sqlite")).unwrap(),
     );
     assert_eq!(
         bitshares_wallet::BitsharesWalletExtractor.probe(&wallet),

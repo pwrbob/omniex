@@ -160,7 +160,7 @@ README badge counts checked lines in this file.
 - [x] Keplr wallets (`keplr`)
 - [x] Stellar wallets (`stellar`)
 - [x] Terra wallets (`terra`)
-- [x] BitShares 2 SQLite wallets and backup files (`bitshares-payload`)
+- [x] BitShares 2 SQLite wallets and backup files (`bitshares-v2`)
 - [x] BitShares v0.x LevelDB wallets (`bitshares`)
 - [x] Raw WIF private keys (`bitcoin-wif`)
 

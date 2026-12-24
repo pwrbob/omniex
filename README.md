@@ -819,7 +819,7 @@ checked against that command in CI.
 | `po` | PO | - | `po` |
 | `cloudkeychain` | cloudkeychain | - | `cloudkeychain` |
 | `bestcrypt-payload` | BestCrypt payload | - | `BestCrypt` |
-| `bitshares-payload` | BitShares payload | - | `bitshares` |
+| `bitshares-v2` | BitShares 2 wallet | - | `bitshares` |
 | `bitwarden-payload` | Bitwarden payload | - | `Bitwarden` |
 | `django-payload` | Django payload | - | `Django` |
 | `django-scrypt` | django-scrypt | - | `django-scrypt` |
