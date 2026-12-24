@@ -7,10 +7,10 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
-use crate::types::Bitwarden;
+use crate::types::BitwardenMasterHash;
 use crate::{HashType, HashValue};
 
-pub struct BitwardenExtractor;
+pub struct BitwardenMasterHashExtractor;
 
 fn string<'a>(value: &'a Value, names: &[&str]) -> Option<&'a str> {
     names
@@ -30,7 +30,7 @@ fn build(
     iterations: u32,
     key_hash: &str,
     legacy: bool,
-) -> Result<Bitwarden, ExtractError> {
+) -> Result<BitwardenMasterHash, ExtractError> {
     if email.is_empty() {
         return Err(ExtractError::Invalid(
             "Bitwarden account email is empty".to_owned(),
@@ -49,7 +49,7 @@ fn build(
             "Bitwarden key hash must be 32 bytes".to_owned(),
         ));
     }
-    Ok(Bitwarden {
+    Ok(BitwardenMasterHash {
         version: 2,
         iterations,
         kdf: if legacy { 1 } else { 2 },
@@ -58,7 +58,7 @@ fn build(
     })
 }
 
-fn profile(value: &Value, out: &mut Vec<Bitwarden>) -> Result<(), ExtractError> {
+fn profile(value: &Value, out: &mut Vec<BitwardenMasterHash>) -> Result<(), ExtractError> {
     if let Some(key_hash) = string(value, &["keyHash", "masterKeyHash"]) {
         let email = string(value, &["email", "userEmail", "rememberedEmail"]).or_else(|| {
             value
@@ -88,7 +88,7 @@ fn profile(value: &Value, out: &mut Vec<Bitwarden>) -> Result<(), ExtractError> 
     Ok(())
 }
 
-fn user_accounts(value: &Value, out: &mut Vec<Bitwarden>) -> Result<(), ExtractError> {
+fn user_accounts(value: &Value, out: &mut Vec<BitwardenMasterHash>) -> Result<(), ExtractError> {
     let Value::Object(map) = value else {
         return Ok(());
     };
@@ -127,7 +127,7 @@ fn user_accounts(value: &Value, out: &mut Vec<Bitwarden>) -> Result<(), ExtractE
     Ok(())
 }
 
-fn scan(value: &Value, out: &mut Vec<Bitwarden>) -> Result<(), ExtractError> {
+fn scan(value: &Value, out: &mut Vec<BitwardenMasterHash>) -> Result<(), ExtractError> {
     match value {
         Value::Array(items) => {
             for item in items {
@@ -146,7 +146,7 @@ fn scan(value: &Value, out: &mut Vec<Bitwarden>) -> Result<(), ExtractError> {
     Ok(())
 }
 
-fn parse(artifact: &Artifact) -> Result<Vec<Bitwarden>, ExtractError> {
+fn parse(artifact: &Artifact) -> Result<Vec<BitwardenMasterHash>, ExtractError> {
     let data = artifact.primary().read_all().map_err(|error| {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
     })?;
@@ -171,9 +171,9 @@ fn parse(artifact: &Artifact) -> Result<Vec<Bitwarden>, ExtractError> {
     Ok(accounts)
 }
 
-impl Extractor for BitwardenExtractor {
+impl Extractor for BitwardenMasterHashExtractor {
     fn slug(&self) -> &'static str {
-        Bitwarden::SLUG
+        BitwardenMasterHash::SLUG
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {

@@ -715,6 +715,31 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
+            "bitwarden-encrypted-key".into(),
+            "$bitwarden$1*5000*lulu@mailinator.com*20d9c3c9daaed076026b6cb5887d3273*0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "bitwarden-encrypted-key".into(),
+            "$bitwarden$0*6000*lulu@mailinator.com*20d9c3c9daaed076026b6cb5887d3273*0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "bitwarden-encrypted-key".into(),
+            "$bitwarden$0*5000*lulu@mailinator.com*20D9C3C9DAAED076026B6CB5887D3273*0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidHex,
+        ),
+        (
+            "bitwarden-encrypted-key".into(),
+            "$bitwarden$0*5000*lulu@mailinator.com*20d9c3c9daaed076026b6cb5887d3273*00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "bitwarden-encrypted-key".into(),
+            "$bitwarden$0*5000*aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa*20d9c3c9daaed076026b6cb5887d3273*0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
             "bestcrypt-container".into(),
             "$BestCrypt$1$4$3$16384$240$3154116612$128$32$51f7450dccbb1c947dd46138bf0d80d588b6938b02505642dde9e1ea61481485$1$a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1".into(),
             ParseErrorKind::InvalidCharacter,
@@ -2029,7 +2054,6 @@ fn john_only_serialized_types_require_their_prefix() {
     let cases = [
         ("agilekeychain", "$agilekeychain$"),
         ("cloudkeychain", "$cloudkeychain$"),
-        ("bitwarden-payload", "$bitwarden$"),
         ("django-scrypt", "scrypt$"),
         ("dominosec", "("),
         ("dominosec8", "("),

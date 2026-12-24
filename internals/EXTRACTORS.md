@@ -121,7 +121,7 @@ This file documents the extractors currently registered in
 - `clipperz` - Clipperz exports.
 - `onepassword-cloud` - 1Password cloudkeychain hashcat serialization.
 - `onepassword-mobile` - 1Password mobile account records.
-- `bitwarden` - Bitwarden encrypted exports.
+- `bitwarden-master-hash` - Bitwarden local data (`data.json`): the master password hash.
 - `lastpass` - LastPass LPB64 vaults, inline-prefixed browser exports, and SQLite `LastPassData` tables with a companion username.
 - `lpcli` - LastPass CLI state with companion username and iteration records.
 - `cryptosafe` - cryptoSafe vaults.

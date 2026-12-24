@@ -188,36 +188,36 @@ fn onepassword_mobile_rejects_incomplete_records() {
 
 #[test]
 fn bitwarden_extracts_and_scans_every_account() {
-    let extractor = extractor!("bitwarden");
+    let extractor = extractor!("bitwarden-master-hash");
     assert!(extractor.exact());
     assert!(matches!(
-        extractor.probe(&artifact("bitwarden", "data.json")),
+        extractor.probe(&artifact("bitwarden-master-hash", "data.json")),
         Probe::Yes(reason) if reason == "Bitwarden local account data"
     ));
     let hashes = extractor
-        .extract(&artifact("bitwarden", "data.json"))
+        .extract(&artifact("bitwarden-master-hash", "data.json"))
         .expect("extract");
     assert_eq!(hashes.len(), 1);
     assert_eq!(
         hashes[0].render(&RenderOptions::default()).unwrap(),
-        expected("bitwarden", "data.hash")
+        expected("bitwarden-master-hash", "data.hash")
     );
     assert!(hashes[0].modes().contains(&Mode::Hashcat(23400)));
 
     let hashes = extractor
-        .extract(&artifact("bitwarden", "multi.json"))
+        .extract(&artifact("bitwarden-master-hash", "multi.json"))
         .expect("extract");
     let rendered = hashes
         .iter()
         .map(|hash| hash.render(&RenderOptions::default()).unwrap())
         .collect::<Vec<_>>()
         .join("\n");
-    assert_eq!(rendered, expected("bitwarden", "multi.hash"));
+    assert_eq!(rendered, expected("bitwarden-master-hash", "multi.hash"));
 }
 
 #[test]
 fn bitwarden_rejects_exports_without_a_master_key_hash() {
-    let extractor = extractor!("bitwarden");
+    let extractor = extractor!("bitwarden-master-hash");
     for data in [
         br#"{"encrypted":true,"passwordProtected":true,"kdfType":0,"kdfIterations":100000,"salt":"c2FsdA==","data":"ZGF0YQ=="}"#.to_vec(),
         b"not json".to_vec(),

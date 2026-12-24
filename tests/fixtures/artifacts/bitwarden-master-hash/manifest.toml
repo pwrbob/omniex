@@ -1,4 +1,4 @@
-type = "bitwarden"
+type = "bitwarden-master-hash"
 artifact = "data.json"
 generator = "synthetic Bitwarden desktop data.json"
 notes = "Synthetic Bitwarden account fields; no real vault."

@@ -878,7 +878,7 @@ mod armory;
 mod bitcoin_wallet;
 mod bitcoin_wif;
 mod bitshares_wallet;
-mod bitwarden;
+mod bitwarden_master_hash;
 mod blockchain_second;
 mod clipperz;
 mod cryptosafe;
@@ -1143,7 +1143,7 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &keepass4::Keepass4Extractor,
     &pwsafe_v2::PwsafeV2Extractor,
     &xca::XcaExtractor,
-    &bitwarden::BitwardenExtractor,
+    &bitwarden_master_hash::BitwardenMasterHashExtractor,
     &lastpass::LastpassExtractor,
     &lpcli::LpcliExtractor,
     &onepassword_cloud::OnepasswordCloudExtractor,

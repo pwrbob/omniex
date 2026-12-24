@@ -1,4 +1,4 @@
-//! Bitwarden, rendered as `$bitwarden$<version>*<iterations>*<kdf>*<salt>*<digest>`.
+//! Bitwarden master password hashes, rendered as `$bitwarden$<version>*<iterations>*<kdf>*<salt>*<digest>`.
 
 use crate::parse;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
@@ -6,11 +6,11 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
 /// Bitwarden master password hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
-    name = "Bitwarden",
-    slug = "bitwarden",
+    name = "Bitwarden master password hash",
+    slug = "bitwarden-master-hash",
     hashcat = [23400],
 )]
-pub struct Bitwarden {
+pub struct BitwardenMasterHash {
     /// Format version
     #[field(role = other, encoding = decimal)]
     pub version: u8,
@@ -32,7 +32,7 @@ pub struct Bitwarden {
     pub digest: Vec<u8>,
 }
 
-impl Parse for Bitwarden {
+impl Parse for BitwardenMasterHash {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
             return Err(parse::empty());
@@ -67,7 +67,7 @@ impl Parse for Bitwarden {
     }
 }
 
-impl Render for Bitwarden {
+impl Render for BitwardenMasterHash {
     fn render_value(&self, _opts: &RenderOptions) -> String {
         format!(
             "$bitwarden${}*{}*{}*{}*{}",

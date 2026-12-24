@@ -118,7 +118,7 @@ README badge counts checked lines in this file.
 - [x] 1Password cloudkeychain profiles (`cloudkeychain`)
 - [x] 1Password cloudkeychain hashcat serialization (`onepassword-cloud`)
 - [x] 1Password mobile keychain (`onepassword-mobile`)
-- [x] Bitwarden encrypted export (`bitwarden`)
+- [x] Bitwarden local data with a master password hash (`bitwarden-master-hash`)
 - [x] LastPass vault (`lastpass`)
 - [x] LastPass CLI state (`lpcli`)
 - [x] Password Safe v2 (`pwsafe-v2`)

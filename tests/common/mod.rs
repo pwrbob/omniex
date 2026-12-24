@@ -3129,7 +3129,7 @@ pub const VECTORS: &[Vector] = &[
         ],
     },
     Vector {
-        slug: "bitwarden",
+        slug: "bitwarden-master-hash",
         hashcat: &[hc!(
             23400,
             "$bitwarden$2*100000*2*bm9yZXBseUBoYXNoY2F0Lm5ldA==*+v5rHxYydSRUDlan+4pSoiYQwAgEhdmivlb+exQX+fg="
@@ -5211,7 +5211,7 @@ pub const VECTORS: &[Vector] = &[
         ],
     },
     Vector {
-        slug: "bitwarden-payload",
+        slug: "bitwarden-encrypted-key",
         hashcat: &[],
         john: &[john!(
             "Bitwarden",

@@ -22,6 +22,11 @@ version is zero, a minor release may change the CLI or a serialization.
   and iteration count as their own values and renders John's
   `$NSEC3$<iterations>$<salt>$<digest>$<zone>.`. The zone, salt, digest and
   iteration count are checked as hashcat and John read them.
+- Bitwarden types are named for their hashes: `bitwarden-payload` is
+  `bitwarden-encrypted-key` (the client's encrypted symmetric key, John's
+  `Bitwarden`), holding the e-mail salt, IV and 80-byte key instead of one
+  string, and `bitwarden` is `bitwarden-master-hash` (the master password
+  hash in `data.json`, hashcat 23400).
 - BestCrypt types are named for their products and model their fields:
   `bestcrypt-payload` is `bestcrypt-container` (Jetico `.jbc` containers,
   John's `BestCrypt`) and `bestcrypt` is `bestcrypt-volume` (BestCrypt Volume

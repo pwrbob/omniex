@@ -626,7 +626,7 @@ checked against that command in CI.
 | `veracrypt` | VeraCrypt | 29411, 29412, 29413, 29421, 29422, 29423, 29431, 29432, 29433, 29441, 29442, 29443, 29451, 29452, 29453, 29461, 29462, 29463, 29471, 29472, 29473, 29481, 29482, 29483, 29491, 29492, 29493 | - |
 | `veracrypt-legacy` | VeraCrypt (legacy) | 13711, 13712, 13713, 13721, 13722, 13723, 13731, 13732, 13733, 13741, 13742, 13743, 13751, 13752, 13753, 13761, 13762, 13763, 13771, 13772, 13773, 13781, 13782, 13783 | - |
 | `diskcryptor` | DiskCryptor | 20011, 20012, 20013 | `diskcryptor, diskcryptor-aes-opencl` |
-| `bitwarden` | Bitwarden | 23400 | - |
+| `bitwarden-master-hash` | Bitwarden master password hash | 23400 | - |
 | `mongodb-scram` | MongoDB ServerKey SCRAM-SHA-1 | 24100 | - |
 | `stellar` | Stargazer Stellar Wallet XLM | 25500 | - |
 | `exodus` | Exodus Desktop Wallet (scrypt) | 28200 | - |
@@ -819,7 +819,7 @@ checked against that command in CI.
 | `cloudkeychain` | cloudkeychain | - | `cloudkeychain` |
 | `bestcrypt-container` | BestCrypt container | - | `BestCrypt` |
 | `bitshares-v2` | BitShares 2 wallet | - | `bitshares` |
-| `bitwarden-payload` | Bitwarden payload | - | `Bitwarden` |
+| `bitwarden-encrypted-key` | Bitwarden encrypted key | - | `Bitwarden` |
 | `django-scrypt` | django-scrypt | - | `django-scrypt` |
 | `apple-dmg-v1` | Apple DMG (header v1) | - | `dmg` |
 | `apple-dmg-v2-3des` | Apple DMG (header v2, 3DES key blob) | - | `dmg` |
