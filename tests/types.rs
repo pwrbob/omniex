@@ -718,7 +718,27 @@ fn invalid_inputs_return_stable_error_kinds() {
         (
             "wbb3".into(),
             format!("{}:abc", zeros(40)),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "wbb3".into(),
+            "$wbb3$*1*0b053db07dc02bc6f6e24e00462f17e3c550af*e2063f7c629d852302d3020599376016ff340399".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "wbb3".into(),
+            "$wbb3$*1*0B053DB07DC02BC6F6E24E00462F17E3C550AFA9*e2063f7c629d852302d3020599376016ff340399".into(),
             ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "wbb3".into(),
+            "$wbb3$*2*0b053db07dc02bc6f6e24e00462f17e3c550afa9*e2063f7c629d852302d3020599376016ff340399".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "wbb3".into(),
+            "$wbb3$*1*0b053db07dc02bc6f6e24e00462f17e3c550afa9*e2063f7c629d852302d3020599376016ff3403".into(),
+            ParseErrorKind::InvalidLength,
         ),
         (
             "qnx-md5".into(),
@@ -1841,7 +1861,6 @@ fn john_only_serialized_types_require_their_prefix() {
         ("siemens-s7", "$siemens-s7$"),
         ("streebog256crypt", "$gost12256hash$"),
         ("vmx-keysafe", "$vmx$"),
-        ("wbb3-payload", "$wbb3$"),
         ("wpapsk", "$WPAPSK$"),
         ("wpapsk-pmk", "$WPAPSK$"),
     ];

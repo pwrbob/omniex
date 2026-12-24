@@ -18,6 +18,10 @@ version is zero, a minor release may change the CLI or a serialization.
   256 bytes behind a 33-byte public key for backups, and at most 1024 bytes.
   Backups that do not fit are refused instead of rendered, and the backup
   probe checks the content instead of the `.bin` extension.
+- `wbb3-payload` is merged into `wbb3`, which now renders John's
+  `$wbb3$*1*<salt>*<digest>`. The salt is any 40 characters, as hashcat reads
+  it, instead of decimal digits only; John is offered when it is lower-case
+  hex, as WBB3 writes it.
 - `openssl-enc` extraction now requires `--opt cipher=` and `--opt digest=`.
   The `Salted__` envelope records neither, and the previous AES-256/SHA-256
   default silently produced an uncrackable hash for files made with another

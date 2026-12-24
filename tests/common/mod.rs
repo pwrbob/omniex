@@ -1189,7 +1189,10 @@ pub const VECTORS: &[Vector] = &[
             8400,
             "7f8d1951fe48ae3266980c2979c141f60e4415e5:5037864764153886517871426607441768004150"
         )],
-        john: &[],
+        john: &[john!(
+            "wbb3",
+            "$wbb3$*1*0b053db07dc02bc6f6e24e00462f17e3c550afa9*e2063f7c629d852302d3020599376016ff340399"
+        )],
     },
     Vector {
         slug: "qnx-md5",
@@ -5466,14 +5469,6 @@ pub const VECTORS: &[Vector] = &[
         john: &[john!(
             "vmx",
             "$vmx$1$0$0$10000$514fb565d74db333352661023874f07d$81dc8986e299d55dee724198a572619b87de0b96501dd2285fbe928c831446fb92c056e02e6ca0119213e9cf094222c0e4d0df6f014615c915412cb0c892d4528070ead0d2443d0c457a7db445fd17b060899033a5c69d43315abd3d262ad3570379c12c97fc2490d7a42b04f99a24386f27aa56"
-        )],
-    },
-    Vector {
-        slug: "wbb3-payload",
-        hashcat: &[],
-        john: &[john!(
-            "wbb3",
-            "$wbb3$*1*0b053db07dc02bc6f6e24e00462f17e3c550afa9*e2063f7c629d852302d3020599376016ff340399"
         )],
     },
     Vector {

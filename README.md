@@ -855,7 +855,6 @@ checked against that command in CI.
 | `siemens-s7` | Siemens-S7 | - | `Siemens-S7` |
 | `streebog256crypt` | streebog256crypt | - | `streebog256crypt` |
 | `vmx-keysafe` | VMX keySafe | - | `vmx` |
-| `wbb3-payload` | WBB3 payload | - | `wbb3` |
 | `wpapsk` | wpapsk | - | `wpapsk` |
 | `wpapsk-pmk` | wpapsk-pmk | - | `wpapsk-pmk` |
 | `signal` | Signal | - | `Signal` |
@@ -962,7 +961,7 @@ checked against that command in CI.
 | `ssha512-aix` | AIX {ssha512} | 40016 | `aix-ssha512` |
 | `sha256crypt` | sha256crypt | 7400 | `sha256crypt` |
 | `citrix-netscaler-sha1` | Citrix NetScaler SHA1 | 8100 | `Citrix_NS10` |
-| `wbb3` | WBB3 | 8400 | - |
+| `wbb3` | WBB3 | 8400 | `wbb3` |
 | `qnx-md5` | QNX MD5 | 19000 | `qnx` |
 | `qnx-sha256` | QNX SHA2-256 | 19100 | - |
 | `qnx-sha512` | QNX SHA2-512 | 19200 | - |

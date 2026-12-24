@@ -307,7 +307,6 @@ pub static REGISTRY: &[&HashTypeDescriptor] = &[
     &SiemensS7John::DESCRIPTOR,
     &Streebog256cryptJohn::DESCRIPTOR,
     &VmxJohn::DESCRIPTOR,
-    &Wbb3John::DESCRIPTOR,
     &WpapskJohn::DESCRIPTOR,
     &WpapskPmkJohn::DESCRIPTOR,
     &Signal::DESCRIPTOR,
