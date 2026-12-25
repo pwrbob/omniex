@@ -1140,8 +1140,28 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
-            "krb5pa17".into(),
+            "krb5pa-aes".into(),
             "$krb5pa$17$user$realm".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "krb5pa-aes".into(),
+            format!("$krb5pa$19$user$realm${}", "00".repeat(56)),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "krb5pa-aes".into(),
+            format!("$krb5pa$18$user$realm${}", "00".repeat(57)),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "krb5pa23".into(),
+            format!("$krb5pa$23${}$realm$${}", "u".repeat(65), "00".repeat(52)),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "krb5pa23".into(),
+            format!("$mskrb5$user$realm${}${}", "00".repeat(36), "00".repeat(16)),
             ParseErrorKind::InvalidLength,
         ),
         (
@@ -2097,8 +2117,6 @@ fn john_only_serialized_types_require_their_prefix() {
         ("django-scrypt", "scrypt$"),
         ("dominosec", "("),
         ("dominosec8", "("),
-        ("krb5pa-md5", "$krb5pa$23$"),
-        ("krb5pa-sha1", "$krb5pa$17$"),
         ("ospf", "$ospf$"),
         ("padlock", "$padlock$"),
         ("palshop", "$palshop$"),
@@ -2225,11 +2243,11 @@ fn structured_john_formats_reject_other_serializations() {
             &["$mongodb-scram$*0*dXNlcg==*15000*c2FsdA==*ZGlnZXN0"],
         ),
         (
-            "krb5pa-md5",
+            "krb5pa23",
             &[office, "$krb5pa$17$user$realm$salt$payload", "$mskrb5$"],
         ),
         (
-            "krb5pa-sha1",
+            "krb5pa-aes",
             &[
                 office,
                 "$krb5pa$23$user$realm$salt$payload",
@@ -2845,4 +2863,66 @@ fn pbkdf2_hmac_offers_only_the_tools_whose_limits_fit() {
         parse(&format!("sha512:1000:AAAA:{digest}")),
         vec![omniex::Mode::Hashcat(40034)]
     );
+}
+
+#[test]
+fn krb5pa23_reads_johns_mskrb5_form() {
+    let descriptor = registry::by_slug("krb5pa23").expect("registered");
+    let value = registry::parse(
+        descriptor,
+        "$mskrb5$user1$EXAMPLE.COM$08b5adda3ab0add14291014f1d69d145$a28da154fa777a53e23059647682eee2eb6c1ada7fb5cad54e8255114270676a459bfe4a",
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        value.render(&RenderOptions::default()).unwrap(),
+        "$krb5pa$23$user1$EXAMPLE.COM$$a28da154fa777a53e23059647682eee2eb6c1ada7fb5cad54e8255114270676a459bfe4a08b5adda3ab0add14291014f1d69d145"
+    );
+}
+
+#[test]
+fn krb5pa_aes_selects_modes_by_etype_and_length() {
+    let descriptor = registry::by_slug("krb5pa-aes").expect("registered");
+    let parse =
+        |input: String| registry::parse(descriptor, &input, &ParseOptions::default()).unwrap();
+    let long = parse(format!("$krb5pa$18$user$REALM${}", "00".repeat(56)));
+    assert_eq!(
+        long.modes(),
+        vec![
+            omniex::Mode::Hashcat(19900),
+            omniex::Mode::John("krb5pa-sha1")
+        ]
+    );
+    let short = parse(format!("$krb5pa$17$user$REALM${}", "00".repeat(52)));
+    assert_eq!(short.modes(), vec![omniex::Mode::Hashcat(19800)]);
+    // hashcat needs a user and a realm; John reads the explicit salt.
+    let anonymous = parse(format!("$krb5pa$17$$$salt${}", "00".repeat(56)));
+    assert_eq!(anonymous.modes(), vec![omniex::Mode::John("krb5pa-sha1")]);
+}
+
+#[test]
+fn krb5pa_aes_gives_john_the_salt_hashcat_derives() {
+    let descriptor = registry::by_slug("krb5pa-aes").expect("registered");
+    let john = RenderOptions {
+        tool: omniex::Tool::John,
+        ..RenderOptions::default()
+    };
+    let data = "00".repeat(56);
+    for (input, expected) in [
+        (
+            format!("$krb5pa$18$user$EXAMPLE.COM${data}"),
+            format!("$krb5pa$18$user$EXAMPLE.COM$${data}"),
+        ),
+        (
+            format!("$krb5pa$18$user$example.com${data}"),
+            format!("$krb5pa$18$user$example.com$EXAMPLE.COMuser${data}"),
+        ),
+        (
+            format!("$krb5pa$18$user$ad$AD.EXAMPLE.COMuser${data}"),
+            format!("$krb5pa$18$user$ad$AD.EXAMPLE.COMuser${data}"),
+        ),
+    ] {
+        let value = registry::parse(descriptor, &input, &ParseOptions::default()).unwrap();
+        assert_eq!(value.render(&john).unwrap(), expected);
+    }
 }

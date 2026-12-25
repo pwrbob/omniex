@@ -1671,26 +1671,27 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "krb5pa17",
-        hashcat: &[hc!(
-            19800,
-            "$krb5pa$17$hashcat$HASHCATDOMAIN.COM$a17776abe5383236c58582f515843e029ecbff43706d177651b7b6cdb2713b17597ddb35b1c9c470c281589fd1d51cca125414d19e40e333"
-        )],
-        john: &[john!(
-            "krb5pa-sha1",
-            "$krb5pa$17$user1$EXAMPLE.COM$$c5461873dc13665771b98ba80be53939e906d90ae1ba79cf2e21f0395e50ee56379fbef4d0298cfccfd6cf8f907329120048fd05e8ae5df4"
-        )],
-    },
-    Vector {
-        slug: "krb5pa18",
-        hashcat: &[hc!(
-            19900,
-            "$krb5pa$18$hashcat$HASHCATDOMAIN.COM$96c289009b05181bfd32062962740b1b1ce5f74eb12e0266cde74e81094661addab08c0c1a178882c91a0ed89ae4e0e68d2820b9cce69770"
-        )],
-        john: &[john!(
-            "krb5pa-sha1",
-            "$krb5pa$18$hashcat$HASHCATDOMAIN.COM$$96c289009b05181bfd32062962740b1b1ce5f74eb12e0266cde74e81094661addab08c0c1a178882c91a0ed89ae4e0e68d2820b9cce69770"
-        )],
+        slug: "krb5pa-aes",
+        hashcat: &[
+            hc!(
+                19800,
+                "$krb5pa$17$hashcat$HASHCATDOMAIN.COM$a17776abe5383236c58582f515843e029ecbff43706d177651b7b6cdb2713b17597ddb35b1c9c470c281589fd1d51cca125414d19e40e333"
+            ),
+            hc!(
+                19900,
+                "$krb5pa$18$hashcat$HASHCATDOMAIN.COM$96c289009b05181bfd32062962740b1b1ce5f74eb12e0266cde74e81094661addab08c0c1a178882c91a0ed89ae4e0e68d2820b9cce69770"
+            ),
+        ],
+        john: &[
+            john!(
+                "krb5pa-sha1",
+                "$krb5pa$17$user1$EXAMPLE.COM$$c5461873dc13665771b98ba80be53939e906d90ae1ba79cf2e21f0395e50ee56379fbef4d0298cfccfd6cf8f907329120048fd05e8ae5df4"
+            ),
+            john!(
+                "krb5pa-sha1",
+                "$krb5pa$18$aduser$AD.EXAMPLE.COM$AD.EXAMPLE.COMaduser$f94f755a8b4493d925094a4eb1cec630ac40411a14c9733a853516fe426637d9daefdedc0567e2bb5a83d4f89a0ad1a4b178662b6106c0ff"
+            ),
+        ],
     },
     Vector {
         slug: "krb5db17",
@@ -5264,22 +5265,6 @@ pub const VECTORS: &[Vector] = &[
         john: &[john!(
             "dominosec8",
             "(HsjFebq0Kh9kH7aAZYc7kY30mC30mC3KmC30mCluagXrvWKj1)"
-        )],
-    },
-    Vector {
-        slug: "krb5pa-md5",
-        hashcat: &[],
-        john: &[john!(
-            "krb5pa-md5",
-            "$krb5pa$23$user$realm$salt$afcbe07c32c3450b37d0f2516354570fe7d3e78f829e77cdc1718adf612156507181f7daeb03b6fbcfe91f8346f3c0ae7e8abfe5"
-        )],
-    },
-    Vector {
-        slug: "krb5pa-sha1",
-        hashcat: &[],
-        john: &[john!(
-            "krb5pa-sha1",
-            "$krb5pa$17$user1$EXAMPLE.COM$$c5461873dc13665771b98ba80be53939e906d90ae1ba79cf2e21f0395e50ee56379fbef4d0298cfccfd6cf8f907329120048fd05e8ae5df4"
         )],
     },
     Vector {
