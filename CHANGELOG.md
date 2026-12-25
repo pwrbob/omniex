@@ -7,6 +7,15 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- PBKDF2-HMAC: the four hashcat types `pbkdf2-hmac-md5`, `-sha1`, `-sha256`
+  and `-sha512` and the five John types `pbkdf2-hmac-md4` and
+  `pbkdf2-hmac-*-legacy` are merged into `pbkdf2-hmac`, which holds the hash
+  function, iteration count, salt and digest as their own values instead of
+  one string for John. Each value renders as hashcat's
+  `<hash>:<iterations>:<salt>:<digest>` and as John's form for that hash
+  function, and is offered to each tool only when its iteration count, salt
+  and digest fit that tool's parser. John is not offered SHA-256 values with
+  a 10-byte salt at 20000 iterations, which it reads as Cisco type 8 salts.
 - `as400-ssha1`: a John hash whose user name contains `*` is now John-only.
   Hashcat 35200 ends the user name at the first `*`, so the hashcat form was
   rendered but could not be parsed back. Found by the `parse_hash` fuzz

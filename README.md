@@ -834,11 +834,6 @@ checked against that command in CI.
 | `ospf` | ospf | - | `ospf` |
 | `padlock` | Padlock | - | `Padlock` |
 | `palshop` | Palshop | - | `Palshop` |
-| `pbkdf2-hmac-md4` | PBKDF2-HMAC-MD4 | - | `PBKDF2-HMAC-MD4` |
-| `pbkdf2-hmac-md5-legacy` | PBKDF2-HMAC-MD5 legacy | - | `PBKDF2-HMAC-MD5` |
-| `pbkdf2-hmac-sha1-legacy` | PBKDF2-HMAC-SHA1 legacy | - | `PBKDF2-HMAC-SHA1` |
-| `pbkdf2-hmac-sha256-legacy` | PBKDF2-HMAC-SHA256 legacy | - | `PBKDF2-HMAC-SHA256` |
-| `pbkdf2-hmac-sha512-legacy` | PBKDF2-HMAC-SHA512 legacy | - | `PBKDF2-HMAC-SHA512` |
 | `pkcs8-pbes2` | PKCS#8 PBES2 | - | `PEM` |
 | `pfx` | pfx | - | `pfx` |
 | `racf-kdfaes-legacy` | RACF-KDFAES legacy | - | `RACF-KDFAES` |
@@ -958,10 +953,7 @@ checked against that command in CI.
 | `qnx-md5` | QNX MD5 | 19000 | `qnx` |
 | `qnx-sha256` | QNX SHA2-256 | 19100 | - |
 | `qnx-sha512` | QNX SHA2-512 | 19200 | - |
-| `pbkdf2-hmac-md5` | PBKDF2-HMAC-MD5 | 40031 | - |
-| `pbkdf2-hmac-sha1` | PBKDF2-HMAC-SHA1 | 40032 | - |
-| `pbkdf2-hmac-sha256` | PBKDF2-HMAC-SHA256 | 40024 | - |
-| `pbkdf2-hmac-sha512` | PBKDF2-HMAC-SHA512 | 40034 | - |
+| `pbkdf2-hmac` | PBKDF2-HMAC | 40031, 40032, 40024, 40034 | `PBKDF2-HMAC-MD4, PBKDF2-HMAC-MD5, PBKDF2-HMAC-SHA1, PBKDF2-HMAC-SHA256, PBKDF2-HMAC-SHA512` |
 | `passlib-pbkdf2-sha512` | Python passlib pbkdf2-sha512 | 40042 | - |
 | `passlib-pbkdf2-sha256` | Python passlib pbkdf2-sha256 | 40043 | - |
 | `passlib-pbkdf2-sha1` | Python passlib pbkdf2-sha1 | 40044 | - |

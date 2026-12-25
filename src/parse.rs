@@ -118,6 +118,14 @@ pub fn decode_base64(input: &str, base: usize) -> Result<Vec<u8>, ParseError> {
         })
 }
 
+/// Decodes passlib's adapted base64, which writes `.` for `+` and drops the
+/// padding. Standard base64 is accepted too.
+///
+/// `base` is the byte offset of `input` in the original hash string.
+pub fn decode_adapted_base64(input: &str, base: usize) -> Result<Vec<u8>, ParseError> {
+    decode_base64(&input.replace('.', "+"), base)
+}
+
 /// Decodes exactly `N` hexadecimal bytes.
 pub fn decode_hex_array<const N: usize>(input: &str, base: usize) -> Result<[u8; N], ParseError> {
     let bytes = decode_hex(input, base)?;
