@@ -970,9 +970,49 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
-            "pbkdf2-hmac-sha256".into(),
+            "pbkdf2-hmac".into(),
             "sha256:not-a-number:AAAA:AAAA".into(),
             ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "pbkdf2-hmac".into(),
+            "md5:0:AAAA:AAAAAAAAAAAAAAAAAAAAAA==".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "pbkdf2-hmac".into(),
+            "md5:1000:AAAA:AAAAAAAAAAAAAAAAAAAA".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "pbkdf2-hmac".into(),
+            "md4:1000:AAAA:AAAAAAAAAAAAAAAAAAAAAA==".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "pbkdf2-hmac".into(),
+            "$pbkdf2-hmac-md5$1000$00$0011".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "pbkdf2-hmac".into(),
+            "$pbkdf2-hmac-md5$-1$00$00000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "pbkdf2-hmac".into(),
+            format!("$pbkdf2-hmac-sha1$1000${}${}", "00".repeat(257), "00".repeat(20)),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "pbkdf2-hmac".into(),
+            "$pbkdf2-hmac-sha512$1000$00$00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "pbkdf2-hmac".into(),
+            "$pbkdf2-sha256$1000$a+b=$UY9j5wlyxtsJqhDKTqua8Q3fMp0ojc2pOnErzr8ntL!".into(),
+            ParseErrorKind::InvalidBase64,
         ),
         (
             "django-pbkdf2-sha256".into(),
@@ -2062,11 +2102,6 @@ fn john_only_serialized_types_require_their_prefix() {
         ("ospf", "$ospf$"),
         ("padlock", "$padlock$"),
         ("palshop", "$palshop$"),
-        ("pbkdf2-hmac-md4", "$pbkdf2-hmac-md4$"),
-        ("pbkdf2-hmac-md5-legacy", "$pbkdf2-hmac-md5$"),
-        ("pbkdf2-hmac-sha1-legacy", "$pbkdf2-hmac-sha1$"),
-        ("pbkdf2-hmac-sha256-legacy", "$pbkdf2-sha256$"),
-        ("pbkdf2-hmac-sha512-legacy", "$pbkdf2-hmac-sha512$"),
         ("pkcs8-pbes2", "$PEM$"),
         ("pfx", "$pfxng$"),
         ("racf-kdfaes-legacy", "$racf$"),
@@ -2698,5 +2733,116 @@ fn bestcrypt_volume_offers_john_for_version_4_only() {
             omniex::Mode::Hashcat(24000),
             omniex::Mode::John("BestCryptVE4")
         ]
+    );
+}
+
+#[test]
+fn pbkdf2_hmac_renders_each_hash_function_for_both_tools() {
+    let descriptor = registry::by_slug("pbkdf2-hmac").expect("registered");
+    let john = RenderOptions {
+        tool: omniex::Tool::John,
+        ..RenderOptions::default()
+    };
+    let md5 = registry::parse(
+        descriptor,
+        "md5:1000:NjAxMDY4MQ==:a00DtIW9hP9voC85fmEA5uVhgdDx67nSPSm9yADHjkI=",
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        md5.render(&john).unwrap(),
+        "$pbkdf2-hmac-md5$1000$36303130363831$6b4d03b485bd84ff6fa02f397e6100e6e56181d0f1ebb9d23d29bdc800c78e42"
+    );
+    assert_eq!(
+        md5.modes(),
+        vec![
+            omniex::Mode::Hashcat(40031),
+            omniex::Mode::John("PBKDF2-HMAC-MD5")
+        ]
+    );
+
+    let sha1 = registry::parse(
+        descriptor,
+        "$pbkdf2-hmac-sha1$1000.fd11cde0.27de197171e6d49fc5f55c9ef06c0d8751cd7250",
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        sha1.render(&RenderOptions::default()).unwrap(),
+        "sha1:1000:/RHN4A==:J94ZcXHm1J/F9Vye8GwNh1HNclA="
+    );
+    assert_eq!(
+        sha1.render(&john).unwrap(),
+        "$pbkdf2-hmac-sha1$1000$fd11cde0$27de197171e6d49fc5f55c9ef06c0d8751cd7250"
+    );
+
+    let sha256 = registry::parse(
+        descriptor,
+        "$pbkdf2-sha256$1000$b1dWS2dab3dKQWhPSUg3cg$UY9j5wlyxtsJqhDKTqua8Q3fMp0ojc2pOnErzr8ntLE",
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        sha256.render(&RenderOptions::default()).unwrap(),
+        "sha256:1000:b1dWS2dab3dKQWhPSUg3cg==:UY9j5wlyxtsJqhDKTqua8Q3fMp0ojc2pOnErzr8ntLE="
+    );
+
+    let md4 = registry::parse(
+        descriptor,
+        "$pbkdf2-hmac-md4$1$73616c74$1857f69412150bca4542581d0f9e7fd1",
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(md4.modes(), vec![omniex::Mode::John("PBKDF2-HMAC-MD4")]);
+    assert!(md4.render(&RenderOptions::default()).is_err());
+}
+
+#[test]
+fn pbkdf2_hmac_offers_only_the_tools_whose_limits_fit() {
+    let descriptor = registry::by_slug("pbkdf2-hmac").expect("registered");
+    let parse = |input: &str| {
+        registry::parse(descriptor, input, &ParseOptions::default())
+            .unwrap()
+            .modes()
+    };
+    let digest = "A".repeat(43) + "=";
+    // hashcat reads at most six iteration digits for MD5 and eight otherwise.
+    assert_eq!(
+        parse(&format!("md5:1000000:AAAA:{digest}")),
+        vec![omniex::Mode::John("PBKDF2-HMAC-MD5")]
+    );
+    assert_eq!(
+        parse(&format!("sha1:1000000:AAAA:{digest}")),
+        vec![
+            omniex::Mode::Hashcat(40032),
+            omniex::Mode::John("PBKDF2-HMAC-SHA1")
+        ]
+    );
+    // John needs a 32-byte SHA-256 digest and at most 179 salt bytes.
+    assert_eq!(
+        parse("sha256:1000:AAAA:AAAAAAAAAAAAAAAAAAAAAA=="),
+        vec![omniex::Mode::Hashcat(40024)]
+    );
+    let long_salt = "A".repeat(240);
+    assert_eq!(
+        parse(&format!("sha1:1000:{long_salt}:{digest}")),
+        vec![omniex::Mode::Hashcat(40032)]
+    );
+    // A 10-byte salt at 20000 iterations is a Cisco type 8 salt to John.
+    assert_eq!(
+        parse(&format!("sha256:20000:AAAAAAAAAAAAAA==:{digest}")),
+        vec![omniex::Mode::Hashcat(40024)]
+    );
+    assert_eq!(
+        parse(&format!("sha256:20001:AAAAAAAAAAAAAA==:{digest}")),
+        vec![
+            omniex::Mode::Hashcat(40024),
+            omniex::Mode::John("PBKDF2-HMAC-SHA256")
+        ]
+    );
+    // John's SHA-512 needs a full 64-byte digest.
+    assert_eq!(
+        parse(&format!("sha512:1000:AAAA:{digest}")),
+        vec![omniex::Mode::Hashcat(40034)]
     );
 }
