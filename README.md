@@ -17,8 +17,8 @@ that understands both hashcat and John the Ripper serializations.
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-209%2F209-8957e5)
-![exact extractors](https://img.shields.io/badge/exact_extractors-187%2F238-8957e5)
-![external samples](https://img.shields.io/badge/external_samples-66_formats_%2F_623_cases-8957e5)
+![exact extractors](https://img.shields.io/badge/exact_extractors-186%2F237-8957e5)
+![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
 that describes a hash is implemented, and every artifact format on the
@@ -27,7 +27,7 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 registry and its conformance vectors.
 
 - Over 500 hash types covering 720 hashcat modes and 293 John labels.
-- 238 extractors for 209 artifact formats, 187 of which recognise their input
+- 237 extractors for 209 artifact formats, 186 of which recognise their input
   without being told the type.
 - 623 pinned external files across 65 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
@@ -719,6 +719,7 @@ checked against that command in CI.
 | `flask-session` | Flask Session Cookie | 40056 | - |
 | `blockchain-second` | Blockchain, My Wallet, Second Password | 40040 | - |
 | `krb5pa23` | Kerberos 5, etype 23, AS-REQ Pre-Auth | 7500 | `krb5pa-md5` |
+| `krb5pa-aes` | Kerberos 5, etype 17/18, AS-REQ Pre-Auth | 19800, 19900 | `krb5pa-sha1` |
 | `sip-digest` | SIP digest authentication | 11400 | `SIP` |
 | `bcrypt-sha256-hmac` | bcrypt(HMAC-SHA256) | 30601 | - |
 | `cisco-ios14` | Cisco-IOS $14$ | 38200 | - |
@@ -825,8 +826,6 @@ checked against that command in CI.
 | `apple-dmg-v2-3des` | Apple DMG (header v2, 3DES key blob) | - | `dmg` |
 | `dominosec` | dominosec | - | `dominosec` |
 | `dominosec8` | dominosec8 | - | `dominosec8` |
-| `krb5pa-md5` | krb5pa-md5 | - | `krb5pa-md5` |
-| `krb5pa-sha1` | krb5pa-sha1 | - | `krb5pa-sha1` |
 | `mschapv2-naive` | mschapv2-naive | - | `mschapv2-naive, MSCHAPv2` |
 | `nethalflm` | nethalflm | - | `nethalflm` |
 | `netlm` | netlm | - | `netlm` |
@@ -1006,8 +1005,6 @@ checked against that command in CI.
 | `aes128-ecb-nokdf` | AES-128-ECB NOKDF (PT = $salt, key = $pass) | 26401 | - |
 | `aes192-ecb-nokdf` | AES-192-ECB NOKDF (PT = $salt, key = $pass) | 26402 | - |
 | `aes256-ecb-nokdf` | AES-256-ECB NOKDF (PT = $salt, key = $pass) | 26403 | - |
-| `krb5pa17` | Kerberos 5, etype 17, Pre-Auth | 19800 | `krb5pa-sha1` |
-| `krb5pa18` | Kerberos 5, etype 18, Pre-Auth | 19900 | `krb5pa-sha1` |
 | `krb5db17` | Kerberos 5, etype 17, DB | 28800 | `krb5-17` |
 | `krb5db18` | Kerberos 5, etype 18, DB | 28900 | `krb5-18` |
 | `krb5db-old` | Kerberos 5, etype 1/2/3, DB | 38400 | `krb5-3` |
