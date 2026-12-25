@@ -571,19 +571,22 @@ fn android_fde_probe_and_errors() {
 #[test]
 fn apple_dmg_extracts_aes_key_blob() {
     assert_eq!(
-        extracted("apple-dmg", "aes.dmg", Tool::Hashcat),
-        expected("apple-dmg", "aes.hash")
+        extracted("apple-dmg-v2-aes", "aes.dmg", Tool::Hashcat),
+        expected("apple-dmg-v2-aes", "aes.hash")
     );
 }
 
 #[test]
 fn apple_dmg_probe_and_errors() {
-    let dmg = extractor("apple-dmg");
+    let dmg = extractor("apple-dmg-v2-aes");
     assert!(matches!(
-        dmg.probe(&artifact("apple-dmg", "aes.dmg")),
+        dmg.probe(&artifact("apple-dmg-v2-aes", "aes.dmg")),
         Probe::Yes(reason) if reason == "Apple DMG encrcdsa AES-192 key blob"
     ));
-    assert_eq!(dmg.probe(&artifact("apple-dmg", "legacy.dmg")), Probe::No);
+    assert_eq!(
+        dmg.probe(&artifact("apple-dmg-v2-aes", "legacy.dmg")),
+        Probe::No
+    );
     assert_eq!(
         dmg.probe(&Artifact::from_bytes("junk", b"not a dmg".to_vec())),
         Probe::No
@@ -592,7 +595,7 @@ fn apple_dmg_probe_and_errors() {
         dmg.probe(&Artifact::from_bytes("empty", Vec::new())),
         Probe::No
     );
-    let data = std::fs::read(fixture("apple-dmg", "aes.dmg")).unwrap();
+    let data = std::fs::read(fixture("apple-dmg-v2-aes", "aes.dmg")).unwrap();
     assert!(
         dmg.extract(&Artifact::from_bytes("short", data[..100].to_vec()))
             .is_err()
@@ -600,14 +603,14 @@ fn apple_dmg_probe_and_errors() {
     let selected = omniex()
         .arg("extract")
         .arg("--type")
-        .arg("apple-dmg")
-        .arg(fixture("apple-dmg", "aes.dmg"))
+        .arg("apple-dmg-v2-aes")
+        .arg(fixture("apple-dmg-v2-aes", "aes.dmg"))
         .output()
         .unwrap();
     assert!(selected.status.success());
     assert_eq!(
         String::from_utf8(selected.stdout).unwrap().trim_end(),
-        expected("apple-dmg", "aes.hash")[0]
+        expected("apple-dmg-v2-aes", "aes.hash")[0]
     );
 }
 

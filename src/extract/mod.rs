@@ -827,16 +827,16 @@ pub fn detect(extractors: &[&'static dyn Extractor], artifact: &Artifact) -> Det
 mod adxcrypt;
 mod aix;
 mod ansible;
+mod apple_dmg_v2_3des;
 mod bisq;
 mod bitshares_v2;
 mod bks;
 mod blockchain;
 mod bounded;
-mod cardano;
+mod cardano_byron;
 mod cloudkeychain;
 mod container;
 mod dashlane;
-mod dmg;
 mod ecryptfs;
 mod electrum;
 mod encfs;
@@ -878,7 +878,7 @@ mod armory;
 mod bitcoin_wallet;
 mod bitcoin_wif;
 mod bitshares_wallet;
-mod bitwarden;
+mod bitwarden_master_hash;
 mod blockchain_second;
 mod clipperz;
 mod cryptosafe;
@@ -927,7 +927,8 @@ mod android_backup;
 mod android_fde;
 mod android_fde_samsung;
 mod apfs;
-mod apple_dmg;
+mod apple_dmg_v1;
+mod apple_dmg_v2_aes;
 mod apple_keychain;
 mod apple_secure_notes;
 mod bitlocker;
@@ -976,15 +977,13 @@ mod vmware_vmx;
 mod vnc;
 mod windows_hello;
 
-mod ike_john;
-mod ike_psk_md5;
-mod ike_psk_sha1;
+mod ike_psk;
 mod krb5db17;
 mod krb5db18;
 mod krb5db_old;
 mod pem;
 
-mod bestcrypt;
+mod bestcrypt_container;
 mod encdv;
 mod keystore;
 mod o5logon;
@@ -1003,10 +1002,11 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &bks::BksExtractor,
     &bisq::BisqExtractor,
     &blockchain::BlockchainExtractor,
-    &cardano::CardanoExtractor,
+    &cardano_byron::CardanoByronExtractor,
     &cloudkeychain::CloudkeychainExtractor,
     &dashlane::DashlaneExtractor,
-    &dmg::DmgExtractor,
+    &apple_dmg_v1::AppleDmgV1Extractor,
+    &apple_dmg_v2_3des::AppleDmgV2DesExtractor,
     &ecryptfs::EcryptfsExtractor,
     &electrum::ElectrumExtractor,
     &encfs::EncfsExtractor,
@@ -1143,7 +1143,7 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &keepass4::Keepass4Extractor,
     &pwsafe_v2::PwsafeV2Extractor,
     &xca::XcaExtractor,
-    &bitwarden::BitwardenExtractor,
+    &bitwarden_master_hash::BitwardenMasterHashExtractor,
     &lastpass::LastpassExtractor,
     &lpcli::LpcliExtractor,
     &onepassword_cloud::OnepasswordCloudExtractor,
@@ -1180,7 +1180,7 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &macos_sha512::MacosSha512Extractor,
     &iphone_passcode::IphonePasscodeExtractor,
     &itunes_backup::ItunesBackupExtractor,
-    &apple_dmg::AppleDmgExtractor,
+    &apple_dmg_v2_aes::AppleDmgV2AesExtractor,
     &android_backup::AndroidBackupExtractor,
     &android_fde::AndroidFdeExtractor,
     &luks_v1::LuksV1Extractor,
@@ -1223,10 +1223,8 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &krb5db17::Krb5Db17Extractor,
     &krb5db18::Krb5Db18Extractor,
     &krb5db_old::Krb5DbOldExtractor,
-    &ike_psk_md5::IkePskMd5Extractor,
-    &ike_psk_sha1::IkePskSha1Extractor,
-    &ike_john::IkeJohnExtractor,
-    &bestcrypt::BestcryptJohnExtractor,
+    &ike_psk::IkePskExtractor,
+    &bestcrypt_container::BestcryptContainerExtractor,
     &encdv::EncdvExtractor,
     &keystore::KeystoreExtractor,
     &o5logon::O5logonExtractor,

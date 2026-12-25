@@ -39,10 +39,11 @@ This file documents the extractors currently registered in
 - `kwallet` - legacy KDE KWallet files.
 - `odf` - encrypted OpenDocument packages.
 - `winzip` - WinZip AES ZIP entries.
-- `dmg-payload` - Apple DMG encrcdsa v2 images.
+- `apple-dmg-v1` - Apple DMG cdsaencr (header v1) images.
+- `apple-dmg-v2-3des` - Apple DMG encrcdsa (header v2) images whose key blob is wrapped with 3DES, as dmg2john reads them.
 - `bisq` - Bisq bitcoinj wallets.
 - `blockchain` - Blockchain.com wallet JSON.
-- `cardano-payload` - Cardano legacy secret key files.
+- `cardano-byron` - Cardano Byron-era (Daedalus) `secret.key` files.
 - `electrum` - encrypted Electrum wallets.
 - `exodus` - Exodus `seed.seco` wallets.
 - `ethereum-pbkdf2` - Ethereum keystore wallets using PBKDF2.
@@ -120,7 +121,7 @@ This file documents the extractors currently registered in
 - `clipperz` - Clipperz exports.
 - `onepassword-cloud` - 1Password cloudkeychain hashcat serialization.
 - `onepassword-mobile` - 1Password mobile account records.
-- `bitwarden` - Bitwarden encrypted exports.
+- `bitwarden-master-hash` - Bitwarden local data (`data.json`): the master password hash.
 - `lastpass` - LastPass LPB64 vaults, inline-prefixed browser exports, and SQLite `LastPassData` tables with a companion username.
 - `lpcli` - LastPass CLI state with companion username and iteration records.
 - `cryptosafe` - cryptoSafe vaults.
@@ -153,7 +154,7 @@ This file documents the extractors currently registered in
 - `macos-sha1`, `macos-sha512`, `macos-pbkdf2-sha512` - macOS local account password plists.
 - `iphone-passcode` - iOS backup keychain records.
 - `itunes-backup` - iTunes and Finder iOS backups.
-- `apple-dmg` - Apple DMG encrcdsa v3 images.
+- `apple-dmg-v2-aes` - Apple DMG encrcdsa (header v2) images whose key blob is AES-192 key-wrapped (hashcat 38300).
 - `android-backup` - Android backups.
 - `android-fde`, `android-fde-samsung` - Android FDE footers.
 - `luks-v1`, `luks-v2` - LUKS volume headers.
@@ -185,14 +186,14 @@ This file documents the extractors currently registered in
 - `sntp-ms` - MS SNTP authenticated packets.
 - `pkcs8-pbes2` - PKCS#8 PBES2 private keys in the John serialization.
 - `krb5db17`, `krb5db18`, `krb5db-old` - Kerberos database extracts from mimikatz, DSInternals, secretsdump/gosecretsdump and ntdissector. Keys printed without a salt need `--opt realm=`, as krb5db2hashcat's `--realm`; machine accounts and password history are left out.
-- `ike-psk-md5`, `ike-psk-sha1`, `ike-payload` - IKE pre-shared-key exchanges.
+- `ike-psk` - IKEv1 aggressive-mode pre-shared-key exchanges, MD5 and SHA-1.
 - `ntlm` - SAM registry hives and plain NTLM hash lists.
 - Plain hash lists for `md4`, `md5`, `lm`, `sha1`, `ripemd`, `sha224`, `sha256`, `sha384`, and `sha512`.
 - Plain hash lists also cover `gost`, `keccak`, `md2`, `sha0`, `sha3`, `sm3`, `streebog`, `tiger`, `whirlpool`, and `skein-512`.
 - Plain hash lists also cover `blake2b-512`, `blake2b-256`, `blake2s-256`, `snefru`, `md6`, `has-160`, `panama`, `mdc2`, `radiogatun`, and `edon-r-256`.
 - Plain hash lists also cover `edon-r-512`, `fugue`, `groestl`, `hamsi`, `jh`, `luffa`, `shabal`, `shavite3`, and `simd`.
 - `bestcrypt` - BestCrypt containers in the hashcat serialization.
-- `bestcrypt-payload` - BestCrypt containers in the John serialization.
+- `bestcrypt-container` - Jetico BestCrypt containers (`.jbc`) with key generator 5, as bestcrypt2john reads them.
 - `encdv` - ENCDataVault key and vault containers.
 - `keystore` - Java KeyStore container passwords.
 - `strip` - STRIP database password verifiers.

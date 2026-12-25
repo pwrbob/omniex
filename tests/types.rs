@@ -75,31 +75,10 @@ fn every_type_describes_every_field() {
         ("iscsi-chap", &["digest", "challenge", "chap_id"]),
         ("half-md5", &["digest"]),
         (
-            "ike-psk-md5",
+            "ike-psk",
             &[
-                "message_0",
-                "message_1",
-                "message_2",
-                "message_3",
-                "message_4",
-                "message_5",
-                "nonce_0",
-                "nonce_1",
-                "digest",
-            ],
-        ),
-        (
-            "ike-psk-sha1",
-            &[
-                "message_0",
-                "message_1",
-                "message_2",
-                "message_3",
-                "message_4",
-                "message_5",
-                "nonce_0",
-                "nonce_1",
-                "digest",
+                "g_xr", "g_xi", "cky_r", "cky_i", "sai_b", "idir_b", "ni_b", "nr_b", "hash_r",
+                "nortel",
             ],
         ),
         (
@@ -641,13 +620,28 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
-            "ike-psk-md5".into(),
+            "ike-psk".into(),
             "abc".into(),
             ParseErrorKind::InvalidLength,
         ),
         (
-            "ike-psk-sha1".into(),
-            "abc".into(),
+            "ike-psk".into(),
+            format!("{}:{}", "00:".repeat(8).trim_end_matches(':'), zeros(18)),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "ike-psk".into(),
+            format!("$ike$*2*{}*{}", "00*".repeat(8).trim_end_matches('*'), zeros(16)),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "ike-psk".into(),
+            format!("$ike$*0*{}*{}", "AA*".repeat(8).trim_end_matches('*'), zeros(16)),
+            ParseErrorKind::InvalidHex,
+        ),
+        (
+            "ike-psk".into(),
+            format!("{}:{}:00:{}", "00:".repeat(6).trim_end_matches(':'), zeros(128), zeros(32)),
             ParseErrorKind::InvalidLength,
         ),
         (
@@ -718,7 +712,257 @@ fn invalid_inputs_return_stable_error_kinds() {
         (
             "wbb3".into(),
             format!("{}:abc", zeros(40)),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "bitwarden-encrypted-key".into(),
+            "$bitwarden$1*5000*lulu@mailinator.com*20d9c3c9daaed076026b6cb5887d3273*0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
             ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "bitwarden-encrypted-key".into(),
+            "$bitwarden$0*6000*lulu@mailinator.com*20d9c3c9daaed076026b6cb5887d3273*0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "bitwarden-encrypted-key".into(),
+            "$bitwarden$0*5000*lulu@mailinator.com*20D9C3C9DAAED076026B6CB5887D3273*0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidHex,
+        ),
+        (
+            "bitwarden-encrypted-key".into(),
+            "$bitwarden$0*5000*lulu@mailinator.com*20d9c3c9daaed076026b6cb5887d3273*00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "bitwarden-encrypted-key".into(),
+            "$bitwarden$0*5000*aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa*20d9c3c9daaed076026b6cb5887d3273*0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "bestcrypt-container".into(),
+            "$BestCrypt$1$4$3$16384$240$3154116612$128$32$51f7450dccbb1c947dd46138bf0d80d588b6938b02505642dde9e1ea61481485$1$a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "bestcrypt-container".into(),
+            "$BestCrypt$1$5$3$16384$241$3154116612$128$32$51f7450dccbb1c947dd46138bf0d80d588b6938b02505642dde9e1ea61481485$1$a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "bestcrypt-container".into(),
+            "$BestCrypt$1$5$3$16384$240$3154116611$128$32$51f7450dccbb1c947dd46138bf0d80d588b6938b02505642dde9e1ea61481485$1$a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "bestcrypt-container".into(),
+            "$BestCrypt$1$5$3$16384$240$3154116612$128$31$51f7450dccbb1c947dd46138bf0d80d588b6938b02505642dde9e1ea61481485$1$a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "bestcrypt-container".into(),
+            "$BestCrypt$1$5$3$16384$240$3154116612$128$32$51f7450dccbb1c947dd46138bf0d80d588b6938b02505642dde9e1ea61481485$2$a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "bestcrypt-volume".into(),
+            "$bcve$5$08$234b8182cee7098b$000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "bestcrypt-volume".into(),
+            "$bcve$3$08$000000000000000000000000000000000000000000000000$000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "bestcrypt-volume".into(),
+            "$bcve$3$008$234b8182cee7098b$000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "cardano-byron".into(),
+            "$cardano$1$00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "cardano-byron".into(),
+            "$cardano$2$0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "cardano-byron".into(),
+            "$cardano$1$zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz".into(),
+            ParseErrorKind::InvalidHex,
+        ),
+        (
+            "cardano-eternl".into(),
+            "ETERNL:0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "cardano-eternl".into(),
+            "ETERNL:zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz".into(),
+            ParseErrorKind::InvalidHex,
+        ),
+        (
+            "apple-dmg-v1".into(),
+            "$dmg$1*19*9c82b419bdac1b3e6b71f8a6b99a7501f34b6950*40*5da479e292e0acf67a9fa3e24d0a767cae2f645ff63836665068637188f4b80295de79aabdbc2536*48*9b136165ee73418631ccf28d5e77073788ae921df596649a7a7789585db0f13f446d5927967e2ede20ce8a4f5389185d*1000".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "apple-dmg-v1".into(),
+            "$dmg$1*20*9c82b419bdac1b3e6b71f8a6b99a7501f34b6950*40*5da479e292e0acf67a9fa3e24d0a767cae2f645ff63836665068637188f4b80295de79aabdbc2536*48*9b136165ee73418631ccf28d5e77073788ae921df596649a7a7789585db0f13f446d5927967e2ede20ce8a4f5389185d*1000*1000*7".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "apple-dmg-v1".into(),
+            "$dmg$1*20*9C82B419BDAC1B3E6B71F8A6B99A7501F34B6950*40*5DA479E292E0ACF67A9FA3E24D0A767CAE2F645FF63836665068637188F4B80295DE79AABDBC2536*48*9B136165EE73418631CCF28D5E77073788AE921DF596649A7A7789585DB0F13F446D5927967E2EDE20CE8A4F5389185D*1000".into(),
+            ParseErrorKind::InvalidHex,
+        ),
+        (
+            "apple-dmg-v2-3des".into(),
+            "$dmg$2*20*0000000000000000000000000000000000000000*32*0000000000000000000000000000000000000000000000000000000000000000*48*000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000*1*16*00000000000000000000000000000000*2".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "apple-dmg-v2-3des".into(),
+            "$dmg$2*20*0000000000000000000000000000000000000000*32*0000000000000000000000000000000000000000000000000000000000000000*48*000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000*1*16*00000000000000000000000000000000*1*00000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "apple-dmg-v2-3des".into(),
+            "$dmg$2*21*000000000000000000000000000000000000000000*32*0000000000000000000000000000000000000000000000000000000000000000*48*000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000*1*16*00000000000000000000000000000000*0".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "apple-dmg-v2-aes".into(),
+            "$dmg$3*20*0000000000000000000000000000000000000000*128*64*00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000*1000".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "apple-dmg-v2-aes".into(),
+            "$dmg$3*20*0000000000000000000000000000000000000000*192*64*00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000*0".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "mozilla-3des".into(),
+            "$mozilla$*3*19*1*5199adfab24e85e3f308bacf692115f23dcd4f8f*11*2a864886f70d010c050103*16*9debdebd4596b278de029b2b2285ce2e*20*2c4d938ccb3f7f1551262185ccee947deae3b8ae".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "mozilla-3des".into(),
+            "$mozilla$*3*20*1*5199adfab24e85e3f308bacf692115f23dcd4f8f*11*2a864886f70d010c050104*16*9debdebd4596b278de029b2b2285ce2e*20*2c4d938ccb3f7f1551262185ccee947deae3b8ae".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "mozilla-3des".into(),
+            "$mozilla$*3*20*1*5199adfab24e85e3f308bacf692115f23dcd4f8f*11*2a864886f70d010c050103*16*9debdebd4596b278de029b2b2285ce2e*20*2C4D938CCB3F7F1551262185CCEE947DEAE3B8AE".into(),
+            ParseErrorKind::InvalidHex,
+        ),
+        (
+            "mozilla-3des".into(),
+            "$mozilla$*3*20*1*5199adfab24e85e3f308bacf692115f23dcd4f8f*11*2a864886f70d010c050103*20*9debdebd4596b278de029b2b2285ce2e00000000*20*2c4d938ccb3f7f1551262185ccee947deae3b8ae".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "mozilla-3des".into(),
+            "$mozilla$*3DES*2c4d938ccb3f7f1551262185ccee947deae3b8*5199adfab24e85e3f308bacf692115f23dcd4f8f*9debdebd4596b278de029b2b2285ce2e".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "mozilla-3des".into(),
+            "$mozilla$*AES*2c4d938ccb3f7f1551262185ccee947deae3b8ae*5199adfab24e85e3f308bacf692115f23dcd4f8f*9debdebd4596b278de029b2b2285ce2e".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "django-pbkdf2-sha256".into(),
+            "$django$*1*pbkdf2_sha256$0$qPmFbibfAY06$x/geVEkdZSlJMqvIYJ7G6i5l/6KJ0UpvLUU6cfj83VM=".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "django-pbkdf2-sha256".into(),
+            "$django$*1*pbkdf2_sha256$+10$qPmFbibfAY06$x/geVEkdZSlJMqvIYJ7G6i5l/6KJ0UpvLUU6cfj83VM=".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "django-pbkdf2-sha256".into(),
+            "$django$*2*pbkdf2_sha256$10000$qPmFbibfAY06$x/geVEkdZSlJMqvIYJ7G6i5l/6KJ0UpvLUU6cfj83VM=".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "django-pbkdf2-sha256".into(),
+            "$django$*1*pbkdf2_sha1$10000$qPmFbibfAY06$x/geVEkdZSlJMqvIYJ7G6i5l/6KJ0UpvLUU6cfj83VM=".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "django-pbkdf2-sha256".into(),
+            "pbkdf2_sha256$10000$ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss$x/geVEkdZSlJMqvIYJ7G6i5l/6KJ0UpvLUU6cfj83VM=".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "nsec3".into(),
+            "pi6a89u8tca930h8mvolklmesefc5gmn:fnmlbsik.net:35537886:1".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "nsec3".into(),
+            "pi6a89u8tca930h8mvolklmesefc5gmn:.fnmlbsik..net:35537886:1".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "nsec3".into(),
+            "pi6a89u8tca930h8mvolklmesefc5gmw:.fnmlbsik.net:35537886:1".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "nsec3".into(),
+            "pi6a89u8tca930h8mvolklmesefc5gmn:.fnmlbsik.net:3553788:1".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "nsec3".into(),
+            "pi6a89u8tca930h8mvolklmesefc5gmn:.fnmlbsik.net:35537886:65536".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "nsec3".into(),
+            "$NSEC3$100$4141414141414141$8c2d583acbe22616c69bb457e0c2111ced0a6e77$example.com".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "nsec3".into(),
+            "$NSEC3$100$4141414141414141$8C2D583ACBE22616C69BB457E0C2111CED0A6E77$example.com.".into(),
+            ParseErrorKind::InvalidHex,
+        ),
+        (
+            "nsec3".into(),
+            "$NSEC3$100$4141414141414141$8c2d583acbe22616c69bb457e0c2111ced0a6e$example.com.".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "nsec3".into(),
+            "$NSEC3$100000$4141414141414141$8c2d583acbe22616c69bb457e0c2111ced0a6e77$example.com.".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "wbb3".into(),
+            "$wbb3$*1*0b053db07dc02bc6f6e24e00462f17e3c550af*e2063f7c629d852302d3020599376016ff340399".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "wbb3".into(),
+            "$wbb3$*1*0B053DB07DC02BC6F6E24E00462F17E3C550AFA9*e2063f7c629d852302d3020599376016ff340399".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "wbb3".into(),
+            "$wbb3$*2*0b053db07dc02bc6f6e24e00462f17e3c550afa9*e2063f7c629d852302d3020599376016ff340399".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "wbb3".into(),
+            "$wbb3$*1*0b053db07dc02bc6f6e24e00462f17e3c550afa9*e2063f7c629d852302d3020599376016ff3403".into(),
+            ParseErrorKind::InvalidLength,
         ),
         (
             "qnx-md5".into(),
@@ -973,7 +1217,7 @@ fn invalid_inputs_return_stable_error_kinds() {
         (
             "krb5tgs23".into(),
             "$krb5tgs$23$user$realm$00$00".into(),
-            ParseErrorKind::InvalidCharacter,
+            ParseErrorKind::InvalidLength,
         ),
         (
             "krb5asrep3".into(),
@@ -1721,8 +1965,8 @@ fn netntlm_and_ike_parsers_require_all_fields() {
     let cases = [
         ("netntlmv1", "user:domain:00:00:00"),
         ("netntlmv2", "user:domain:00:00:00"),
-        ("ike-psk-md5", "00:00:00:00:00:00:00:00"),
-        ("ike-psk-sha1", "00:00:00:00:00:00:00:00"),
+        ("ike-psk", "00:00:00:00:00:00:00:00"),
+        ("ike-psk", "$ike$*0*00*00*00*00*00*00*00*00"),
     ];
     for (slug, input) in cases {
         let descriptor = registry::by_slug(slug).expect("registered");
@@ -1810,19 +2054,11 @@ fn john_only_serialized_types_require_their_prefix() {
     let cases = [
         ("agilekeychain", "$agilekeychain$"),
         ("cloudkeychain", "$cloudkeychain$"),
-        ("bestcrypt-payload", "$BestCrypt$"),
-        ("bitwarden-payload", "$bitwarden$"),
-        ("django-payload", "$django$"),
         ("django-scrypt", "scrypt$"),
-        ("dmg-payload", "$dmg$"),
         ("dominosec", "("),
         ("dominosec8", "("),
-        ("krb5asrep-payload", "$krb5asrep$"),
         ("krb5pa-md5", "$krb5pa$23$"),
         ("krb5pa-sha1", "$krb5pa$17$"),
-        ("krb5tgs-payload", "$krb5tgs$"),
-        ("mozilla-payload", "$mozilla$"),
-        ("nsec3-payload", "$NSEC3$"),
         ("ospf", "$ospf$"),
         ("padlock", "$padlock$"),
         ("palshop", "$palshop$"),
@@ -1841,7 +2077,6 @@ fn john_only_serialized_types_require_their_prefix() {
         ("siemens-s7", "$siemens-s7$"),
         ("streebog256crypt", "$gost12256hash$"),
         ("vmx-keysafe", "$vmx$"),
-        ("wbb3-payload", "$wbb3$"),
         ("wpapsk", "$WPAPSK$"),
         ("wpapsk-pmk", "$WPAPSK$"),
     ];
@@ -2003,13 +2238,7 @@ fn structured_john_formats_reject_other_serializations() {
 
 #[test]
 fn john_only_plain_serialized_types_reject_empty_input() {
-    for slug in [
-        "mschapv2-naive",
-        "nethalflm",
-        "netlmv2-payload",
-        "netlm",
-        "netntlm-naive",
-    ] {
+    for slug in ["mschapv2-naive", "nethalflm", "netlm", "netntlm-naive"] {
         let descriptor = registry::by_slug(slug).expect("registered");
         for input in ["", "user:domain"] {
             assert!(
@@ -2320,5 +2549,154 @@ fn kerberos_db_keys_render_for_both_tools_while_the_username_is_known() {
         )
         .is_err(),
         "John reads at most 121 salt bytes after `$krb17$`"
+    );
+}
+
+#[test]
+fn nsec3_renders_the_same_name_hash_for_both_tools() {
+    let john = RenderOptions {
+        tool: omniex::Tool::John,
+        ..RenderOptions::default()
+    };
+    let descriptor = registry::by_slug("nsec3").expect("registered");
+    for (hashcat, john_form) in [
+        (
+            "pi6a89u8tca930h8mvolklmesefc5gmn:.fnmlbsik.net:35537886:1",
+            "$NSEC3$1$35537886$cc8ca427c8eb14918228b7f15a56cee39ec2c2d7$fnmlbsik.net.",
+        ),
+        (
+            "fhnbpl94kf8c1ma8hd2v6ihlkf6ktpmn::42:0",
+            "$NSEC3$0$42$7c6ebcd524a3d0c0d9488b45f34a35a3cd4ee6d7$.",
+        ),
+    ] {
+        let value = registry::parse(descriptor, hashcat, &ParseOptions::default()).unwrap();
+        assert_eq!(value.render(&john).unwrap(), john_form);
+        let value = registry::parse(descriptor, john_form, &ParseOptions::default()).unwrap();
+        assert_eq!(value.render(&RenderOptions::default()).unwrap(), hashcat);
+    }
+}
+
+#[test]
+fn django_pbkdf2_offers_john_only_for_salts_it_reads() {
+    let descriptor = registry::by_slug("django-pbkdf2-sha256").expect("registered");
+    let digest = "x/geVEkdZSlJMqvIYJ7G6i5l/6KJ0UpvLUU6cfj83VM=";
+    for (salt, john) in [("s".repeat(31), true), ("s".repeat(32), false)] {
+        let value = registry::parse(
+            descriptor,
+            &format!("pbkdf2_sha256$10000${salt}${digest}"),
+            &ParseOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            value.modes().contains(&omniex::Mode::John("Django")),
+            john,
+            "{} salt bytes",
+            salt.len()
+        );
+        assert!(value.modes().contains(&omniex::Mode::Hashcat(40022)));
+    }
+}
+
+#[test]
+fn kerberos_etype_23_accounts_are_optional_where_the_tools_allow() {
+    let john = RenderOptions {
+        tool: omniex::Tool::John,
+        ..RenderOptions::default()
+    };
+    let checksum = "3e156ada591263b8aab0965f5aebd837";
+    let data = "00".repeat(40);
+    let short = "00".repeat(32);
+
+    let asrep = registry::by_slug("krb5asrep23").expect("registered");
+    let with = format!("$krb5asrep$23$user@domain.com:{checksum}${data}");
+    let without = format!("$krb5asrep$23${checksum}${data}");
+    let value = registry::parse(asrep, &with, &ParseOptions::default()).unwrap();
+    assert_eq!(value.render(&RenderOptions::default()).unwrap(), with);
+    assert_eq!(value.render(&john).unwrap(), without);
+    let value = registry::parse(asrep, &without, &ParseOptions::default()).unwrap();
+    assert!(
+        value.render(&RenderOptions::default()).is_err(),
+        "hashcat needs the account"
+    );
+    let value = registry::parse(
+        asrep,
+        &format!("$krb5asrep$23$user:{checksum}${short}"),
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert!(value.render(&john).is_err(), "John reads 40 bytes or more");
+    assert_eq!(
+        value.render(&RenderOptions::default()).unwrap(),
+        format!("$krb5asrep$23$user:{checksum}${short}")
+    );
+
+    let tgs = registry::by_slug("krb5tgs23").expect("registered");
+    for line in [
+        format!("$krb5tgs$23$*user$realm$test/spn*${checksum}${data}"),
+        format!("$krb5tgs$23${checksum}${data}"),
+    ] {
+        let value = registry::parse(tgs, &line, &ParseOptions::default()).unwrap();
+        assert_eq!(value.render(&RenderOptions::default()).unwrap(), line);
+        assert_eq!(value.render(&john).unwrap(), line);
+    }
+}
+
+#[test]
+fn netntlmv2_with_a_client_challenge_is_johns_lmv2() {
+    let john = RenderOptions {
+        tool: omniex::Tool::John,
+        ..RenderOptions::default()
+    };
+    let descriptor = registry::by_slug("netntlmv2").expect("registered");
+    let hashcat =
+        "Administrator::FOODOM:1122334455667788:6f64c5c1e35f68dd80388c0f00f34406:f0f3ff27037aa69f";
+    let lmv2 = "$NETLMv2$ADMINISTRATORFOODOM$1122334455667788$6f64c5c1e35f68dd80388c0f00f34406$f0f3ff27037aa69f";
+    let value = registry::parse(descriptor, hashcat, &ParseOptions::default()).unwrap();
+    assert_eq!(value.render(&john).unwrap(), lmv2);
+    assert!(value.modes().contains(&omniex::Mode::John("netlmv2")));
+    assert!(!value.modes().contains(&omniex::Mode::John("netntlmv2")));
+
+    let value = registry::parse(descriptor, lmv2, &ParseOptions::default()).unwrap();
+    assert_eq!(value.render(&john).unwrap(), lmv2);
+    assert_eq!(
+        value.render(&RenderOptions::default()).unwrap(),
+        "::ADMINISTRATORFOODOM:1122334455667788:6f64c5c1e35f68dd80388c0f00f34406:f0f3ff27037aa69f",
+        "hashcat hashes the uppercased user name and the domain, so an empty user and the identity are the same hash"
+    );
+
+    let long = format!(
+        "$NETLMv2${}$1122334455667788$6f64c5c1e35f68dd80388c0f00f34406$f0f3ff27037aa69f",
+        "A".repeat(50)
+    );
+    let value = registry::parse(descriptor, &long, &ParseOptions::default()).unwrap();
+    assert!(
+        value.render(&RenderOptions::default()).is_err(),
+        "hashcat's domain field holds 45 bytes"
+    );
+}
+
+#[test]
+fn bestcrypt_volume_offers_john_for_version_4_only() {
+    let descriptor = registry::by_slug("bestcrypt-volume").expect("registered");
+    let data = "00".repeat(96);
+    let v3 = registry::parse(
+        descriptor,
+        &format!("$bcve$3$08$234b8182cee7098b${data}"),
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(v3.modes(), vec![omniex::Mode::Hashcat(23900)]);
+    let v4 = registry::parse(
+        descriptor,
+        &format!("$bcve$4$08${}${data}", "00".repeat(24)),
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        v4.modes(),
+        vec![
+            omniex::Mode::Hashcat(24000),
+            omniex::Mode::John("BestCryptVE4")
+        ]
     );
 }

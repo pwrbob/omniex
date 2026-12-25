@@ -47,8 +47,9 @@ README badge counts checked lines in this file.
 - [x] iTunes and Finder iOS backups (`itunes-backup`)
 - [x] Apple iWork 2013/2014 documents with an iwpv2 verifier (`iwork`)
 - [x] Apple iWork 2009 documents (`iwork`)
-- [x] Apple DMG encrcdsa v2 images (`dmg-payload`)
-- [x] Apple DMG encrcdsa v3 images (`apple-dmg`)
+- [x] Apple DMG cdsaencr (header v1) images (`apple-dmg-v1`)
+- [x] Apple DMG encrcdsa (header v2) images with a 3DES key blob (`apple-dmg-v2-3des`)
+- [x] Apple DMG encrcdsa (header v2) images with an AES key blob (`apple-dmg-v2-aes`)
 
 ## Disk and filesystem encryption
 
@@ -73,7 +74,7 @@ README badge counts checked lines in this file.
 - [x] VMware VMX encryption keySafe (`vmx-keysafe`)
 - [x] VMware VMX hashcat metadata (`vmware-vmx`)
 - [x] Veeam backup metadata (`veeam`)
-- [x] BestCrypt containers (`bestcrypt`, `bestcrypt-payload`)
+- [x] BestCrypt containers (`bestcrypt-container`)
 - [x] ENCDataVault containers (`encdv`)
 
 ## Archives and documents
@@ -117,7 +118,7 @@ README badge counts checked lines in this file.
 - [x] 1Password cloudkeychain profiles (`cloudkeychain`)
 - [x] 1Password cloudkeychain hashcat serialization (`onepassword-cloud`)
 - [x] 1Password mobile keychain (`onepassword-mobile`)
-- [x] Bitwarden encrypted export (`bitwarden`)
+- [x] Bitwarden local data with a master password hash (`bitwarden-master-hash`)
 - [x] LastPass vault (`lastpass`)
 - [x] LastPass CLI state (`lpcli`)
 - [x] Password Safe v2 (`pwsafe-v2`)
@@ -156,7 +157,7 @@ README badge counts checked lines in this file.
 - [x] Bisq wallets (`bisq`)
 - [x] Monero wallets (`monero`)
 - [x] Tezos wallets (`tezos`)
-- [x] Cardano wallets (`cardano-payload`)
+- [x] Cardano Byron-era `secret.key` files (`cardano-byron`)
 - [x] Keplr wallets (`keplr`)
 - [x] Stellar wallets (`stellar`)
 - [x] Terra wallets (`terra`)
@@ -248,7 +249,7 @@ README badge counts checked lines in this file.
 - [x] RADIUS shared-secret exchanges (`radius`)
 - [x] TACACS+ exchanges (`tacacs-plus`)
 - [x] SIP digest authentication (`sip-digest`)
-- [x] IKE pre-shared-key exchanges (`ike-psk-md5`, `ike-psk-sha1`, `ike-payload`)
+- [x] IKEv1 aggressive-mode pre-shared-key exchanges (`ike-psk`)
 - [x] OSPFv2 and RIPv2 MD5 authentication (`ospf-md5`)
 - [x] TCP MD5 signatures (`tcp-md5`)
 - [x] HSRP authentication (`hsrp`)

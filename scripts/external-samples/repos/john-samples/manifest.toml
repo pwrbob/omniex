@@ -60,34 +60,59 @@ format = "john"
 [[case]]
 name = "dmg-{base}"
 glob = "Apple_DMG/*.dmg"
-slug = "dmg-payload"
+slug = "apple-dmg-v2-3des"
 reference = "john:dmg2john.py"
 format = "john"
-exclude = ["Apple_DMG/HFS+J-APM-plain.dmg"]
+exclude = ["Apple_DMG/HFS+J-APM-plain.dmg", "Apple_DMG/*header_v1*"]
+
+[[case]]
+name = "dmg-v1-{base}"
+glob = "Apple_DMG/*header_v1.dmg"
+slug = "apple-dmg-v1"
+reference = "john:dmg2john.py"
+format = "john"
 
 [[case]]
 name = "dmg-cdr-{base}"
 glob = "Apple_DMG/*.cdr"
-slug = "dmg-payload"
+slug = "apple-dmg-v2-3des"
 reference = "john:dmg2john.py"
 format = "john"
 
 [[case]]
 name = "dmg-sparseimage-{base}"
 glob = "Apple_DMG/*.sparseimage"
-slug = "dmg-payload"
+slug = "apple-dmg-v2-3des"
 reference = "john:dmg2john.py"
 format = "john"
+exclude = ["Apple_DMG/*header_v1*"]
+
+[[case]]
+name = "dmg-v1-sparseimage-{base}"
+glob = "Apple_DMG/*header_v1*.sparseimage"
+slug = "apple-dmg-v1"
+reference = "john:dmg2john.py"
+format = "john"
+
 [[case]]
 name = "dmg-sparsebundle-{dir}"
 glob = "Apple_DMG/*.sparsebundle/token"
-slug = "dmg-payload"
+slug = "apple-dmg-v2-3des"
 reference = "john:dmg2john"
 reference_path = "{dir}/"
 format = "john"
 companions = ["{dir}/bands/0"]
 optional_companions = true
+exclude = ["Apple_DMG/*header_v1*"]
 omniex_args = ["--companion", "data={artifact_dir}/bands/0"]
+
+[[case]]
+name = "dmg-v1-sparsebundle-{dir}"
+glob = "Apple_DMG/*header_v1.sparsebundle/token"
+slug = "apple-dmg-v1"
+reference = "john:dmg2john"
+reference_path = "{dir}/"
+format = "john"
 
 [[case]]
 name = "truecrypt-{base}"
@@ -1046,7 +1071,7 @@ requires = ["python:scapy"]
 [[case]]
 name = "cardano-secret-key"
 path = "Cardano/secret.key"
-slug = "cardano-payload"
+slug = "cardano-byron"
 reference = "john:cardano2john.py"
 format = "john"
 requires = ["python:cbor2"]
@@ -1075,7 +1100,7 @@ format = "john"
 [[case]]
 name = "bestcrypt-{base}"
 glob = "Jetico_BestCrypt/*.jbc"
-slug = "bestcrypt-payload"
+slug = "bestcrypt-container"
 reference = "john:bestcrypt2john.py"
 format = "john"
 

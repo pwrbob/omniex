@@ -16,9 +16,9 @@ that understands both hashcat and John the Ripper serializations.
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
-![extractor formats](https://img.shields.io/badge/extractor_formats-208%2F208-8957e5)
-![exact extractors](https://img.shields.io/badge/exact_extractors-187%2F239-8957e5)
-![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
+![extractor formats](https://img.shields.io/badge/extractor_formats-209%2F209-8957e5)
+![exact extractors](https://img.shields.io/badge/exact_extractors-187%2F238-8957e5)
+![external samples](https://img.shields.io/badge/external_samples-66_formats_%2F_623_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
 that describes a hash is implemented, and every artifact format on the
@@ -27,7 +27,7 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 registry and its conformance vectors.
 
 - Over 500 hash types covering 720 hashcat modes and 293 John labels.
-- 239 extractors for 208 artifact formats, 186 of which recognise their input
+- 238 extractors for 209 artifact formats, 187 of which recognise their input
   without being told the type.
 - 623 pinned external files across 65 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
@@ -405,7 +405,7 @@ Registered extractors and their supported serializations are documented in
 | OpenPGP and PGP | 5 |
 | Windows | 7 |
 | Unix and directory credentials | 11 |
-| Apple and macOS | 10 |
+| Apple and macOS | 11 |
 | Disk and filesystem encryption | 23 |
 | Archives and documents | 15 |
 | Keys and certificate containers | 8 |
@@ -614,7 +614,7 @@ checked against that command in CI.
 | `radmin3` | Radmin3 | 29200 | - |
 | `wpa-pmkid-legacy` | WPA-PMKID (legacy) | 16800, 16801 | - |
 | `mysql-a` | MySQL $A$ (sha256crypt) | 7401 | - |
-| `nsec3` | DNSSEC (NSEC3) | 8300 | - |
+| `nsec3` | DNSSEC (NSEC3) | 8300 | `nsec3` |
 | `ethereum-pbkdf2` | Ethereum Wallet, PBKDF2-HMAC-SHA256 | 15600 | `ethereum` |
 | `ethereum-scrypt` | Ethereum Wallet, SCRYPT | 15700 | - |
 | `solarwinds` | SolarWinds Orion | 21500, 21501 | `solarwinds` |
@@ -626,7 +626,7 @@ checked against that command in CI.
 | `veracrypt` | VeraCrypt | 29411, 29412, 29413, 29421, 29422, 29423, 29431, 29432, 29433, 29441, 29442, 29443, 29451, 29452, 29453, 29461, 29462, 29463, 29471, 29472, 29473, 29481, 29482, 29483, 29491, 29492, 29493 | - |
 | `veracrypt-legacy` | VeraCrypt (legacy) | 13711, 13712, 13713, 13721, 13722, 13723, 13731, 13732, 13733, 13741, 13742, 13743, 13751, 13752, 13753, 13761, 13762, 13763, 13771, 13772, 13773, 13781, 13782, 13783 | - |
 | `diskcryptor` | DiskCryptor | 20011, 20012, 20013 | `diskcryptor, diskcryptor-aes-opencl` |
-| `bitwarden` | Bitwarden | 23400 | - |
+| `bitwarden-master-hash` | Bitwarden master password hash | 23400 | - |
 | `mongodb-scram` | MongoDB ServerKey SCRAM-SHA-1 | 24100 | - |
 | `stellar` | Stargazer Stellar Wallet XLM | 25500 | - |
 | `exodus` | Exodus Desktop Wallet (scrypt) | 28200 | - |
@@ -648,9 +648,9 @@ checked against that command in CI.
 | `lotus-notes` | Lotus Notes/Domino 6/8 | 8700, 9100 | - |
 | `axcrypt1` | AxCrypt 1 | 13200 | `AxCrypt` |
 | `axcrypt-sha1` | AxCrypt 1 in-memory SHA1 | 13300 | `Raw-SHA1-AxCrypt` |
-| `bestcrypt` | BestCrypt | 23900, 24000 | `BestCryptVE4` |
+| `bestcrypt-volume` | BestCrypt Volume Encryption | 23900, 24000 | `BestCryptVE4` |
 | `pkzip-master-key` | PKZIP Master Key | 20500, 20510 | - |
-| `mozilla-3des` | Mozilla 3DES | 26000 | - |
+| `mozilla-3des` | Mozilla 3DES | 26000 | `Mozilla` |
 | `mozilla-aes` | Mozilla AES | 26100, 26150 | - |
 | `blockchain` | Blockchain, My Wallet | 12700, 15200, 34700 | `Blockchain` |
 | `rar3p` | RAR3-p | 23700, 23800 | `rar` |
@@ -726,12 +726,12 @@ checked against that command in CI.
 | `xca` | XCA database | 40000 | - |
 | `iclass` | iClass | 36900, 36901 | - |
 | `mifare` | MIFARE Ultralight C | 37000 | - |
-| `cardano` | Cardano Eternl Wallet | 37700 | - |
+| `cardano-eternl` | Cardano Eternl Wallet | 37700 | - |
 | `mikrotik` | Mikrotik RouterOS | 38000 | - |
 | `totp` | TOTP (HMAC-SHA1) | 18100 | - |
 | `bip39` | BIP39 Passphrase Recovery | 36000 | - |
 | `onepassword-mobile` | 1Password mobile keychain | 31800 | - |
-| `apple-dmg` | Apple DMG | 38300 | - |
+| `apple-dmg-v2-aes` | Apple DMG (header v2, AES key blob) | 38300 | - |
 | `pkzip` | PKZIP | 17200, 17210, 17220, 17225, 17230 | `PKZIP` |
 | `yescrypt` | yescrypt | 36100 | - |
 | `gost-yescrypt` | gost-yescrypt | 36200 | - |
@@ -790,12 +790,11 @@ checked against that command in CI.
 | `vdi` | VDI | - | `vdi` |
 | `keystore` | Keystore | - | `keystore` |
 | `chap` | CHAP | - | `chap` |
-| `cardano-payload` | Cardano payload | - | `cardano` |
+| `cardano-byron` | Cardano Byron secret key | - | `cardano` |
 | `dmd5` | SASL DIGEST-MD5 | - | `dmd5` |
 | `eigrp` | EIGRP | - | `eigrp` |
 | `hdaa` | HDAA | - | `hdaa` |
 | `hsrp` | HSRP | - | `hsrp` |
-| `ike-payload` | IKE payload | - | `IKE` |
 | `krb4` | Kerberos 4 | - | `krb4` |
 | `krb5-legacy` | Kerberos 5 legacy | - | `krb5` |
 | `rakp` | RAKP | - | `RAKP-MD5, RAKP-SHA1, RAKP-SHA256` |
@@ -818,25 +817,20 @@ checked against that command in CI.
 | `lotus85` | Lotus Notes 8.5 | - | `lotus85` |
 | `po` | PO | - | `po` |
 | `cloudkeychain` | cloudkeychain | - | `cloudkeychain` |
-| `bestcrypt-payload` | BestCrypt payload | - | `BestCrypt` |
+| `bestcrypt-container` | BestCrypt container | - | `BestCrypt` |
 | `bitshares-v2` | BitShares 2 wallet | - | `bitshares` |
-| `bitwarden-payload` | Bitwarden payload | - | `Bitwarden` |
-| `django-payload` | Django payload | - | `Django` |
+| `bitwarden-encrypted-key` | Bitwarden encrypted key | - | `Bitwarden` |
 | `django-scrypt` | django-scrypt | - | `django-scrypt` |
-| `dmg-payload` | DMG payload | - | `dmg` |
+| `apple-dmg-v1` | Apple DMG (header v1) | - | `dmg` |
+| `apple-dmg-v2-3des` | Apple DMG (header v2, 3DES key blob) | - | `dmg` |
 | `dominosec` | dominosec | - | `dominosec` |
 | `dominosec8` | dominosec8 | - | `dominosec8` |
-| `krb5asrep-payload` | Kerberos 5 AS-REP payload | - | `krb5asrep` |
 | `krb5pa-md5` | krb5pa-md5 | - | `krb5pa-md5` |
 | `krb5pa-sha1` | krb5pa-sha1 | - | `krb5pa-sha1` |
-| `krb5tgs-payload` | Kerberos 5 TGS-REP payload | - | `krb5tgs` |
-| `mozilla-payload` | Mozilla payload | - | `Mozilla` |
 | `mschapv2-naive` | mschapv2-naive | - | `mschapv2-naive, MSCHAPv2` |
 | `nethalflm` | nethalflm | - | `nethalflm` |
-| `netlmv2-payload` | NetLMv2 payload | - | `netlmv2` |
 | `netlm` | netlm | - | `netlm` |
 | `netntlm-naive` | netntlm-naive | - | `netntlm-naive` |
-| `nsec3-payload` | NSEC3 payload | - | `nsec3` |
 | `ospf` | ospf | - | `ospf` |
 | `padlock` | Padlock | - | `Padlock` |
 | `palshop` | Palshop | - | `Palshop` |
@@ -855,7 +849,6 @@ checked against that command in CI.
 | `siemens-s7` | Siemens-S7 | - | `Siemens-S7` |
 | `streebog256crypt` | streebog256crypt | - | `streebog256crypt` |
 | `vmx-keysafe` | VMX keySafe | - | `vmx` |
-| `wbb3-payload` | WBB3 payload | - | `wbb3` |
 | `wpapsk` | wpapsk | - | `wpapsk` |
 | `wpapsk-pmk` | wpapsk-pmk | - | `wpapsk-pmk` |
 | `signal` | Signal | - | `Signal` |
@@ -880,10 +873,9 @@ checked against that command in CI.
 | `md5-two-salts` | MD5 (two salts) | 3730, 31700, 32300, 33000 | - |
 | `iscsi-chap` | iSCSI CHAP | 4800 | - |
 | `half-md5` | Half MD5 | 5100 | - |
-| `ike-psk-md5` | IKE-PSK MD5 | 5300 | - |
-| `ike-psk-sha1` | IKE-PSK SHA1 | 5400 | - |
+| `ike-psk` | IKE-PSK | 5300, 5400 | `IKE` |
 | `netntlmv1` | NetNTLMv1 | 5500, 27000 | `netntlm` |
-| `netntlmv2` | NetNTLMv2 | 5600, 27100 | `netntlmv2, ntlmv2-opencl` |
+| `netntlmv2` | NetNTLMv2 | 5600, 27100 | `netntlmv2, ntlmv2-opencl, netlmv2` |
 | `cisco-ios4` | Cisco-IOS type 4 | 5700 | - |
 | `samsung-android` | Samsung Android | 5800 | - |
 | `whirlpool` | Whirlpool | 6100, 40174, 40175 | `whirlpool, whirlpool0, whirlpool1` |
@@ -962,7 +954,7 @@ checked against that command in CI.
 | `ssha512-aix` | AIX {ssha512} | 40016 | `aix-ssha512` |
 | `sha256crypt` | sha256crypt | 7400 | `sha256crypt` |
 | `citrix-netscaler-sha1` | Citrix NetScaler SHA1 | 8100 | `Citrix_NS10` |
-| `wbb3` | WBB3 | 8400 | - |
+| `wbb3` | WBB3 | 8400 | `wbb3` |
 | `qnx-md5` | QNX MD5 | 19000 | `qnx` |
 | `qnx-sha256` | QNX SHA2-256 | 19100 | - |
 | `qnx-sha512` | QNX SHA2-512 | 19200 | - |
@@ -973,7 +965,7 @@ checked against that command in CI.
 | `passlib-pbkdf2-sha512` | Python passlib pbkdf2-sha512 | 40042 | - |
 | `passlib-pbkdf2-sha256` | Python passlib pbkdf2-sha256 | 40043 | - |
 | `passlib-pbkdf2-sha1` | Python passlib pbkdf2-sha1 | 40044 | - |
-| `django-pbkdf2-sha256` | Django (PBKDF2-SHA256) | 40022 | - |
+| `django-pbkdf2-sha256` | Django (PBKDF2-SHA256) | 40022 | `Django` |
 | `atlassian-pbkdf2-sha1` | Atlassian (PBKDF2-HMAC-SHA1) | 40033 | - |
 | `prestashop` | PrestaShop | 40026 | - |
 | `sha1crypt` | Juniper/NetBSD sha1crypt | 40038 | `sha1crypt` |
@@ -1029,9 +1021,9 @@ checked against that command in CI.
 | `krb5db-old` | Kerberos 5, etype 1/2/3, DB | 38400 | `krb5-3` |
 | `krb5tgs17` | Kerberos 5, etype 17, TGS-REP | 19600 | `krb5tgs-sha1` |
 | `krb5tgs18` | Kerberos 5, etype 18, TGS-REP | 19700 | - |
-| `krb5tgs23` | Kerberos 5, etype 23, TGS-REP | 13100, 35300 | - |
+| `krb5tgs23` | Kerberos 5, etype 23, TGS-REP | 13100, 35300 | `krb5tgs` |
 | `krb5tgs3` | Kerberos 5, etype 3, TGS-REP | 38500 | - |
-| `krb5asrep23` | Kerberos 5, etype 23, AS-REP | 18200, 35400 | - |
+| `krb5asrep23` | Kerberos 5, etype 23, AS-REP | 18200, 35400 | `krb5asrep` |
 | `krb5asrep3` | Kerberos 5, etype 3, AS-REP | 38600 | - |
 | `sspr-md5` | NetIQ SSPR (MD5) | 40057 | - |
 | `sspr-sha1` | NetIQ SSPR (SHA1) | 40058 | `sspr` |

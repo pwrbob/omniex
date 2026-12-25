@@ -18,6 +18,68 @@ version is zero, a minor release may change the CLI or a serialization.
   256 bytes behind a 33-byte public key for backups, and at most 1024 bytes.
   Backups that do not fit are refused instead of rendered, and the backup
   probe checks the content instead of the `.bin` extension.
+- `nsec3-payload` is merged into `nsec3`, which now holds the digest, salt
+  and iteration count as their own values and renders John's
+  `$NSEC3$<iterations>$<salt>$<digest>$<zone>.`. The zone, salt, digest and
+  iteration count are checked as hashcat and John read them.
+- Bitwarden types are named for their hashes: `bitwarden-payload` is
+  `bitwarden-encrypted-key` (the client's encrypted symmetric key, John's
+  `Bitwarden`), holding the e-mail salt, IV and 80-byte key instead of one
+  string, and `bitwarden` is `bitwarden-master-hash` (the master password
+  hash in `data.json`, hashcat 23400).
+- BestCrypt types are named for their products and model their fields:
+  `bestcrypt-payload` is `bestcrypt-container` (Jetico `.jbc` containers,
+  John's `BestCrypt`) and `bestcrypt` is `bestcrypt-volume` (BestCrypt Volume
+  Encryption, hashcat 23900 and 24000). John's `BestCryptVE4` is offered for
+  version 4 volumes only, as it reads no version 3 salt, and not for RC6.
+  Containers with key generator 4 are refused instead of extracted as lines
+  John does not load.
+- Cardano types are named for their wallets and model their fields:
+  `cardano-payload` is `cardano-byron` (Byron-era `secret.key` files, John's
+  `cardano`), holding the 128-byte encrypted key, and `cardano` is
+  `cardano-eternl` (hashcat 37700), holding the salt, nonce, tag and
+  ciphertext instead of one unchecked string. They are different schemes.
+  The `secret.key` fixture was declared as the Eternl type, which has no
+  extractor, so its extraction was never checked end to end; it now is.
+- `netlmv2-payload` is merged into `netntlmv2`: an LMv2 response is the
+  NTLMv2 computation over an 8-byte client challenge, which hashcat 5600 reads
+  as the blob. A NetNTLMv2 value with an 8-byte blob is offered to John's
+  `netlmv2` as `$NETLMv2$<USER><domain>$...`, and such lines parse back with
+  the combined identity as the domain.
+- Apple DMG types are named for their header and key-blob cipher:
+  `dmg-payload` is split into `apple-dmg-v1` (cdsaencr headers) and
+  `apple-dmg-v2-3des` (encrcdsa headers with a 3DES-wrapped key blob, as
+  John's `dmg` reads them), each with its own fields and extractor, and
+  `apple-dmg` is renamed `apple-dmg-v2-aes` (AES-192 key blobs, hashcat
+  38300), whose constant size fields are now checks. They are not merged:
+  hashcat's AES-192 blob and John's 3DES blob with a data chunk are
+  different schemes, and neither line carries what the other tool needs.
+  The 3DES extractor now refuses key blobs of any other algorithm instead
+  of emitting a hash John cannot crack.
+- `ike-psk-md5`, `ike-psk-sha1` and `ike-payload` are one type, `ike-psk`,
+  with one extractor. The digest length selects hashcat 5300 or 5400, and
+  John's `$ike$` is rendered from the same fields, which now carry
+  psk-crack's names (`g_xr` to `hash_r`) and a `nortel` flag for John's
+  Nortel variant, which hashcat does not read.
+- `krb5tgs-payload` is merged into `krb5tgs23` and `krb5asrep-payload` into
+  `krb5asrep23` and `krb5asrep-aes`. Both etype 23 types offer John's
+  `krb5tgs` and `krb5asrep` and keep the account as optional: hashcat and
+  John read TGS-REP lines with or without it; John's AS-REP lines leave it
+  out and hashcat's need it, so an AS-REP read from John's form renders only
+  for John. Ciphertexts shorter than the 32 bytes hashcat reads are
+  rejected, and John is offered from the 40 it reads.
+- `mozilla-payload` is merged into `mozilla-3des`, which renders John's
+  `Mozilla` key3.db line. The global and entry salts are bytes instead of
+  unchecked hex text and the constant cipher name is gone; hashcat is offered
+  for the 20-byte salts it reads, John for any up to 20 bytes.
+- `django-payload` is merged into `django-pbkdf2-sha256`, which renders
+  John's `$django$*1*pbkdf2_sha256$...` and offers it for salts of at most 31
+  bytes, the most John reads. Zero or signed iteration counts and salts over
+  255 bytes are rejected.
+- `wbb3-payload` is merged into `wbb3`, which now renders John's
+  `$wbb3$*1*<salt>*<digest>`. The salt is any 40 characters, as hashcat reads
+  it, instead of decimal digits only; John is offered when it is lower-case
+  hex, as WBB3 writes it.
 - `openssl-enc` extraction now requires `--opt cipher=` and `--opt digest=`.
   The `Salted__` envelope records neither, and the previous AES-256/SHA-256
   default silently produced an uncrackable hash for files made with another
