@@ -5,7 +5,13 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
 
 /// AS/400 salted SHA1 hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "AS/400 SSHA1", slug = "as400-ssha1", hashcat = [35200], john = ["as400-ssha1"])]
+#[hash(
+    name = "AS/400 SSHA1",
+    slug = "as400-ssha1",
+    hashcat = [35200],
+    john = ["as400-ssha1"],
+    modes_fn = as400_ssha1_modes,
+)]
 pub struct As400Ssha1 {
     /// AS/400 user name
     #[field(role = salt, encoding = ascii)]
@@ -14,6 +20,19 @@ pub struct As400Ssha1 {
     /// 20-byte digest
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 20],
+}
+
+/// Hashcat ends the user name at the first `*`, so only John can take a user
+/// name that contains one.
+pub fn as400_ssha1_modes(value: &As400Ssha1) -> Vec<crate::Mode> {
+    let hashcat = !value.user.contains('*');
+
+    As400Ssha1::DESCRIPTOR
+        .all_modes
+        .iter()
+        .copied()
+        .filter(|mode| hashcat || matches!(mode, crate::Mode::John(_)))
+        .collect()
 }
 
 impl Parse for As400Ssha1 {
