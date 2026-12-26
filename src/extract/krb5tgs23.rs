@@ -55,7 +55,7 @@ impl Extractor for Krb5Tgs23Extractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        kerberos::probe_artifact(artifact, kerberos::Kind::TgsRep, 23)
+        kerberos::probe_artifact(artifact, kerberos::Kind::TgsRep, &[23])
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {

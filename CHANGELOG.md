@@ -7,6 +7,33 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- Kerberos TGS-REP: `krb5tgs17` and `krb5tgs18` are merged into
+  `krb5tgs-aes`, which holds the etype, user, realm, optional SPN, checksum
+  and ciphertext, selects hashcat 19600 or 19700 by etype, and offers John's
+  `krb5tgs-sha1` for both etypes. It also reads John's salt-only
+  `$krb5tgs$<etype>$<salt>$<checksum>$<ciphertext>` form, which only John is
+  offered. One extractor, `krb5tgs-aes`, replaces the etype 17 and 18
+  extractors; it now writes the ticket's SPN, and skips messages whose
+  ciphertext is shorter than the 32 bytes both tools need.
+- Kerberos pre-authentication: `krb5pa17`, `krb5pa18` and the John type
+  `krb5pa-sha1` are merged into `krb5pa-aes`, which holds the etype, user,
+  realm, salt, encrypted timestamp and checksum, and selects hashcat 19800 or
+  19900 by etype. John is offered values with a 44-byte timestamp, the only
+  length it reads, and is given the upper-case realm and username as the
+  salt when the realm is not upper-case, since John's default keeps the
+  realm's case and hashcat's does not. The John type `krb5pa-md5` is merged
+  into `krb5pa23`, which now reads John's `$mskrb5$` form and holds the
+  timestamp and checksum as bytes. One extractor, `krb5pa-aes`, replaces the
+  etype 17 and 18 extractors.
+- PBKDF2-HMAC: the four hashcat types `pbkdf2-hmac-md5`, `-sha1`, `-sha256`
+  and `-sha512` and the five John types `pbkdf2-hmac-md4` and
+  `pbkdf2-hmac-*-legacy` are merged into `pbkdf2-hmac`, which holds the hash
+  function, iteration count, salt and digest as their own values instead of
+  one string for John. Each value renders as hashcat's
+  `<hash>:<iterations>:<salt>:<digest>` and as John's form for that hash
+  function, and is offered to each tool only when its iteration count, salt
+  and digest fit that tool's parser. John is not offered SHA-256 values with
+  a 10-byte salt at 20000 iterations, which it reads as Cisco type 8 salts.
 - `as400-ssha1`: a John hash whose user name contains `*` is now John-only.
   Hashcat 35200 ends the user name at the first `*`, so the hashcat form was
   rendered but could not be parsed back. Found by the `parse_hash` fuzz

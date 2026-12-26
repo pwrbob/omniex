@@ -488,7 +488,7 @@ optional_companions = true
 [[case]]
 name = "krb5pa18-{base}"
 glob = "Kerberos_v5/krb-user1-*.pcap"
-slug = "krb5pa18"
+slug = "krb5pa-aes"
 reference = "john:krb2john.py"
 format = "john"
 requires = ["python:lxml", "tool:tshark"]
@@ -497,7 +497,7 @@ filter = ["tshark", "-r", "{artifact}", "-T", "pdml"]
 [[case]]
 name = "krb5pa17-mitm"
 path = "Kerberos_v5/MiTM-etype-17-user1-openwall.pcap"
-slug = "krb5pa17"
+slug = "krb5pa-aes"
 reference = "john:krb2john.py"
 format = "john"
 requires = ["python:lxml", "tool:tshark"]
@@ -511,7 +511,7 @@ filter = ["tshark", "-r", "{artifact}", "-T", "pdml"]
 [[case]]
 name = "krb5pa18-ad-{base}"
 glob = "Kerberos_v5/AD-capture-*.pcapng"
-slug = "krb5pa18"
+slug = "krb5pa-aes"
 reference = "john:krb2john.py"
 format = "hashcat"
 reference_format = "john"

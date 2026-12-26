@@ -48,17 +48,17 @@ fn probe(slug: &str, artifact: &Artifact) -> Probe {
 #[test]
 fn probes_require_structural_evidence() {
     for (slug, kind, name) in [
-        ("krb5tgs17", "krb5tgs17", "tgsrep.der"),
-        ("krb5tgs17", "krb5tgs17", "tgsrep.pcap"),
-        ("krb5tgs18", "krb5tgs18", "tgsrep.der"),
-        ("krb5tgs18", "krb5tgs18", "tgsrep.pcap"),
+        ("krb5tgs-aes", "krb5tgs-aes", "tgsrep-17.der"),
+        ("krb5tgs-aes", "krb5tgs-aes", "tgsrep-17.pcap"),
+        ("krb5tgs-aes", "krb5tgs-aes", "tgsrep-18.der"),
+        ("krb5tgs-aes", "krb5tgs-aes", "tgsrep-18.pcap"),
         ("krb5pa23", "krb5pa23", "asreq.der"),
         ("krb5pa23", "krb5pa23", "asreq.pcap"),
-        ("krb5pa17", "krb5pa17", "asreq.der"),
-        ("krb5pa17", "krb5pa17", "asreq-wrapped.der"),
-        ("krb5pa17", "krb5pa17", "asreq.pcap"),
-        ("krb5pa18", "krb5pa18", "asreq.der"),
-        ("krb5pa18", "krb5pa18", "asreq.pcap"),
+        ("krb5pa-aes", "krb5pa-aes", "asreq-17.der"),
+        ("krb5pa-aes", "krb5pa-aes", "asreq-17-wrapped.der"),
+        ("krb5pa-aes", "krb5pa-aes", "asreq-17.pcap"),
+        ("krb5pa-aes", "krb5pa-aes", "asreq-18.der"),
+        ("krb5pa-aes", "krb5pa-aes", "asreq-18.pcap"),
     ] {
         assert!(
             matches!(probe(slug, &artifact(kind, name)), Probe::Yes(_)),
@@ -67,13 +67,14 @@ fn probes_require_structural_evidence() {
     }
 
     for (slug, kind, name) in [
-        ("krb5tgs17", "krb5tgs18", "tgsrep.der"),
-        ("krb5tgs18", "krb5tgs17", "tgsrep.der"),
-        ("krb5tgs17", "krb5pa23", "asreq.der"),
-        ("krb5pa23", "krb5tgs17", "tgsrep.der"),
-        ("krb5pa17", "krb5pa18", "asreq.der"),
-        ("krb5pa18", "krb5pa17", "asreq.der"),
-        ("krb5pa23", "krb5pa17", "asreq.der"),
+        ("krb5tgs-aes", "krb5tgs23", "tgsrep.der"),
+        ("krb5tgs23", "krb5tgs-aes", "tgsrep-17.der"),
+        ("krb5tgs23", "krb5tgs-aes", "tgsrep-18.der"),
+        ("krb5tgs-aes", "krb5pa23", "asreq.der"),
+        ("krb5pa23", "krb5tgs-aes", "tgsrep-17.der"),
+        ("krb5pa-aes", "krb5pa23", "asreq.der"),
+        ("krb5pa23", "krb5pa-aes", "asreq-17.der"),
+        ("krb5pa23", "krb5pa-aes", "asreq-18.der"),
     ] {
         assert_eq!(
             probe(slug, &artifact(kind, name)),
@@ -84,7 +85,7 @@ fn probes_require_structural_evidence() {
 
     let text = Artifact::from_bytes("note.txt", b"not a capture".to_vec());
     let empty = Artifact::from_bytes("empty", Vec::new());
-    for slug in ["krb5tgs17", "krb5tgs18", "krb5pa23", "krb5pa17", "krb5pa18"] {
+    for slug in ["krb5tgs-aes", "krb5pa23", "krb5pa-aes"] {
         assert_eq!(probe(slug, &text), Probe::No, "{slug}");
         assert_eq!(probe(slug, &empty), Probe::No, "{slug}");
         assert!(extract::by_slug(slug).unwrap().extract(&text).is_err());
@@ -95,11 +96,11 @@ fn probes_require_structural_evidence() {
 #[test]
 fn truncated_captures_probe_maybe_and_fail_to_extract() {
     for (slug, kind, name) in [
-        ("krb5tgs17", "krb5tgs17", "tgsrep.pcap"),
-        ("krb5tgs18", "krb5tgs18", "tgsrep.pcap"),
+        ("krb5tgs-aes", "krb5tgs-aes", "tgsrep-17.pcap"),
+        ("krb5tgs-aes", "krb5tgs-aes", "tgsrep-18.pcap"),
         ("krb5pa23", "krb5pa23", "asreq.pcap"),
-        ("krb5pa17", "krb5pa17", "asreq.pcap"),
-        ("krb5pa18", "krb5pa18", "asreq.pcap"),
+        ("krb5pa-aes", "krb5pa-aes", "asreq-17.pcap"),
+        ("krb5pa-aes", "krb5pa-aes", "asreq-18.pcap"),
     ] {
         let data = std::fs::read(fixture(kind, name)).unwrap();
         let truncated = Artifact::from_bytes("truncated.pcap", data[..30].to_vec());
@@ -115,35 +116,71 @@ fn truncated_captures_probe_maybe_and_fail_to_extract() {
 #[test]
 fn extractors_match_their_fixtures() {
     for (slug, kind, name, hash, mode) in [
-        ("krb5tgs17", "krb5tgs17", "tgsrep.der", "tgsrep.hash", 19600),
         (
-            "krb5tgs17",
-            "krb5tgs17",
-            "tgsrep.pcap",
-            "tgsrep.hash",
+            "krb5tgs-aes",
+            "krb5tgs-aes",
+            "tgsrep-17.der",
+            "tgsrep-17.hash",
             19600,
         ),
-        ("krb5tgs18", "krb5tgs18", "tgsrep.der", "tgsrep.hash", 19700),
         (
-            "krb5tgs18",
-            "krb5tgs18",
-            "tgsrep.pcap",
-            "tgsrep.hash",
+            "krb5tgs-aes",
+            "krb5tgs-aes",
+            "tgsrep-17.pcap",
+            "tgsrep-17.hash",
+            19600,
+        ),
+        (
+            "krb5tgs-aes",
+            "krb5tgs-aes",
+            "tgsrep-18.der",
+            "tgsrep-18.hash",
+            19700,
+        ),
+        (
+            "krb5tgs-aes",
+            "krb5tgs-aes",
+            "tgsrep-18.pcap",
+            "tgsrep-18.hash",
             19700,
         ),
         ("krb5pa23", "krb5pa23", "asreq.der", "asreq.hash", 7500),
         ("krb5pa23", "krb5pa23", "asreq.pcap", "asreq.hash", 7500),
-        ("krb5pa17", "krb5pa17", "asreq.der", "asreq.hash", 19800),
         (
-            "krb5pa17",
-            "krb5pa17",
-            "asreq-wrapped.der",
-            "asreq.hash",
+            "krb5pa-aes",
+            "krb5pa-aes",
+            "asreq-17.der",
+            "asreq-17.hash",
             19800,
         ),
-        ("krb5pa17", "krb5pa17", "asreq.pcap", "asreq.hash", 19800),
-        ("krb5pa18", "krb5pa18", "asreq.der", "asreq.hash", 19900),
-        ("krb5pa18", "krb5pa18", "asreq.pcap", "asreq.hash", 19900),
+        (
+            "krb5pa-aes",
+            "krb5pa-aes",
+            "asreq-17-wrapped.der",
+            "asreq-17.hash",
+            19800,
+        ),
+        (
+            "krb5pa-aes",
+            "krb5pa-aes",
+            "asreq-17.pcap",
+            "asreq-17.hash",
+            19800,
+        ),
+        (
+            "krb5pa-aes",
+            "krb5pa-aes",
+            "asreq-18.der",
+            "asreq-18.hash",
+            19900,
+        ),
+        (
+            "krb5pa-aes",
+            "krb5pa-aes",
+            "asreq-18.pcap",
+            "asreq-18.hash",
+            19900,
+        ),
     ] {
         assert_eq!(
             hashes(slug, &artifact(kind, name)),
@@ -168,9 +205,9 @@ fn extracted_kerberos_preauth_renders_for_john() {
             "$krb5pa$23$alice$EXAMPLE.COM$$101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30313233000102030405060708090a0b0c0d0e0f",
         ),
         (
-            "krb5pa17",
-            "krb5pa17",
-            "asreq.der",
+            "krb5pa-aes",
+            "krb5pa-aes",
+            "asreq-17.der",
             "$krb5pa$17$carol$EXAMPLE.COM$$808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7",
         ),
     ] {
@@ -221,13 +258,14 @@ fn pa23_scans_every_message_in_a_capture() {
 #[test]
 fn extractors_reject_the_wrong_message_shape() {
     for (slug, kind, name) in [
-        ("krb5tgs17", "krb5tgs18", "tgsrep.der"),
-        ("krb5tgs18", "krb5tgs17", "tgsrep.der"),
-        ("krb5tgs17", "krb5pa23", "asreq.der"),
-        ("krb5pa23", "krb5tgs17", "tgsrep.der"),
-        ("krb5pa17", "krb5pa18", "asreq.der"),
-        ("krb5pa18", "krb5pa17", "asreq.der"),
-        ("krb5pa23", "krb5pa17", "asreq.der"),
+        ("krb5tgs-aes", "krb5tgs23", "tgsrep.der"),
+        ("krb5tgs23", "krb5tgs-aes", "tgsrep-17.der"),
+        ("krb5tgs23", "krb5tgs-aes", "tgsrep-18.der"),
+        ("krb5tgs-aes", "krb5pa23", "asreq.der"),
+        ("krb5pa23", "krb5tgs-aes", "tgsrep-17.der"),
+        ("krb5pa-aes", "krb5pa23", "asreq.der"),
+        ("krb5pa23", "krb5pa-aes", "asreq-17.der"),
+        ("krb5pa23", "krb5pa-aes", "asreq-18.der"),
     ] {
         assert!(
             extract::by_slug(slug)
@@ -242,11 +280,11 @@ fn extractors_reject_the_wrong_message_shape() {
 #[test]
 fn cli_auto_detects_and_accepts_explicit_types() {
     for (kind, name, slug) in [
-        ("krb5tgs17", "tgsrep.der", "krb5tgs17"),
-        ("krb5tgs18", "tgsrep.der", "krb5tgs18"),
+        ("krb5tgs-aes", "tgsrep-17.der", "krb5tgs-aes"),
+        ("krb5tgs-aes", "tgsrep-18.der", "krb5tgs-aes"),
         ("krb5pa23", "asreq.der", "krb5pa23"),
-        ("krb5pa17", "asreq.der", "krb5pa17"),
-        ("krb5pa18", "asreq.der", "krb5pa18"),
+        ("krb5pa-aes", "asreq-17.der", "krb5pa-aes"),
+        ("krb5pa-aes", "asreq-18.der", "krb5pa-aes"),
     ] {
         let auto = omniex()
             .arg("extract")
@@ -283,8 +321,8 @@ fn cli_auto_detects_and_accepts_explicit_types() {
     let wrong = omniex()
         .arg("extract")
         .arg("--type")
-        .arg("krb5pa17")
-        .arg(fixture("krb5pa18", "asreq.der"))
+        .arg("krb5pa-aes")
+        .arg(fixture("krb5pa23", "asreq.der"))
         .output()
         .unwrap();
     assert!(!wrong.status.success());
@@ -399,7 +437,7 @@ mod kerberos_parts {
         );
         assert!(hashes[0].contains(&"11".repeat(16)), "{}", hashes[0]);
         assert!(!hashes[0].contains(&"22".repeat(16)));
-        assert!(render("krb5tgs18", message, Tool::Hashcat).is_empty());
+        assert!(render("krb5tgs-aes", message, Tool::Hashcat).is_empty());
     }
 
     #[test]
