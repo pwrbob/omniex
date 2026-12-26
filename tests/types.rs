@@ -1752,6 +1752,43 @@ fn as400_des_modes_follow_the_user_id_length() {
 }
 
 #[test]
+fn as400_ssha1_user_with_hashcat_separator_is_john_only() {
+    use omniex::types::As400Ssha1;
+    use omniex::{Mode, Render, Tool};
+
+    let opts = ParseOptions::default();
+    let value = As400Ssha1::parse(
+        "$as400ssha1$4C106E52CA196986E1C52C7FCD02AF046B76C73C$ROB1*63\\",
+        &opts,
+    )
+    .unwrap();
+    assert_eq!(value.user, "ROB1*63\\");
+    assert_eq!(value.modes(), vec![Mode::John("as400-ssha1")]);
+    let hashcat = RenderOptions {
+        tool: Tool::Hashcat,
+        ..RenderOptions::default()
+    };
+    assert!(
+        value.render(&hashcat).is_err(),
+        "fuzz regression: a `*` in the user cannot be rendered for hashcat"
+    );
+    let john = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    let rendered = value.render(&john).unwrap();
+    assert_eq!(As400Ssha1::parse(&rendered, &opts).unwrap(), value);
+
+    let plain = As400Ssha1::parse(
+        "$as400ssha1$4C106E52CA196986E1C52C7FCD02AF046B76C73C$ROB",
+        &opts,
+    )
+    .unwrap();
+    assert!(plain.modes().contains(&Mode::Hashcat(35200)));
+    assert!(plain.modes().contains(&Mode::John("as400-ssha1")));
+}
+
+#[test]
 fn keepass_rejects_malformed_fields_and_keeps_rendering_stable() {
     use omniex::types::Keepass;
     use omniex::{Mode, Render, Tool};

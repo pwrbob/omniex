@@ -7,6 +7,10 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- `as400-ssha1`: a John hash whose user name contains `*` is now John-only.
+  Hashcat 35200 ends the user name at the first `*`, so the hashcat form was
+  rendered but could not be parsed back. Found by the `parse_hash` fuzz
+  target.
 - BitShares: `bitshares-payload` is renamed `bitshares-v2` ("BitShares 2
   wallet"), since it is not John's form of the v0.x `bitshares` hash but a
   different one. SQLite (BitShares 2 light) wallets are extracted as
