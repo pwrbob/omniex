@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Build crackable Kerberos AES messages for the Kerberos extractors.
+"""Build Kerberos AES messages for the Kerberos extractors.
 
-Each message is encrypted with a key derived from the password recorded in
-the extractor's manifest, following RFC 3961 and RFC 3962 (PBKDF2-HMAC-SHA1
-with 4096 iterations, DK with "kerberos", AES-CTS with a confounder and a
-truncated HMAC-SHA1), so the John extract-to-cracker test proves that omniex
-picks the bytes and the salt the protocol uses:
+Each message is encrypted with a key derived from PASSWORD below, following
+RFC 3961 and RFC 3962 (PBKDF2-HMAC-SHA1 with 4096 iterations, DK with
+"kerberos", AES-CTS with a confounder and a truncated HMAC-SHA1), so the
+extracted hashes are real ones a cracker can be pointed at by hand:
 
 - AS-REQ PA-ENC-TIMESTAMP, key usage 1, salted with the client's realm and
   name, with the padata value both bare and wrapped in an OCTET STRING,

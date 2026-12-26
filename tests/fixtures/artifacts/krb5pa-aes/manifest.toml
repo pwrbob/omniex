@@ -1,6 +1,5 @@
 type = "krb5pa-aes"
 generator = "tests/fixtures/generate_kerberos_captures.py"
-password = "omniex-krb"
 notes = "AS-REQ etype 17 and 18 encrypted timestamps under the recorded password, with the padata value bare in the .der files and wrapped in an OCTET STRING elsewhere; no real credentials."
 
 [[case]]

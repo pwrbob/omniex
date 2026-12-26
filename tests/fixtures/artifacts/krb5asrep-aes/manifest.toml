@@ -1,6 +1,5 @@
 type = "krb5asrep-aes"
 generator = "tests/fixtures/generate_kerberos_captures.py"
-password = "omniex-krb"
 notes = "AS-REP etype 17 and 18 replies encrypted with the recorded password; no real credentials."
 
 [[case]]

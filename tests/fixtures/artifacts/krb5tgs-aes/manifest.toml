@@ -1,6 +1,5 @@
 type = "krb5tgs-aes"
 generator = "tests/fixtures/generate_kerberos_captures.py"
-password = "omniex-krb"
 notes = "TGS-REP etype 17 and 18 tickets for HTTP/web.example.com, encrypted with the recorded password of the service account srv_http; no real credentials."
 options = { account = "srv_http" }
 
