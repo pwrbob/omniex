@@ -359,20 +359,25 @@ pub(crate) mod asreq {
         if etype == 23 {
             message.cipher.len() == 52
         } else {
-            matches!(etype, 17 | 18) && message.cipher.len() > 12
+            matches!(etype, 17 | 18) && (52..=56).contains(&message.cipher.len())
         }
     }
 
-    /// Probes for an AS-REQ pre-authentication message of the given etype.
-    pub(crate) fn probe_artifact(artifact: &Artifact, etype: i32) -> Probe {
+    /// Whether `message` is a pre-authentication message of one of `etypes`
+    /// whose ciphertext has the length that etype's hash needs.
+    pub(crate) fn usable_for(message: &Message, etypes: &[i32]) -> bool {
+        etypes.iter().any(|&etype| usable(message, etype))
+    }
+
+    /// Probes for an AS-REQ pre-authentication message of one of `etypes`.
+    pub(crate) fn probe_artifact(artifact: &Artifact, etypes: &[i32]) -> Probe {
         match messages(artifact) {
             Ok(messages) => {
-                if messages.iter().any(|message| usable(message, etype)) {
-                    Probe::yes(match etype {
-                        23 => "Kerberos AS-REQ etype 23 pre-authentication",
-                        17 => "Kerberos AS-REQ etype 17 pre-authentication",
-                        18 => "Kerberos AS-REQ etype 18 pre-authentication",
-                        _ => "Kerberos AS-REQ pre-authentication",
+                if messages.iter().any(|message| usable_for(message, etypes)) {
+                    Probe::yes(if etypes == [23] {
+                        "Kerberos AS-REQ etype 23 pre-authentication"
+                    } else {
+                        "Kerberos AS-REQ etype 17/18 pre-authentication"
                     })
                 } else {
                     Probe::No
@@ -505,8 +510,16 @@ fn values(artifact: &Artifact) -> Result<Vec<Krb5pa23>, ExtractError> {
         if message.etype != 23 || message.cipher.len() != 52 {
             continue;
         }
-        let checksum = crate::format::hex(&message.cipher[..16]);
-        let timestamp = crate::format::hex(&message.cipher[16..]);
+        let (checksum, timestamp) = message.cipher.split_at(16);
+        let (Ok(checksum), Ok(timestamp)) = (
+            <[u8; 16]>::try_from(checksum),
+            <[u8; 36]>::try_from(timestamp),
+        ) else {
+            continue;
+        };
+        if message.username.len() > 64 || message.realm.len() > 64 {
+            continue;
+        }
         records.insert((message.username, message.realm, timestamp, checksum));
     }
     Ok(records
@@ -527,7 +540,7 @@ impl Extractor for Krb5Pa23Extractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        asreq::probe_artifact(artifact, 23)
+        asreq::probe_artifact(artifact, &[23])
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {

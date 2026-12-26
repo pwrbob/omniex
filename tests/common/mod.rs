@@ -1233,33 +1233,44 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "pbkdf2-hmac-md5",
-        hashcat: &[hc!(
-            40031,
-            "md5:1000:NjAxMDY4MQ==:a00DtIW9hP9voC85fmEA5uVhgdDx67nSPSm9yADHjkI="
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "pbkdf2-hmac-sha1",
-        hashcat: &[hc!(
-            40032,
-            "sha1:1000:MTYwNTM4MDU4Mzc4MzA=:aGghFQBtQ8+WVlMk5GEaMw=="
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "pbkdf2-hmac-sha256",
-        hashcat: &[hc!(
-            40024,
-            "sha256:1000:NjI3MDM3:vVfavLQL9ZWjg8BUMq6/FB8FtpkIGWYk"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "pbkdf2-hmac-sha512",
-        hashcat: &[hc!(40034, "sha512:1000:NzY2:DNWohLbdIWIt4Npk9gpTvA==")],
-        john: &[],
+        slug: "pbkdf2-hmac",
+        hashcat: &[
+            hc!(
+                40031,
+                "md5:1000:NjAxMDY4MQ==:a00DtIW9hP9voC85fmEA5uVhgdDx67nSPSm9yADHjkI="
+            ),
+            hc!(
+                40032,
+                "sha1:1000:MTYwNTM4MDU4Mzc4MzA=:aGghFQBtQ8+WVlMk5GEaMw=="
+            ),
+            hc!(
+                40024,
+                "sha256:1000:NjI3MDM3:vVfavLQL9ZWjg8BUMq6/FB8FtpkIGWYk"
+            ),
+            hc!(40034, "sha512:1000:NzY2:DNWohLbdIWIt4Npk9gpTvA=="),
+        ],
+        john: &[
+            john!(
+                "PBKDF2-HMAC-MD4",
+                "$pbkdf2-hmac-md4$1000$6d61676e756d$32ebfcea201e61cc498948916a213459c259c7b0a8ce9473368665f0808dcde1"
+            ),
+            john!(
+                "PBKDF2-HMAC-MD5",
+                "$pbkdf2-hmac-md5$1000$38333335343433323338$f445d6d0ed5cbe9fc12c03ea9530c1c6f79e7886a6af1552b40f3704a8b87847"
+            ),
+            john!(
+                "PBKDF2-HMAC-SHA1",
+                "$pbkdf2-hmac-sha1$1000$6926d45e$231c561018a4cee662df7cd4a8206701c5806af9"
+            ),
+            john!(
+                "PBKDF2-HMAC-SHA256",
+                "$pbkdf2-sha256$1000$b1dWS2dab3dKQWhPSUg3cg$UY9j5wlyxtsJqhDKTqua8Q3fMp0ojc2pOnErzr8ntLE"
+            ),
+            john!(
+                "PBKDF2-HMAC-SHA512",
+                "$pbkdf2-hmac-sha512$1000.6b635263736c70346869307a304b5276.80cf814855f2299103a6084366e41d7e14f9894b05ed77fa19881d28f06cde18da9ab44972cd00496843371ce922c70e64f3862b036b59b581fe32fc4408fe49"
+            ),
+        ],
     },
     Vector {
         slug: "passlib-pbkdf2-sha512",
@@ -1660,26 +1671,27 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "krb5pa17",
-        hashcat: &[hc!(
-            19800,
-            "$krb5pa$17$hashcat$HASHCATDOMAIN.COM$a17776abe5383236c58582f515843e029ecbff43706d177651b7b6cdb2713b17597ddb35b1c9c470c281589fd1d51cca125414d19e40e333"
-        )],
-        john: &[john!(
-            "krb5pa-sha1",
-            "$krb5pa$17$user1$EXAMPLE.COM$$c5461873dc13665771b98ba80be53939e906d90ae1ba79cf2e21f0395e50ee56379fbef4d0298cfccfd6cf8f907329120048fd05e8ae5df4"
-        )],
-    },
-    Vector {
-        slug: "krb5pa18",
-        hashcat: &[hc!(
-            19900,
-            "$krb5pa$18$hashcat$HASHCATDOMAIN.COM$96c289009b05181bfd32062962740b1b1ce5f74eb12e0266cde74e81094661addab08c0c1a178882c91a0ed89ae4e0e68d2820b9cce69770"
-        )],
-        john: &[john!(
-            "krb5pa-sha1",
-            "$krb5pa$18$hashcat$HASHCATDOMAIN.COM$$96c289009b05181bfd32062962740b1b1ce5f74eb12e0266cde74e81094661addab08c0c1a178882c91a0ed89ae4e0e68d2820b9cce69770"
-        )],
+        slug: "krb5pa-aes",
+        hashcat: &[
+            hc!(
+                19800,
+                "$krb5pa$17$hashcat$HASHCATDOMAIN.COM$a17776abe5383236c58582f515843e029ecbff43706d177651b7b6cdb2713b17597ddb35b1c9c470c281589fd1d51cca125414d19e40e333"
+            ),
+            hc!(
+                19900,
+                "$krb5pa$18$hashcat$HASHCATDOMAIN.COM$96c289009b05181bfd32062962740b1b1ce5f74eb12e0266cde74e81094661addab08c0c1a178882c91a0ed89ae4e0e68d2820b9cce69770"
+            ),
+        ],
+        john: &[
+            john!(
+                "krb5pa-sha1",
+                "$krb5pa$17$user1$EXAMPLE.COM$$c5461873dc13665771b98ba80be53939e906d90ae1ba79cf2e21f0395e50ee56379fbef4d0298cfccfd6cf8f907329120048fd05e8ae5df4"
+            ),
+            john!(
+                "krb5pa-sha1",
+                "$krb5pa$18$aduser$AD.EXAMPLE.COM$AD.EXAMPLE.COMaduser$f94f755a8b4493d925094a4eb1cec630ac40411a14c9733a853516fe426637d9daefdedc0567e2bb5a83d4f89a0ad1a4b178662b6106c0ff"
+            ),
+        ],
     },
     Vector {
         slug: "krb5db17",
@@ -1715,23 +1727,31 @@ pub const VECTORS: &[Vector] = &[
         john: &[john!("krb5-3", "$krb3$TEST.LOCALtest$7f153708497ae385")],
     },
     Vector {
-        slug: "krb5tgs17",
-        hashcat: &[hc!(
-            19600,
-            "$krb5tgs$17$srv_http$synacktiv.local$849e31b3db1c1f203fa20b85$948690f5875125348286ad3346d27b43eaabc71896b620c16de7ddcdbd561628c650c508856a3f574261948b6db4b48332d30536e978046a423ad4368f9a69b4dc4642dab4e0d475d8299be718fd6f98ac85a771b457b2453e78c9411dfce572b19660fe7a5a8246d9b2a91ea2f14d1986ea0a77ecf9b8330bc8fd9ab540bcf46b74c5aa7005cfccd89ec05f66aeab30c6b2bf8595cf6c9a1b68ad885258850c4b1dd9265f270fb2af52fd76c16246df51ea67efc58a65c345686c84e43642febe908a"
-        )],
-        john: &[john!(
-            "krb5tgs-sha1",
-            "$krb5tgs$17$user$realm$ae8434177efd09be5bc2eff8$90b4ce5b266821adc26c64f71958a475cf9348fce65096190be04f8430c4e0d554c86dd7ad29c275f9e8f15d2dab4565a3d6e21e449dc2f88e52ea0402c7170ba74f4af037c5d7f8db6d53018a564ab590fc23aa1134788bcc4a55f69ec13c0a083291a96b41bffb978f5a160b7edc828382d11aacd89b5a1bfa710b0e591b190bff9062eace4d26187777db358e70efd26df9c9312dbeef20b1ee0d823d4e71b8f1d00d91ea017459c27c32dc20e451ea6278be63cdd512ce656357c942b95438228e"
-        )],
-    },
-    Vector {
-        slug: "krb5tgs18",
-        hashcat: &[hc!(
-            19700,
-            "$krb5tgs$18$srv_http$synacktiv.local$16ce51f6eba20c8ee534ff8a$57d07b23643a516834795f0c010da8f549b7e65063e5a367ca9240f9b800adad1734df7e7d5dd8307e785de4f40aacf901df41aa6ce695f8619ec579c1fa57ee93661cf402aeef4e3a42e7e3477645d52c09dc72feade03512dffe0df517344f673c63532b790c242cc1d50f4b4b34976cb6e08ab325b3aefb2684262a5ee9faacb14d059754f50553be5bfa5c4c51e833ff2b6ac02c6e5d4c4eb193e27d7dde301bd1ddf480e5e282b8c27ef37b136c8f140b56de105b73adeb1de16232fa1ab5c9f6"
-        )],
-        john: &[],
+        slug: "krb5tgs-aes",
+        hashcat: &[
+            hc!(
+                19600,
+                "$krb5tgs$17$srv_http$synacktiv.local$849e31b3db1c1f203fa20b85$948690f5875125348286ad3346d27b43eaabc71896b620c16de7ddcdbd561628c650c508856a3f574261948b6db4b48332d30536e978046a423ad4368f9a69b4dc4642dab4e0d475d8299be718fd6f98ac85a771b457b2453e78c9411dfce572b19660fe7a5a8246d9b2a91ea2f14d1986ea0a77ecf9b8330bc8fd9ab540bcf46b74c5aa7005cfccd89ec05f66aeab30c6b2bf8595cf6c9a1b68ad885258850c4b1dd9265f270fb2af52fd76c16246df51ea67efc58a65c345686c84e43642febe908a"
+            ),
+            hc!(
+                19700,
+                "$krb5tgs$18$srv_http$synacktiv.local$16ce51f6eba20c8ee534ff8a$57d07b23643a516834795f0c010da8f549b7e65063e5a367ca9240f9b800adad1734df7e7d5dd8307e785de4f40aacf901df41aa6ce695f8619ec579c1fa57ee93661cf402aeef4e3a42e7e3477645d52c09dc72feade03512dffe0df517344f673c63532b790c242cc1d50f4b4b34976cb6e08ab325b3aefb2684262a5ee9faacb14d059754f50553be5bfa5c4c51e833ff2b6ac02c6e5d4c4eb193e27d7dde301bd1ddf480e5e282b8c27ef37b136c8f140b56de105b73adeb1de16232fa1ab5c9f6"
+            ),
+        ],
+        john: &[
+            john!(
+                "krb5tgs-sha1",
+                "$krb5tgs$17$user$realm$ae8434177efd09be5bc2eff8$90b4ce5b266821adc26c64f71958a475cf9348fce65096190be04f8430c4e0d554c86dd7ad29c275f9e8f15d2dab4565a3d6e21e449dc2f88e52ea0402c7170ba74f4af037c5d7f8db6d53018a564ab590fc23aa1134788bcc4a55f69ec13c0a083291a96b41bffb978f5a160b7edc828382d11aacd89b5a1bfa710b0e591b190bff9062eace4d26187777db358e70efd26df9c9312dbeef20b1ee0d823d4e71b8f1d00d91ea017459c27c32dc20e451ea6278be63cdd512ce656357c942b95438228e"
+            ),
+            john!(
+                "krb5tgs-sha1",
+                "$krb5tgs$18$user$realm$8efd91bb01cc69dd07e46009$7352410d6aafd72c64972a66058b02aa1c28ac580ba41137d5a170467f06f17faf5dfb3f95ecf4fad74821fdc7e63a3195573f45f962f86942cb24255e544ad8d05178d560f683a3f59ce94e82c8e724a3af0160be549b472dd83e6b80733ad349973885e9082617294c6cbbea92349671883eaf068d7f5dcfc0405d97fda27435082b82b24f3be27f06c19354bf32066933312c770424eb6143674756243c1bde78ee3294792dcc49008a1b54f32ec5d5695f899946d42a67ce2fb1c227cb1d2004c0"
+            ),
+            john!(
+                "krb5tgs-sha1",
+                "$krb5tgs$18$EXAMPLE.NETlulu$f72d514cff17d1a7f6213816$95613ea2ea4ef8080d9b5957b09a71a1852454c71a1e52bcd246bc118ae2a539f7f919decba1fccad911c85772f4be450f68804e7efe64c72b78a0fbdad4b6fdce837c0d3acd56a723c702994dbf5a51a38237c263e6c0ca5d691de478a868e0372902d069358accf2f84b1f4f3ca2ffe15c40af4e654292aa52759261e87089ac0a9daaf13dd02c0cd751a8303befecf05add1196b55eea7e86cfa95e4c1f92e5640610c44013ce5e7587c9d3c697523b9f2d3a54ad0dda841e7d07a7691ad369657bc4cc12ec2f514a91ab67b5ec0d2f70a15241cc7d988bb8e515da283fbc493a028a31ace67ba610e43788a611d2281a008b217eb935ae7f36dd75fa43dd8d5f9dd657f1073365076b81ae59faf4189284b7bd883b64be34e163904815a43122d175a52647205f9a031d8722608106fecdb7f495ecaa580e6e40063bfd8e94b1240ffb19f55c710ecf4fef135477672c2e389ff6a29b08de45d14e66f321a7d77106c431882c4b5a444640454166d2d7631aa24f7afefb69180b2e51d32f536aebbea3481dcf0329c9618916a823d4aed8b909b573c9efe0847d5f772abe7790a5a57d9ac846da162a198190f60a27407bfbe8ea38988c9f4b258ed7374d1a7dd75aad51797a6d92e1045b85cba72294466a377a91e4271538bcbef67961691671be979b3cc4702743d3ce2839c03108fca779f6576e058eb3e67429817ae21574665a4aad1988e374d7142998502a7ea00db98d0bb102fe56ccd3741e0cddff5d0ce193facf6916995741ebbc77e4034b083d900dd5aa4ed7fc1713579ffb23563372703e8f2dedffca2d0553e1082379c7612809f4c5ec0729e5bc7fea7bb223c43249f98f0c59d1f3bc4d71460568ed4d6ebea7582bcd0a073bea283276917665a49468e9211e7a780c9809dc67d50ded82f23cef606f6110428ac43361dbd79afb608ed1407e5ca7014ccaa060461d180c73c25259fac23e4af825d868a6f5813da9fdbcf94f3d63b9726b92ff6d15d3f00389bd6d0b035d1b1ca868b96f842fa4850187c76a4e5828c7951ab9a2bb9bb4f0594e3233fa09b755e8e5da73133f3bd00d0a7562359395ab7f3aeb569dbf20a7cd458813754fbd5438049896aac9b75f7e361c64a232ac4b54d95b5d153f86c8e3b9250e5c218797e3bd73e83d3cec0030475d6ffc253e365eb0f2c1920e4b3c276b2291615aeb196ed45f0d89a0db02434a4e219c665f6fa92631576322e0770debc2fee762c76646a654c0e4f77afdc0d714f2412610abd936ecc80f9aff2ed4f736f4e9b4c0dd1750b50301be533475a0144b1aa78967fbded21b1021b56d3692212080356e6c668b8098b776dd24fa886a3cc70826254ecd39923d1bceeb4686aba928337fb15d1e76a033166d648f30843efd25e629612f9a5b0146b0f348c0bd9c"
+            ),
+        ],
     },
     Vector {
         slug: "krb5tgs23",
@@ -5256,22 +5276,6 @@ pub const VECTORS: &[Vector] = &[
         )],
     },
     Vector {
-        slug: "krb5pa-md5",
-        hashcat: &[],
-        john: &[john!(
-            "krb5pa-md5",
-            "$krb5pa$23$user$realm$salt$afcbe07c32c3450b37d0f2516354570fe7d3e78f829e77cdc1718adf612156507181f7daeb03b6fbcfe91f8346f3c0ae7e8abfe5"
-        )],
-    },
-    Vector {
-        slug: "krb5pa-sha1",
-        hashcat: &[],
-        john: &[john!(
-            "krb5pa-sha1",
-            "$krb5pa$17$user1$EXAMPLE.COM$$c5461873dc13665771b98ba80be53939e906d90ae1ba79cf2e21f0395e50ee56379fbef4d0298cfccfd6cf8f907329120048fd05e8ae5df4"
-        )],
-    },
-    Vector {
         slug: "mschapv2-naive",
         hashcat: &[],
         john: &[
@@ -5331,46 +5335,6 @@ pub const VECTORS: &[Vector] = &[
         john: &[john!(
             "Palshop",
             "$palshop$68b11ee90ed17ef14aa0f51af494c2c63ad7d281a9888cb593e"
-        )],
-    },
-    Vector {
-        slug: "pbkdf2-hmac-md4",
-        hashcat: &[],
-        john: &[john!(
-            "PBKDF2-HMAC-MD4",
-            "$pbkdf2-hmac-md4$1000$6d61676e756d$32ebfcea201e61cc498948916a213459c259c7b0a8ce9473368665f0808dcde1"
-        )],
-    },
-    Vector {
-        slug: "pbkdf2-hmac-md5-legacy",
-        hashcat: &[],
-        john: &[john!(
-            "PBKDF2-HMAC-MD5",
-            "$pbkdf2-hmac-md5$1000$38333335343433323338$f445d6d0ed5cbe9fc12c03ea9530c1c6f79e7886a6af1552b40f3704a8b87847"
-        )],
-    },
-    Vector {
-        slug: "pbkdf2-hmac-sha1-legacy",
-        hashcat: &[],
-        john: &[john!(
-            "PBKDF2-HMAC-SHA1",
-            "$pbkdf2-hmac-sha1$1000.fd11cde0.27de197171e6d49fc5f55c9ef06c0d8751cd7250"
-        )],
-    },
-    Vector {
-        slug: "pbkdf2-hmac-sha256-legacy",
-        hashcat: &[],
-        john: &[john!(
-            "PBKDF2-HMAC-SHA256",
-            "$pbkdf2-sha256$1000$b1dWS2dab3dKQWhPSUg3cg$UY9j5wlyxtsJqhDKTqua8Q3fMp0ojc2pOnErzr8ntLE"
-        )],
-    },
-    Vector {
-        slug: "pbkdf2-hmac-sha512-legacy",
-        hashcat: &[],
-        john: &[john!(
-            "PBKDF2-HMAC-SHA512",
-            "$pbkdf2-hmac-sha512$1000.6b635263736c70346869307a304b5276.80cf814855f2299103a6084366e41d7e14f9894b05ed77fa19881d28f06cde18da9ab44972cd00496843371ce922c70e64f3862b036b59b581fe32fc4408fe49"
         )],
     },
     Vector {

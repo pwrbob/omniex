@@ -1,18 +1,28 @@
-type = "krb5pa17"
+type = "krb5pa-aes"
 generator = "synthetic Kerberos AS-REQ pre-authentication message"
 notes = "Synthetic ciphertext; no real credentials and no salt encoded."
 
 [[case]]
-artifact = "asreq-wrapped.der"
+artifact = "asreq-17-wrapped.der"
 hashcat = "$krb5pa$17$carol$EXAMPLE.COM$808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7"
 john = "$krb5pa$17$carol$EXAMPLE.COM$$808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7"
 
 [[case]]
-artifact = "asreq.der"
+artifact = "asreq-17.der"
 hashcat = "$krb5pa$17$carol$EXAMPLE.COM$808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7"
 john = "$krb5pa$17$carol$EXAMPLE.COM$$808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7"
 
 [[case]]
-artifact = "asreq.pcap"
+artifact = "asreq-17.pcap"
 hashcat = "$krb5pa$17$carol$EXAMPLE.COM$808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7"
 john = "$krb5pa$17$carol$EXAMPLE.COM$$808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7"
+
+[[case]]
+artifact = "asreq-18.der"
+hashcat = "$krb5pa$18$dave$EXAMPLE.COM$909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7"
+john = "$krb5pa$18$dave$EXAMPLE.COM$$909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7"
+
+[[case]]
+artifact = "asreq-18.pcap"
+hashcat = "$krb5pa$18$dave$EXAMPLE.COM$909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7"
+john = "$krb5pa$18$dave$EXAMPLE.COM$$909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7"

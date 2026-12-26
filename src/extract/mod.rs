@@ -945,11 +945,9 @@ mod iphone_passcode;
 mod iscsi_chap;
 mod itunes_backup;
 mod krb4;
-mod krb5pa17;
-mod krb5pa18;
 mod krb5pa23;
-mod krb5tgs17;
-mod krb5tgs18;
+mod krb5pa_aes;
+mod krb5tgs_aes;
 mod luks_v1;
 mod luks_v2;
 mod macos_pbkdf2_sha512;
@@ -1199,11 +1197,9 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &sqlcipher::SqlcipherExtractor,
     &flask_session::FlaskSessionExtractor,
     &racf_kdfaes_passphrase::RacfKdfaesPassphraseExtractor,
-    &krb5tgs17::Krb5Tgs17Extractor,
-    &krb5tgs18::Krb5Tgs18Extractor,
+    &krb5tgs_aes::Krb5TgsAesExtractor,
     &krb5pa23::Krb5Pa23Extractor,
-    &krb5pa17::Krb5Pa17Extractor,
-    &krb5pa18::Krb5Pa18Extractor,
+    &krb5pa_aes::Krb5PaAesExtractor,
     &chap::ChapExtractor,
     &krb4::Krb4Extractor,
     &mschapv2_naive::Mschapv2NaiveExtractor,
