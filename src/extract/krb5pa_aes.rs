@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use super::krb5asrep23::kerberos;
 use super::krb5pa23::asreq;
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::Krb5PaAes;
@@ -18,13 +19,8 @@ fn values(artifact: &Artifact) -> Result<Vec<Krb5PaAes>, ExtractError> {
             continue;
         }
         let etype = u8::try_from(message.etype).expect("etype 17 or 18");
-        records.insert((
-            etype,
-            message.username,
-            message.realm,
-            message.salt,
-            message.cipher,
-        ));
+        let salt = kerberos::salt(message.salt, &message.realm, &message.username);
+        records.insert((etype, message.username, message.realm, salt, message.cipher));
     }
     Ok(records
         .into_iter()
