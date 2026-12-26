@@ -1233,33 +1233,44 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "pbkdf2-hmac-md5",
-        hashcat: &[hc!(
-            40031,
-            "md5:1000:NjAxMDY4MQ==:a00DtIW9hP9voC85fmEA5uVhgdDx67nSPSm9yADHjkI="
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "pbkdf2-hmac-sha1",
-        hashcat: &[hc!(
-            40032,
-            "sha1:1000:MTYwNTM4MDU4Mzc4MzA=:aGghFQBtQ8+WVlMk5GEaMw=="
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "pbkdf2-hmac-sha256",
-        hashcat: &[hc!(
-            40024,
-            "sha256:1000:NjI3MDM3:vVfavLQL9ZWjg8BUMq6/FB8FtpkIGWYk"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "pbkdf2-hmac-sha512",
-        hashcat: &[hc!(40034, "sha512:1000:NzY2:DNWohLbdIWIt4Npk9gpTvA==")],
-        john: &[],
+        slug: "pbkdf2-hmac",
+        hashcat: &[
+            hc!(
+                40031,
+                "md5:1000:NjAxMDY4MQ==:a00DtIW9hP9voC85fmEA5uVhgdDx67nSPSm9yADHjkI="
+            ),
+            hc!(
+                40032,
+                "sha1:1000:MTYwNTM4MDU4Mzc4MzA=:aGghFQBtQ8+WVlMk5GEaMw=="
+            ),
+            hc!(
+                40024,
+                "sha256:1000:NjI3MDM3:vVfavLQL9ZWjg8BUMq6/FB8FtpkIGWYk"
+            ),
+            hc!(40034, "sha512:1000:NzY2:DNWohLbdIWIt4Npk9gpTvA=="),
+        ],
+        john: &[
+            john!(
+                "PBKDF2-HMAC-MD4",
+                "$pbkdf2-hmac-md4$1000$6d61676e756d$32ebfcea201e61cc498948916a213459c259c7b0a8ce9473368665f0808dcde1"
+            ),
+            john!(
+                "PBKDF2-HMAC-MD5",
+                "$pbkdf2-hmac-md5$1000$38333335343433323338$f445d6d0ed5cbe9fc12c03ea9530c1c6f79e7886a6af1552b40f3704a8b87847"
+            ),
+            john!(
+                "PBKDF2-HMAC-SHA1",
+                "$pbkdf2-hmac-sha1$1000$6926d45e$231c561018a4cee662df7cd4a8206701c5806af9"
+            ),
+            john!(
+                "PBKDF2-HMAC-SHA256",
+                "$pbkdf2-sha256$1000$b1dWS2dab3dKQWhPSUg3cg$UY9j5wlyxtsJqhDKTqua8Q3fMp0ojc2pOnErzr8ntLE"
+            ),
+            john!(
+                "PBKDF2-HMAC-SHA512",
+                "$pbkdf2-hmac-sha512$1000.6b635263736c70346869307a304b5276.80cf814855f2299103a6084366e41d7e14f9894b05ed77fa19881d28f06cde18da9ab44972cd00496843371ce922c70e64f3862b036b59b581fe32fc4408fe49"
+            ),
+        ],
     },
     Vector {
         slug: "passlib-pbkdf2-sha512",
@@ -1660,26 +1671,27 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "krb5pa17",
-        hashcat: &[hc!(
-            19800,
-            "$krb5pa$17$hashcat$HASHCATDOMAIN.COM$a17776abe5383236c58582f515843e029ecbff43706d177651b7b6cdb2713b17597ddb35b1c9c470c281589fd1d51cca125414d19e40e333"
-        )],
-        john: &[john!(
-            "krb5pa-sha1",
-            "$krb5pa$17$user1$EXAMPLE.COM$$c5461873dc13665771b98ba80be53939e906d90ae1ba79cf2e21f0395e50ee56379fbef4d0298cfccfd6cf8f907329120048fd05e8ae5df4"
-        )],
-    },
-    Vector {
-        slug: "krb5pa18",
-        hashcat: &[hc!(
-            19900,
-            "$krb5pa$18$hashcat$HASHCATDOMAIN.COM$96c289009b05181bfd32062962740b1b1ce5f74eb12e0266cde74e81094661addab08c0c1a178882c91a0ed89ae4e0e68d2820b9cce69770"
-        )],
-        john: &[john!(
-            "krb5pa-sha1",
-            "$krb5pa$18$hashcat$HASHCATDOMAIN.COM$$96c289009b05181bfd32062962740b1b1ce5f74eb12e0266cde74e81094661addab08c0c1a178882c91a0ed89ae4e0e68d2820b9cce69770"
-        )],
+        slug: "krb5pa-aes",
+        hashcat: &[
+            hc!(
+                19800,
+                "$krb5pa$17$hashcat$HASHCATDOMAIN.COM$a17776abe5383236c58582f515843e029ecbff43706d177651b7b6cdb2713b17597ddb35b1c9c470c281589fd1d51cca125414d19e40e333"
+            ),
+            hc!(
+                19900,
+                "$krb5pa$18$hashcat$HASHCATDOMAIN.COM$96c289009b05181bfd32062962740b1b1ce5f74eb12e0266cde74e81094661addab08c0c1a178882c91a0ed89ae4e0e68d2820b9cce69770"
+            ),
+        ],
+        john: &[
+            john!(
+                "krb5pa-sha1",
+                "$krb5pa$17$user1$EXAMPLE.COM$$c5461873dc13665771b98ba80be53939e906d90ae1ba79cf2e21f0395e50ee56379fbef4d0298cfccfd6cf8f907329120048fd05e8ae5df4"
+            ),
+            john!(
+                "krb5pa-sha1",
+                "$krb5pa$18$aduser$AD.EXAMPLE.COM$AD.EXAMPLE.COMaduser$f94f755a8b4493d925094a4eb1cec630ac40411a14c9733a853516fe426637d9daefdedc0567e2bb5a83d4f89a0ad1a4b178662b6106c0ff"
+            ),
+        ],
     },
     Vector {
         slug: "krb5db17",
@@ -5256,22 +5268,6 @@ pub const VECTORS: &[Vector] = &[
         )],
     },
     Vector {
-        slug: "krb5pa-md5",
-        hashcat: &[],
-        john: &[john!(
-            "krb5pa-md5",
-            "$krb5pa$23$user$realm$salt$afcbe07c32c3450b37d0f2516354570fe7d3e78f829e77cdc1718adf612156507181f7daeb03b6fbcfe91f8346f3c0ae7e8abfe5"
-        )],
-    },
-    Vector {
-        slug: "krb5pa-sha1",
-        hashcat: &[],
-        john: &[john!(
-            "krb5pa-sha1",
-            "$krb5pa$17$user1$EXAMPLE.COM$$c5461873dc13665771b98ba80be53939e906d90ae1ba79cf2e21f0395e50ee56379fbef4d0298cfccfd6cf8f907329120048fd05e8ae5df4"
-        )],
-    },
-    Vector {
         slug: "mschapv2-naive",
         hashcat: &[],
         john: &[
@@ -5331,46 +5327,6 @@ pub const VECTORS: &[Vector] = &[
         john: &[john!(
             "Palshop",
             "$palshop$68b11ee90ed17ef14aa0f51af494c2c63ad7d281a9888cb593e"
-        )],
-    },
-    Vector {
-        slug: "pbkdf2-hmac-md4",
-        hashcat: &[],
-        john: &[john!(
-            "PBKDF2-HMAC-MD4",
-            "$pbkdf2-hmac-md4$1000$6d61676e756d$32ebfcea201e61cc498948916a213459c259c7b0a8ce9473368665f0808dcde1"
-        )],
-    },
-    Vector {
-        slug: "pbkdf2-hmac-md5-legacy",
-        hashcat: &[],
-        john: &[john!(
-            "PBKDF2-HMAC-MD5",
-            "$pbkdf2-hmac-md5$1000$38333335343433323338$f445d6d0ed5cbe9fc12c03ea9530c1c6f79e7886a6af1552b40f3704a8b87847"
-        )],
-    },
-    Vector {
-        slug: "pbkdf2-hmac-sha1-legacy",
-        hashcat: &[],
-        john: &[john!(
-            "PBKDF2-HMAC-SHA1",
-            "$pbkdf2-hmac-sha1$1000.fd11cde0.27de197171e6d49fc5f55c9ef06c0d8751cd7250"
-        )],
-    },
-    Vector {
-        slug: "pbkdf2-hmac-sha256-legacy",
-        hashcat: &[],
-        john: &[john!(
-            "PBKDF2-HMAC-SHA256",
-            "$pbkdf2-sha256$1000$b1dWS2dab3dKQWhPSUg3cg$UY9j5wlyxtsJqhDKTqua8Q3fMp0ojc2pOnErzr8ntLE"
-        )],
-    },
-    Vector {
-        slug: "pbkdf2-hmac-sha512-legacy",
-        hashcat: &[],
-        john: &[john!(
-            "PBKDF2-HMAC-SHA512",
-            "$pbkdf2-hmac-sha512$1000.6b635263736c70346869307a304b5276.80cf814855f2299103a6084366e41d7e14f9894b05ed77fa19881d28f06cde18da9ab44972cd00496843371ce922c70e64f3862b036b59b581fe32fc4408fe49"
         )],
     },
     Vector {

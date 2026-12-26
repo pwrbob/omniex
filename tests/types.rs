@@ -970,9 +970,49 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
-            "pbkdf2-hmac-sha256".into(),
+            "pbkdf2-hmac".into(),
             "sha256:not-a-number:AAAA:AAAA".into(),
             ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "pbkdf2-hmac".into(),
+            "md5:0:AAAA:AAAAAAAAAAAAAAAAAAAAAA==".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "pbkdf2-hmac".into(),
+            "md5:1000:AAAA:AAAAAAAAAAAAAAAAAAAA".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "pbkdf2-hmac".into(),
+            "md4:1000:AAAA:AAAAAAAAAAAAAAAAAAAAAA==".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "pbkdf2-hmac".into(),
+            "$pbkdf2-hmac-md5$1000$00$0011".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "pbkdf2-hmac".into(),
+            "$pbkdf2-hmac-md5$-1$00$00000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "pbkdf2-hmac".into(),
+            format!("$pbkdf2-hmac-sha1$1000${}${}", "00".repeat(257), "00".repeat(20)),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "pbkdf2-hmac".into(),
+            "$pbkdf2-hmac-sha512$1000$00$00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "pbkdf2-hmac".into(),
+            "$pbkdf2-sha256$1000$a+b=$UY9j5wlyxtsJqhDKTqua8Q3fMp0ojc2pOnErzr8ntL!".into(),
+            ParseErrorKind::InvalidBase64,
         ),
         (
             "django-pbkdf2-sha256".into(),
@@ -1100,8 +1140,28 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
-            "krb5pa17".into(),
+            "krb5pa-aes".into(),
             "$krb5pa$17$user$realm".into(),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "krb5pa-aes".into(),
+            format!("$krb5pa$19$user$realm${}", "00".repeat(56)),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "krb5pa-aes".into(),
+            format!("$krb5pa$18$user$realm${}", "00".repeat(57)),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "krb5pa23".into(),
+            format!("$krb5pa$23${}$realm$${}", "u".repeat(65), "00".repeat(52)),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "krb5pa23".into(),
+            format!("$mskrb5$user$realm${}${}", "00".repeat(36), "00".repeat(16)),
             ParseErrorKind::InvalidLength,
         ),
         (
@@ -2057,16 +2117,9 @@ fn john_only_serialized_types_require_their_prefix() {
         ("django-scrypt", "scrypt$"),
         ("dominosec", "("),
         ("dominosec8", "("),
-        ("krb5pa-md5", "$krb5pa$23$"),
-        ("krb5pa-sha1", "$krb5pa$17$"),
         ("ospf", "$ospf$"),
         ("padlock", "$padlock$"),
         ("palshop", "$palshop$"),
-        ("pbkdf2-hmac-md4", "$pbkdf2-hmac-md4$"),
-        ("pbkdf2-hmac-md5-legacy", "$pbkdf2-hmac-md5$"),
-        ("pbkdf2-hmac-sha1-legacy", "$pbkdf2-hmac-sha1$"),
-        ("pbkdf2-hmac-sha256-legacy", "$pbkdf2-sha256$"),
-        ("pbkdf2-hmac-sha512-legacy", "$pbkdf2-hmac-sha512$"),
         ("pkcs8-pbes2", "$PEM$"),
         ("pfx", "$pfxng$"),
         ("racf-kdfaes-legacy", "$racf$"),
@@ -2190,11 +2243,11 @@ fn structured_john_formats_reject_other_serializations() {
             &["$mongodb-scram$*0*dXNlcg==*15000*c2FsdA==*ZGlnZXN0"],
         ),
         (
-            "krb5pa-md5",
+            "krb5pa23",
             &[office, "$krb5pa$17$user$realm$salt$payload", "$mskrb5$"],
         ),
         (
-            "krb5pa-sha1",
+            "krb5pa-aes",
             &[
                 office,
                 "$krb5pa$23$user$realm$salt$payload",
@@ -2699,4 +2752,177 @@ fn bestcrypt_volume_offers_john_for_version_4_only() {
             omniex::Mode::John("BestCryptVE4")
         ]
     );
+}
+
+#[test]
+fn pbkdf2_hmac_renders_each_hash_function_for_both_tools() {
+    let descriptor = registry::by_slug("pbkdf2-hmac").expect("registered");
+    let john = RenderOptions {
+        tool: omniex::Tool::John,
+        ..RenderOptions::default()
+    };
+    let md5 = registry::parse(
+        descriptor,
+        "md5:1000:NjAxMDY4MQ==:a00DtIW9hP9voC85fmEA5uVhgdDx67nSPSm9yADHjkI=",
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        md5.render(&john).unwrap(),
+        "$pbkdf2-hmac-md5$1000$36303130363831$6b4d03b485bd84ff6fa02f397e6100e6e56181d0f1ebb9d23d29bdc800c78e42"
+    );
+    assert_eq!(
+        md5.modes(),
+        vec![
+            omniex::Mode::Hashcat(40031),
+            omniex::Mode::John("PBKDF2-HMAC-MD5")
+        ]
+    );
+
+    let sha1 = registry::parse(
+        descriptor,
+        "$pbkdf2-hmac-sha1$1000.fd11cde0.27de197171e6d49fc5f55c9ef06c0d8751cd7250",
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        sha1.render(&RenderOptions::default()).unwrap(),
+        "sha1:1000:/RHN4A==:J94ZcXHm1J/F9Vye8GwNh1HNclA="
+    );
+    assert_eq!(
+        sha1.render(&john).unwrap(),
+        "$pbkdf2-hmac-sha1$1000$fd11cde0$27de197171e6d49fc5f55c9ef06c0d8751cd7250"
+    );
+
+    let sha256 = registry::parse(
+        descriptor,
+        "$pbkdf2-sha256$1000$b1dWS2dab3dKQWhPSUg3cg$UY9j5wlyxtsJqhDKTqua8Q3fMp0ojc2pOnErzr8ntLE",
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        sha256.render(&RenderOptions::default()).unwrap(),
+        "sha256:1000:b1dWS2dab3dKQWhPSUg3cg==:UY9j5wlyxtsJqhDKTqua8Q3fMp0ojc2pOnErzr8ntLE="
+    );
+
+    let md4 = registry::parse(
+        descriptor,
+        "$pbkdf2-hmac-md4$1$73616c74$1857f69412150bca4542581d0f9e7fd1",
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(md4.modes(), vec![omniex::Mode::John("PBKDF2-HMAC-MD4")]);
+    assert!(md4.render(&RenderOptions::default()).is_err());
+}
+
+#[test]
+fn pbkdf2_hmac_offers_only_the_tools_whose_limits_fit() {
+    let descriptor = registry::by_slug("pbkdf2-hmac").expect("registered");
+    let parse = |input: &str| {
+        registry::parse(descriptor, input, &ParseOptions::default())
+            .unwrap()
+            .modes()
+    };
+    let digest = "A".repeat(43) + "=";
+    // hashcat reads at most six iteration digits for MD5 and eight otherwise.
+    assert_eq!(
+        parse(&format!("md5:1000000:AAAA:{digest}")),
+        vec![omniex::Mode::John("PBKDF2-HMAC-MD5")]
+    );
+    assert_eq!(
+        parse(&format!("sha1:1000000:AAAA:{digest}")),
+        vec![
+            omniex::Mode::Hashcat(40032),
+            omniex::Mode::John("PBKDF2-HMAC-SHA1")
+        ]
+    );
+    // John needs a 32-byte SHA-256 digest and at most 179 salt bytes.
+    assert_eq!(
+        parse("sha256:1000:AAAA:AAAAAAAAAAAAAAAAAAAAAA=="),
+        vec![omniex::Mode::Hashcat(40024)]
+    );
+    let long_salt = "A".repeat(240);
+    assert_eq!(
+        parse(&format!("sha1:1000:{long_salt}:{digest}")),
+        vec![omniex::Mode::Hashcat(40032)]
+    );
+    // A 10-byte salt at 20000 iterations is a Cisco type 8 salt to John.
+    assert_eq!(
+        parse(&format!("sha256:20000:AAAAAAAAAAAAAA==:{digest}")),
+        vec![omniex::Mode::Hashcat(40024)]
+    );
+    assert_eq!(
+        parse(&format!("sha256:20001:AAAAAAAAAAAAAA==:{digest}")),
+        vec![
+            omniex::Mode::Hashcat(40024),
+            omniex::Mode::John("PBKDF2-HMAC-SHA256")
+        ]
+    );
+    // John's SHA-512 needs a full 64-byte digest.
+    assert_eq!(
+        parse(&format!("sha512:1000:AAAA:{digest}")),
+        vec![omniex::Mode::Hashcat(40034)]
+    );
+}
+
+#[test]
+fn krb5pa23_reads_johns_mskrb5_form() {
+    let descriptor = registry::by_slug("krb5pa23").expect("registered");
+    let value = registry::parse(
+        descriptor,
+        "$mskrb5$user1$EXAMPLE.COM$08b5adda3ab0add14291014f1d69d145$a28da154fa777a53e23059647682eee2eb6c1ada7fb5cad54e8255114270676a459bfe4a",
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        value.render(&RenderOptions::default()).unwrap(),
+        "$krb5pa$23$user1$EXAMPLE.COM$$a28da154fa777a53e23059647682eee2eb6c1ada7fb5cad54e8255114270676a459bfe4a08b5adda3ab0add14291014f1d69d145"
+    );
+}
+
+#[test]
+fn krb5pa_aes_selects_modes_by_etype_and_length() {
+    let descriptor = registry::by_slug("krb5pa-aes").expect("registered");
+    let parse =
+        |input: String| registry::parse(descriptor, &input, &ParseOptions::default()).unwrap();
+    let long = parse(format!("$krb5pa$18$user$REALM${}", "00".repeat(56)));
+    assert_eq!(
+        long.modes(),
+        vec![
+            omniex::Mode::Hashcat(19900),
+            omniex::Mode::John("krb5pa-sha1")
+        ]
+    );
+    let short = parse(format!("$krb5pa$17$user$REALM${}", "00".repeat(52)));
+    assert_eq!(short.modes(), vec![omniex::Mode::Hashcat(19800)]);
+    // hashcat needs a user and a realm; John reads the explicit salt.
+    let anonymous = parse(format!("$krb5pa$17$$$salt${}", "00".repeat(56)));
+    assert_eq!(anonymous.modes(), vec![omniex::Mode::John("krb5pa-sha1")]);
+}
+
+#[test]
+fn krb5pa_aes_gives_john_the_salt_hashcat_derives() {
+    let descriptor = registry::by_slug("krb5pa-aes").expect("registered");
+    let john = RenderOptions {
+        tool: omniex::Tool::John,
+        ..RenderOptions::default()
+    };
+    let data = "00".repeat(56);
+    for (input, expected) in [
+        (
+            format!("$krb5pa$18$user$EXAMPLE.COM${data}"),
+            format!("$krb5pa$18$user$EXAMPLE.COM$${data}"),
+        ),
+        (
+            format!("$krb5pa$18$user$example.com${data}"),
+            format!("$krb5pa$18$user$example.com$EXAMPLE.COMuser${data}"),
+        ),
+        (
+            format!("$krb5pa$18$user$ad$AD.EXAMPLE.COMuser${data}"),
+            format!("$krb5pa$18$user$ad$AD.EXAMPLE.COMuser${data}"),
+        ),
+    ] {
+        let value = registry::parse(descriptor, &input, &ParseOptions::default()).unwrap();
+        assert_eq!(value.render(&john).unwrap(), expected);
+    }
 }

@@ -7,6 +7,25 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- Kerberos pre-authentication: `krb5pa17`, `krb5pa18` and the John type
+  `krb5pa-sha1` are merged into `krb5pa-aes`, which holds the etype, user,
+  realm, salt, encrypted timestamp and checksum, and selects hashcat 19800 or
+  19900 by etype. John is offered values with a 44-byte timestamp, the only
+  length it reads, and is given the upper-case realm and username as the
+  salt when the realm is not upper-case, since John's default keeps the
+  realm's case and hashcat's does not. The John type `krb5pa-md5` is merged
+  into `krb5pa23`, which now reads John's `$mskrb5$` form and holds the
+  timestamp and checksum as bytes. One extractor, `krb5pa-aes`, replaces the
+  etype 17 and 18 extractors.
+- PBKDF2-HMAC: the four hashcat types `pbkdf2-hmac-md5`, `-sha1`, `-sha256`
+  and `-sha512` and the five John types `pbkdf2-hmac-md4` and
+  `pbkdf2-hmac-*-legacy` are merged into `pbkdf2-hmac`, which holds the hash
+  function, iteration count, salt and digest as their own values instead of
+  one string for John. Each value renders as hashcat's
+  `<hash>:<iterations>:<salt>:<digest>` and as John's form for that hash
+  function, and is offered to each tool only when its iteration count, salt
+  and digest fit that tool's parser. John is not offered SHA-256 values with
+  a 10-byte salt at 20000 iterations, which it reads as Cisco type 8 salts.
 - BitShares: `bitshares-payload` is renamed `bitshares-v2` ("BitShares 2
   wallet"), since it is not John's form of the v0.x `bitshares` hash but a
   different one. SQLite (BitShares 2 light) wallets are extracted as
