@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
-use omniex::extract::{self, Artifact, Probe};
+use omniex::extract::{self, Artifact, ExtractOptions, Probe};
 use omniex::{Mode, RenderOptions, Tool};
 
 fn fixture(kind: &str, name: &str) -> PathBuf {
@@ -14,8 +14,25 @@ fn fixture(kind: &str, name: &str) -> PathBuf {
         .join(name)
 }
 
+/// The TGS fixtures' tickets are for the service account `srv_http`, which
+/// the messages do not name.
+const ACCOUNT: &str = "srv_http";
+
+const PA17: &str = "$krb5pa$17$carol$EXAMPLE.COM$$635f10fd691165410555f8e2394dc1f61612b49be1cf3b7acd0a31c34a636fc4ea8f0afe28bcf1d1c226e9285ada8224b2b4a7c1a0d3b7ee";
+
 fn artifact(kind: &str, name: &str) -> Artifact {
-    Artifact::from_bytes(name, std::fs::read(fixture(kind, name)).unwrap())
+    let artifact = Artifact::from_bytes(name, std::fs::read(fixture(kind, name)).unwrap());
+    if kind == "krb5tgs-aes" {
+        with_account(artifact, ACCOUNT)
+    } else {
+        artifact
+    }
+}
+
+fn with_account(artifact: Artifact, account: &str) -> Artifact {
+    let mut options = ExtractOptions::new();
+    options.set("account", Some(account.to_owned()));
+    artifact.with_options(options)
 }
 
 fn expected(kind: &str, name: &str) -> String {
@@ -204,12 +221,7 @@ fn extracted_kerberos_preauth_renders_for_john() {
             "asreq.der",
             "$krb5pa$23$alice$EXAMPLE.COM$$101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30313233000102030405060708090a0b0c0d0e0f",
         ),
-        (
-            "krb5pa-aes",
-            "krb5pa-aes",
-            "asreq-17.der",
-            "$krb5pa$17$carol$EXAMPLE.COM$$808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7",
-        ),
+        ("krb5pa-aes", "krb5pa-aes", "asreq-17.der", PA17),
     ] {
         let artifact = artifact(kind, name);
         let values = extract::by_slug(slug).unwrap().extract(&artifact).unwrap();
@@ -286,9 +298,15 @@ fn cli_auto_detects_and_accepts_explicit_types() {
         ("krb5pa-aes", "asreq-17.der", "krb5pa-aes"),
         ("krb5pa-aes", "asreq-18.der", "krb5pa-aes"),
     ] {
+        let account = if kind == "krb5tgs-aes" {
+            vec!["--opt".to_owned(), format!("account={ACCOUNT}")]
+        } else {
+            Vec::new()
+        };
         let auto = omniex()
             .arg("extract")
             .args(["--format", "json"])
+            .args(&account)
             .arg(fixture(kind, name))
             .output()
             .unwrap();
@@ -301,6 +319,7 @@ fn cli_auto_detects_and_accepts_explicit_types() {
             .arg("extract")
             .arg("--type")
             .arg(slug)
+            .args(&account)
             .arg(fixture(kind, name))
             .output()
             .unwrap();
@@ -328,8 +347,31 @@ fn cli_auto_detects_and_accepts_explicit_types() {
     assert!(!wrong.status.success());
 }
 
+#[test]
+fn tgs_aes_needs_the_service_account() {
+    let bare = Artifact::from_bytes(
+        "tgsrep-17.der",
+        std::fs::read(fixture("krb5tgs-aes", "tgsrep-17.der")).unwrap(),
+    );
+    let extractor = extract::by_slug("krb5tgs-aes").unwrap();
+    assert!(
+        matches!(extractor.probe(&bare), Probe::Maybe(reason) if reason.contains("--opt account=")),
+        "a ticket without its account is no hash"
+    );
+    let error = extractor.extract(&bare).err().expect("refused").to_string();
+    assert!(error.contains("--opt account="), "{error}");
+
+    let output = omniex()
+        .arg("extract")
+        .arg(fixture("krb5tgs-aes", "tgsrep-17.der"))
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--opt account="));
+}
+
 mod kerberos_parts {
-    use omniex::extract::{self, Artifact};
+    use omniex::extract::{self, Artifact, ExtractOptions};
     use omniex::{RenderOptions, Tool};
 
     fn der(tag: u8, content: &[u8]) -> Vec<u8> {
@@ -407,9 +449,13 @@ mod kerberos_parts {
     }
 
     fn render(slug: &str, data: Vec<u8>, tool: Tool) -> Vec<String> {
+        render_artifact(slug, Artifact::from_bytes("message.der", data), tool)
+    }
+
+    fn render_artifact(slug: &str, artifact: Artifact, tool: Tool) -> Vec<String> {
         let extractor = extract::by_slug(slug).unwrap();
         extractor
-            .extract(&Artifact::from_bytes("message.der", data))
+            .extract(&artifact)
             .map(|values| {
                 values
                     .iter()
@@ -466,11 +512,41 @@ mod kerberos_parts {
             hashes[0]
         );
 
+        // The default salt keeps the realm's case; hashcat would upper-case
+        // a realm it reads from the user and realm fields, so both tools are
+        // given the salt.
         let default = john("krb5asrep-aes", reply(0x6b, 11, None, 18, 18));
         assert!(
             default[0].starts_with("$krb5asrep$18$adaduser$"),
             "{}",
             default[0]
         );
+        let hashcat = render(
+            "krb5asrep-aes",
+            reply(0x6b, 11, None, 18, 18),
+            Tool::Hashcat,
+        );
+        assert!(
+            hashcat[0].starts_with("$krb5asrep$18$adaduser$"),
+            "{}",
+            hashcat[0]
+        );
+    }
+
+    #[test]
+    fn tgs_rep_is_salted_with_the_ticket_realm_and_the_named_account() {
+        let mut options = ExtractOptions::new();
+        options.set("account", Some("svc_sql".to_owned()));
+        let artifact = Artifact::from_bytes("message.der", reply(0x6d, 13, None, 18, 18))
+            .with_options(options);
+        let hashes = render_artifact("krb5tgs-aes", artifact, Tool::John);
+        assert_eq!(hashes.len(), 1);
+        assert!(
+            hashes[0]
+                .starts_with("$krb5tgs$18$svc_sql$AD.EXAMPLE.COM$*MSSQLSvc/db.ad.example.com*$"),
+            "the client `aduser` in realm `ad` does not salt the ticket: {}",
+            hashes[0]
+        );
+        assert!(render("krb5tgs-aes", reply(0x6d, 13, None, 18, 18), Tool::John).is_empty());
     }
 }

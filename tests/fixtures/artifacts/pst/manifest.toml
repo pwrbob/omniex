@@ -1,6 +1,4 @@
 type = "pst"
-crack = false
-crack_reason = "Synthetic headers; the stored CRC-32 values are not computed from a recorded password."
 generator = "synthetic PST 32-bit headers with PidTagPstPassword record entries"
 notes = "Synthetic message-store headers. The password checksum is CRC-32 over the password, not the password itself."
 

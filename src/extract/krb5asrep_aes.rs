@@ -7,52 +7,38 @@ use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::Krb5AsrepAes;
 use crate::{HashType, HashValue};
 
+const ETYPES: [i32; 2] = [17, 18];
+
 pub struct Krb5AsrepAesExtractor;
 
 fn values(artifact: &Artifact) -> Result<Vec<Krb5AsrepAes>, ExtractError> {
     let mut records = BTreeSet::new();
     for message in kerberos::messages(artifact)? {
-        if message.kind != kerberos::Kind::AsRep
-            || !matches!(message.etype, 17 | 18)
-            || message.cipher.len() <= 12
-        {
+        if !kerberos::usable(&message, kerberos::Kind::AsRep, &ETYPES) {
             continue;
         }
-        let split = message.cipher.len() - 12;
-        let checksum: [u8; 12] = message
-            .cipher
-            .get(split..)
-            .and_then(|value| value.try_into().ok())
-            .ok_or_else(|| ExtractError::Invalid("short Kerberos checksum".to_owned()))?;
-        let etype = u8::try_from(message.etype)
-            .map_err(|_| ExtractError::Invalid("invalid Kerberos etype".to_owned()))?;
-        let salt = message
+        let etype = u8::try_from(message.etype).expect("etype 17 or 18");
+        let announced = message
             .salts
             .iter()
             .find(|(salt_etype, _)| *salt_etype == message.etype)
-            .map(|(_, salt)| salt.clone())
-            .unwrap_or_default();
-        records.insert((
-            etype,
-            message.username,
-            message.realm,
-            salt,
-            checksum,
-            message.cipher[..split].to_vec(),
-        ));
+            .map(|(_, salt)| salt.clone());
+        let salt = kerberos::salt(announced, &message.realm, &message.username);
+        records.insert((etype, message.username, message.realm, salt, message.cipher));
     }
     Ok(records
         .into_iter()
-        .map(
-            |(etype, username, realm, salt, checksum, ciphertext)| Krb5AsrepAes {
+        .map(|(etype, username, realm, salt, cipher)| {
+            let (ciphertext, checksum) = cipher.split_at(cipher.len() - 12);
+            Krb5AsrepAes {
                 etype,
-                username,
-                realm,
+                username: Some(username),
+                realm: Some(realm),
                 salt,
-                checksum,
-                ciphertext,
-            },
-        )
+                checksum: checksum.try_into().expect("12 bytes"),
+                ciphertext: ciphertext.to_vec(),
+            }
+        })
         .collect())
 }
 
@@ -62,24 +48,7 @@ impl Extractor for Krb5AsrepAesExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match kerberos::messages(artifact) {
-            Ok(messages) => {
-                let etypes: Vec<i32> = messages
-                    .iter()
-                    .filter(|message| message.kind == kerberos::Kind::AsRep)
-                    .map(|message| message.etype)
-                    .collect();
-                if etypes.contains(&17) {
-                    Probe::yes("Kerberos AS-REP etype 17 message")
-                } else if etypes.contains(&18) {
-                    Probe::yes("Kerberos AS-REP etype 18 message")
-                } else {
-                    Probe::No
-                }
-            }
-            Err(ExtractError::Unsupported(_)) => Probe::No,
-            Err(ExtractError::Invalid(reason)) => Probe::maybe(reason),
-        }
+        kerberos::probe_artifact(artifact, kerberos::Kind::AsRep, &ETYPES)
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {

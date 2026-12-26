@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Build crackable network captures for the protocol extractors.
+"""Build network captures for the protocol extractors.
 
-Each capture authenticates with the password recorded in the extractor's
-manifest, computed here from the protocol's own definition rather than from
-omniex's code, so the John extract-to-cracker test proves that omniex picks
-the bytes the protocol authenticates:
+Each capture authenticates with PASSWORD below, computed here from the
+protocol's own definition rather than from omniex's code, so the extracted
+hashes are real ones a cracker can be pointed at by hand:
 
 - HSRPv1 and HSRPv2 MD5 authentication (keyed MD5: key, packet, key),
 - EIGRP MD5, and HMAC-SHA-256 with TLVs after the authentication TLV,

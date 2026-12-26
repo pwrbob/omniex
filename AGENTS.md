@@ -6,6 +6,14 @@
 - Commit changes when the work is complete. Never push.
 - Never commit `tmp/`, `target/`, credentials, or generated binaries.
 - Do not add comments to Rust code unless they explain something non-obvious.
+- No cracking in CI (`internals/DESIGN.md`, Non-goals). Tests, CI jobs and
+  `scripts/ci.sh` may parse and render hashes and ask a reference tool to
+  load them (`john --show=formats`, `hashcat --show`). They never run an
+  attack, a wordlist or a mask, never record a password for a test to
+  recover, and never assert that a hash cracks. Cracking a known hash to
+  confirm a format or an extracted field is a manual check during
+  development, run by hand against the tools under `tmp/`; report its
+  result in the conversation or the pull request, never as a test.
 - Match the style and structure described in `internals/DESIGN.md`,
   `internals/MACROS.md`, and `internals/TESTING.md`.
 
@@ -84,8 +92,8 @@ raises the real requirement.
 6. Add hashcat vectors (one per mode, with that mode's own canonical hash) and
    John vectors (one per format, in John's serialization, preferably from the
    format's own tests) to `tests/common/mod.rs`. A pairing of a type with a
-   format or mode is verified by cracking that tool's known hash, not by its
-   loading.
+   format or mode is verified by cracking that tool's known hash by hand, not
+   by its loading; never turn that check into a test.
 7. Add invalid-input and field-decoding cases to `tests/types.rs`.
 8. Run conformance against the reference tools under `tmp/` when available.
 

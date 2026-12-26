@@ -1145,6 +1145,21 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
+            "krb5asrep-aes".into(),
+            format!("$krb5asrep$17$user$realm${}${}", "00".repeat(12), "00".repeat(31)),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "krb5asrep-aes".into(),
+            format!("$krb5asrep$18$REALMuser${}${}", "00".repeat(31), "00".repeat(12)),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "krb5asrep-aes".into(),
+            format!("$krb5asrep$23$user$realm${}${}", "00".repeat(12), "00".repeat(32)),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
             "krb5tgs-aes".into(),
             format!("$krb5tgs$23$user$realm${}${}", "00".repeat(12), "00".repeat(32)),
             ParseErrorKind::InvalidCharacter,
@@ -2939,6 +2954,56 @@ fn krb5pa23_reads_johns_mskrb5_form() {
     assert_eq!(
         value.render(&RenderOptions::default()).unwrap(),
         "$krb5pa$23$user1$EXAMPLE.COM$$a28da154fa777a53e23059647682eee2eb6c1ada7fb5cad54e8255114270676a459bfe4a08b5adda3ab0add14291014f1d69d145"
+    );
+}
+
+#[test]
+fn krb5asrep_aes_offers_each_tool_the_lengths_it_reads() {
+    let descriptor = registry::by_slug("krb5asrep-aes").expect("registered");
+    let parse =
+        |input: String| registry::parse(descriptor, &input, &ParseOptions::default()).unwrap();
+    let checksum = "00".repeat(12);
+    let john = [
+        omniex::Mode::John("krb5asrep"),
+        omniex::Mode::John("krb5asrep-aes-opencl"),
+    ];
+    let short = parse(format!(
+        "$krb5asrep$17$user$REALM${checksum}${}",
+        "00".repeat(39)
+    ));
+    assert_eq!(short.modes(), vec![omniex::Mode::Hashcat(32100)]);
+    let both = parse(format!(
+        "$krb5asrep$18$user$REALM${checksum}${}",
+        "00".repeat(40)
+    ));
+    let mut wanted = vec![omniex::Mode::Hashcat(32200)];
+    wanted.extend(john);
+    assert_eq!(both.modes(), wanted);
+    let long = parse(format!(
+        "$krb5asrep$18$REALMuser${}${checksum}",
+        "00".repeat(4093)
+    ));
+    assert_eq!(long.modes(), vec![omniex::Mode::Hashcat(32200)]);
+}
+
+#[test]
+fn krb5asrep_aes_gives_john_the_salt_hashcat_derives() {
+    let descriptor = registry::by_slug("krb5asrep-aes").expect("registered");
+    let data = "ab".repeat(40);
+    let checksum = "cd".repeat(12);
+    let value = registry::parse(
+        descriptor,
+        &format!("$krb5asrep$17$user$example.com${checksum}${data}"),
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    let john = RenderOptions {
+        tool: omniex::Tool::John,
+        ..RenderOptions::default()
+    };
+    assert_eq!(
+        value.render(&john).unwrap(),
+        format!("$krb5asrep$17$EXAMPLE.COMuser${data}${checksum}")
     );
 }
 

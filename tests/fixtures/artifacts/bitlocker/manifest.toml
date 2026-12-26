@@ -1,6 +1,4 @@
 type = "bitlocker"
-crack = false
-crack_reason = "Synthetic VMK entries; the encrypted key is not real ciphertext."
 generator = "tests/fixtures/artifacts/bitlocker/generate_recovery.py"
 notes = "Synthetic volume metadata; no real disk or recovery password."
 

@@ -31,6 +31,8 @@ pub(crate) mod kerberos {
         pub(crate) realm: String,
         pub(crate) username: String,
         pub(crate) spn: Option<String>,
+        /// The ticket's realm, which salts the service account's key.
+        pub(crate) ticket_realm: Option<String>,
         pub(crate) cipher: Vec<u8>,
         /// Salts an AS-REP announces in its padata, by etype.
         pub(crate) salts: Vec<(i32, String)>,
@@ -130,23 +132,25 @@ pub(crate) mod kerberos {
 
     /// The service name and encrypted part of a Ticket, `[APPLICATION 1]
     /// SEQUENCE { tkt-vno [0], realm [1], sname [2], enc-part [3] }`.
-    fn ticket(value: &[u8]) -> Option<(Option<String>, Option<Encrypted>)> {
+    fn ticket(value: &[u8]) -> Option<(Option<String>, Option<String>, Option<Encrypted>)> {
         let (tag, content, _) = tlv(value, 0)?;
         let content = match tag {
             0x61 => single(content, 0x30)?,
             0x30 => content,
             _ => return None,
         };
+        let mut realm = None;
         let mut spn = None;
         let mut enc = None;
         for (tag, field) in fields(content)? {
             match tag {
+                0xa1 => realm = string(field),
                 0xa2 => spn = principal(single(field, 0x30)?),
                 0xa3 => enc = encrypted(single(field, 0x30)?),
                 _ => {}
             }
         }
-        Some((spn, enc))
+        Some((realm, spn, enc))
     }
 
     pub(crate) fn parse_message(data: &[u8]) -> Option<Message> {
@@ -177,12 +181,12 @@ pub(crate) mod kerberos {
         }
         // A TGS-REP is cracked through its ticket, which the service
         // account's key protects; the reply's own part uses the session key.
-        let (spn, enc) = match kind {
+        let (ticket_realm, spn, enc) = match kind {
             Kind::TgsRep => {
-                let (spn, enc) = ticket_part?;
-                (spn, enc?)
+                let (realm, spn, enc) = ticket_part?;
+                (realm, spn, enc?)
             }
-            Kind::AsRep => (None, enc?),
+            Kind::AsRep => (None, None, enc?),
         };
         Some(Message {
             kind,
@@ -190,6 +194,7 @@ pub(crate) mod kerberos {
             realm: realm?,
             username: username?,
             spn,
+            ticket_realm,
             cipher: enc.cipher,
             salts,
         })
@@ -244,6 +249,16 @@ pub(crate) mod kerberos {
             && etypes.contains(&message.etype)
             && message.cipher.len() >= shortest
             && (kind != Kind::TgsRep || message.spn.as_ref().is_some_and(|spn| !spn.is_empty()))
+    }
+
+    /// The key salt to record for a principal: the one the KDC announced,
+    /// or the RFC 4120 default, the realm followed by the name components,
+    /// where hashcat's upper-case realm and name as written would differ.
+    pub(crate) fn salt(announced: Option<String>, realm: &str, name: &str) -> Option<String> {
+        announced.or_else(|| {
+            (realm != realm.to_ascii_uppercase() || name.contains('/'))
+                .then(|| format!("{realm}{}", name.replace('/', "")))
+        })
     }
 
     /// Probes for the given message kind and encryption types.
