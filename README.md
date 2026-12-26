@@ -17,7 +17,7 @@ that understands both hashcat and John the Ripper serializations.
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-209%2F209-8957e5)
-![exact extractors](https://img.shields.io/badge/exact_extractors-186%2F237-8957e5)
+![exact extractors](https://img.shields.io/badge/exact_extractors-185%2F236-8957e5)
 ![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
@@ -27,7 +27,7 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 registry and its conformance vectors.
 
 - Over 500 hash types covering 720 hashcat modes and 293 John labels.
-- 237 extractors for 209 artifact formats, 186 of which recognise their input
+- 236 extractors for 209 artifact formats, 185 of which recognise their input
   without being told the type.
 - 623 pinned external files across 65 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
@@ -1008,8 +1008,7 @@ checked against that command in CI.
 | `krb5db17` | Kerberos 5, etype 17, DB | 28800 | `krb5-17` |
 | `krb5db18` | Kerberos 5, etype 18, DB | 28900 | `krb5-18` |
 | `krb5db-old` | Kerberos 5, etype 1/2/3, DB | 38400 | `krb5-3` |
-| `krb5tgs17` | Kerberos 5, etype 17, TGS-REP | 19600 | `krb5tgs-sha1` |
-| `krb5tgs18` | Kerberos 5, etype 18, TGS-REP | 19700 | - |
+| `krb5tgs-aes` | Kerberos 5, etype 17/18, TGS-REP | 19600, 19700 | `krb5tgs-sha1` |
 | `krb5tgs23` | Kerberos 5, etype 23, TGS-REP | 13100, 35300 | `krb5tgs` |
 | `krb5tgs3` | Kerberos 5, etype 3, TGS-REP | 38500 | - |
 | `krb5asrep23` | Kerberos 5, etype 23, AS-REP | 18200, 35400 | `krb5asrep` |

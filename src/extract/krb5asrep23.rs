@@ -231,23 +231,34 @@ pub(crate) mod kerberos {
         Ok(messages)
     }
 
-    /// Probes for the given message kind and encryption type.
-    pub(crate) fn probe(artifact: &Artifact, kind: Kind, etype: i32) -> Result<bool, ExtractError> {
-        Ok(messages(artifact)?.into_iter().any(|message| {
-            let checksum = match etype {
-                23 => 16,
-                17 | 18 => 12,
-                _ => 0,
-            };
-            message.kind == kind
-                && message.etype == etype
-                && message.cipher.len() > checksum
-                && (kind != Kind::TgsRep || message.spn.as_ref().is_some_and(|spn| !spn.is_empty()))
-        }))
+    /// Whether a message of the given kind and encryption types carries a
+    /// checksum and enough ciphertext for the tools to read. AES ciphertexts
+    /// must hold at least 32 bytes besides the 12-byte checksum.
+    pub(crate) fn usable(message: &Message, kind: Kind, etypes: &[i32]) -> bool {
+        let shortest = match message.etype {
+            23 => 17,
+            17 | 18 => 12 + 32,
+            _ => usize::MAX,
+        };
+        message.kind == kind
+            && etypes.contains(&message.etype)
+            && message.cipher.len() >= shortest
+            && (kind != Kind::TgsRep || message.spn.as_ref().is_some_and(|spn| !spn.is_empty()))
     }
 
-    pub(crate) fn probe_artifact(artifact: &Artifact, kind: Kind, etype: i32) -> Probe {
-        match probe(artifact, kind, etype) {
+    /// Probes for the given message kind and encryption types.
+    pub(crate) fn probe(
+        artifact: &Artifact,
+        kind: Kind,
+        etypes: &[i32],
+    ) -> Result<bool, ExtractError> {
+        Ok(messages(artifact)?
+            .iter()
+            .any(|message| usable(message, kind, etypes)))
+    }
+
+    pub(crate) fn probe_artifact(artifact: &Artifact, kind: Kind, etypes: &[i32]) -> Probe {
+        match probe(artifact, kind, etypes) {
             Ok(true) => Probe::yes(match kind {
                 Kind::AsRep => "Kerberos AS-REP message",
                 Kind::TgsRep => "Kerberos TGS-REP message",
@@ -299,7 +310,7 @@ impl Extractor for Krb5AsRep23Extractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        kerberos::probe_artifact(artifact, kerberos::Kind::AsRep, 23)
+        kerberos::probe_artifact(artifact, kerberos::Kind::AsRep, &[23])
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {

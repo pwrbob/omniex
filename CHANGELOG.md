@@ -7,6 +7,14 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- Kerberos TGS-REP: `krb5tgs17` and `krb5tgs18` are merged into
+  `krb5tgs-aes`, which holds the etype, user, realm, optional SPN, checksum
+  and ciphertext, selects hashcat 19600 or 19700 by etype, and offers John's
+  `krb5tgs-sha1` for both etypes. It also reads John's salt-only
+  `$krb5tgs$<etype>$<salt>$<checksum>$<ciphertext>` form, which only John is
+  offered. One extractor, `krb5tgs-aes`, replaces the etype 17 and 18
+  extractors; it now writes the ticket's SPN, and skips messages whose
+  ciphertext is shorter than the 32 bytes both tools need.
 - Kerberos pre-authentication: `krb5pa17`, `krb5pa18` and the John type
   `krb5pa-sha1` are merged into `krb5pa-aes`, which holds the etype, user,
   realm, salt, encrypted timestamp and checksum, and selects hashcat 19800 or

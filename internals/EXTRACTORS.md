@@ -169,7 +169,7 @@ This file documents the extractors currently registered in
 - `sqlcipher` - SQLCipher databases.
 - `flask-session` - Flask signed session cookies.
 - `racf-kdfaes-passphrase` - RACF KDFAES passphrase records.
-- `krb5tgs17`, `krb5tgs18` - Kerberos TGS-REP AES exchanges.
+- `krb5tgs-aes` - Kerberos TGS-REP AES exchanges.
 - `krb5pa23`, `krb5pa-aes` - Kerberos AS-REQ pre-authentication exchanges.
 - `krb4` - Kerberos 4 exchanges.
 - `netntlmv1`, `netntlmv2` - NTLMSSP NetNTLM exchanges.

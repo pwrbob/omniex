@@ -1145,6 +1145,31 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
+            "krb5tgs-aes".into(),
+            format!("$krb5tgs$23$user$realm${}${}", "00".repeat(12), "00".repeat(32)),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "krb5tgs-aes".into(),
+            format!("$krb5tgs$17$user$realm${}${}", "00".repeat(12), "00".repeat(31)),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "krb5tgs-aes".into(),
+            format!("$krb5tgs$17$user$realm${}${}", "00".repeat(11), "00".repeat(32)),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
+            "krb5tgs-aes".into(),
+            format!("$krb5tgs$18$user$realm$spn${}${}", "00".repeat(12), "00".repeat(32)),
+            ParseErrorKind::InvalidCharacter,
+        ),
+        (
+            "krb5tgs-aes".into(),
+            format!("$krb5tgs$18${}${}", "00".repeat(12), "00".repeat(32)),
+            ParseErrorKind::InvalidLength,
+        ),
+        (
             "krb5pa-aes".into(),
             format!("$krb5pa$19$user$realm${}", "00".repeat(56)),
             ParseErrorKind::InvalidCharacter,
@@ -2915,6 +2940,60 @@ fn krb5pa23_reads_johns_mskrb5_form() {
         value.render(&RenderOptions::default()).unwrap(),
         "$krb5pa$23$user1$EXAMPLE.COM$$a28da154fa777a53e23059647682eee2eb6c1ada7fb5cad54e8255114270676a459bfe4a08b5adda3ab0add14291014f1d69d145"
     );
+}
+
+#[test]
+fn krb5tgs_aes_offers_each_tool_the_forms_it_reads() {
+    let descriptor = registry::by_slug("krb5tgs-aes").expect("registered");
+    let parse =
+        |input: String| registry::parse(descriptor, &input, &ParseOptions::default()).unwrap();
+    let data = format!("{}${}", "00".repeat(12), "00".repeat(32));
+    let both = |etype| {
+        vec![
+            omniex::Mode::Hashcat(etype),
+            omniex::Mode::John("krb5tgs-sha1"),
+        ]
+    };
+    let account = parse(format!("$krb5tgs$17$user$realm${data}"));
+    assert_eq!(account.modes(), both(19600));
+    let spn = parse(format!("$krb5tgs$18$user$realm$*HTTP/web.realm*${data}"));
+    assert_eq!(spn.modes(), both(19700));
+    // hashcat needs the user and realm; John reads the salt alone.
+    let salt = parse(format!("$krb5tgs$18$REALMuser${data}"));
+    assert_eq!(salt.modes(), vec![omniex::Mode::John("krb5tgs-sha1")]);
+    // John counts `$` separators, hashcat looks for the SPN's `*`.
+    let dollar = parse(format!("$krb5tgs$18$user$realm$*HTTP/a$b*${data}"));
+    assert_eq!(dollar.modes(), vec![omniex::Mode::Hashcat(19700)]);
+    let star = parse(format!("$krb5tgs$18$us*er$realm${data}"));
+    assert_eq!(star.modes(), vec![omniex::Mode::John("krb5tgs-sha1")]);
+    let long = parse(format!("$krb5tgs$18${}$realm${data}", "u".repeat(251)));
+    assert_eq!(long.modes(), vec![omniex::Mode::Hashcat(19700)]);
+}
+
+#[test]
+fn krb5tgs_aes_keeps_the_spn_and_salt_it_reads() {
+    let descriptor = registry::by_slug("krb5tgs-aes").expect("registered");
+    let data = format!("{}${}", "ab".repeat(12), "cd".repeat(32));
+    for input in [
+        format!("$krb5tgs$17$user$realm$*HTTP/web.realm*${data}"),
+        format!("$krb5tgs$18$user$realm${data}"),
+        format!("$krb5tgs$18$REALMuser${data}"),
+    ] {
+        let value = registry::parse(descriptor, &input, &ParseOptions::default()).unwrap();
+        let john = RenderOptions {
+            tool: omniex::Tool::John,
+            ..RenderOptions::default()
+        };
+        assert_eq!(value.render(&john).unwrap(), input);
+    }
+    let value = omniex::types::Krb5TgsAes::parse(
+        &format!("$krb5tgs$17$user$example.com$*HTTP/web*${data}"),
+        &ParseOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(value.spn.as_deref(), Some("HTTP/web"));
+    assert_eq!(value.salt, None);
+    assert_eq!(value.effective_salt(), "EXAMPLE.COMuser");
 }
 
 #[test]
