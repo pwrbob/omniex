@@ -7,6 +7,11 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- `netntlmv2`: an LMv2 response whose user name or domain contains `$` is no
+  longer offered as John's `netlmv2`, since John's `$NETLMv2$` identity ends
+  at the first `$`; it is still rendered for hashcat. A `$NETLMv2$` hash whose
+  identity contains `:` is now rejected, since neither John nor hashcat can
+  load it. Found by the `parse_hash` fuzz target.
 - `as400-ssha1`: a John hash whose user name contains `*` is now John-only.
   Hashcat 35200 ends the user name at the first `*`, so the hashcat form was
   rendered but could not be parsed back. Found by the `parse_hash` fuzz
