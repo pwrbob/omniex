@@ -191,14 +191,9 @@ generator = "scripts/..."
 notes = "optional"
 ```
 
-`password` is the artifact's real password. The John extract-to-cracker test
-recovers it from the extracted hash with a one-word wordlist: a hash with a
-wrong offset, salt, or MAC region still loads, but never cracks. Prefer
-artifacts made by the real tool, or by a generator that performs the format's
-real key derivation and encryption with a recorded password. A generator that
-only writes the fields omniex reads tests omniex against its own reading of the
-format, and repeats its mistakes. A synthetic artifact that cannot be cracked
-sets `crack = false` and gives `crack_reason`.
+`password` records the artifact's password for checking it by hand. No test
+reads it: CI never cracks (see Non-goals in `DESIGN.md`), so the
+extract-to-cracker tests only ask each tool to load the extracted hashes.
 
 Committed artifacts must be original test data or clearly licensed. They must
 not contain real credentials. Large generated corpora are produced in CI and not

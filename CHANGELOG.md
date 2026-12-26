@@ -7,6 +7,10 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- The John extract-to-cracker test no longer cracks fixture passwords. CI
+  does not crack, so both extract-to-cracker tests again only ask the tool
+  to load each extracted hash, and the `crack` and `crack_reason` manifest
+  keys are gone.
 - Kerberos AES salts and lengths: `krb5asrep-aes` holds its user, realm and
   salt as optional values instead of empty strings, requires the 32 bytes of
   ciphertext both tools read, and offers John only 40 to 4092 bytes, the

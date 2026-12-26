@@ -10,8 +10,6 @@ hashcat = "$krb5db$17$test$TEST.LOCAL$1c41586d6c060071e08186ee214e725e"
 
 [[case]]
 artifact = "mimikatz.txt"
-crack = false
-crack_reason = "Beside hashcat's example key, the export holds made-up keys that no password produces."
 john = [
   "$krb17$TEST.LOCALtest$1c41586d6c060071e08186ee214e725e",
   "$krb17$EXAMPLE.COMbob$00112233445566778899aabbccddeeff",
