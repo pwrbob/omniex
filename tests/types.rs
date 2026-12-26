@@ -2806,6 +2806,41 @@ fn netntlmv2_with_a_client_challenge_is_johns_lmv2() {
 }
 
 #[test]
+fn netntlmv2_identity_with_a_tool_separator_skips_that_tool() {
+    let john = RenderOptions {
+        tool: omniex::Tool::John,
+        ..RenderOptions::default()
+    };
+    let descriptor = registry::by_slug("netntlmv2").expect("registered");
+    for input in [
+        "OM\\AdmiWni$krbor:::1122334455667788:6F64C5C1E35F68DD80388C0F00F34406:F0F3FF27037AA69F",
+        "$pbkdf2-hmac-md5$r:::1122334455667788:6F64C5C1E35F68DD80388C0F00F34406:F0F3FF27038AA69F",
+    ] {
+        let value = registry::parse(descriptor, input, &ParseOptions::default()).unwrap();
+        assert_eq!(
+            value.modes(),
+            vec![omniex::Mode::Hashcat(5600), omniex::Mode::Hashcat(27100)],
+            "John's $NETLMv2$ identity ends at the first `$`"
+        );
+        assert!(value.render(&john).is_err());
+        let rendered = value.render(&RenderOptions::default()).unwrap();
+        let reparsed = registry::parse(descriptor, &rendered, &ParseOptions::default()).unwrap();
+        assert_eq!(
+            reparsed.render(&RenderOptions::default()).unwrap(),
+            rendered
+        );
+    }
+
+    let colon =
+        "$NETLMv2$USER:DOM$1122334455667788$6f64c5c1e35f68dd80388c0f00f34406$f0f3ff27037aa69f";
+    let Err(error) = registry::parse(descriptor, colon, &ParseOptions::default()) else {
+        panic!("a `:` in the LMv2 identity is rejected");
+    };
+    assert_eq!(error.kind, ParseErrorKind::InvalidCharacter);
+    assert_eq!(error.offset, 13);
+}
+
+#[test]
 fn bestcrypt_volume_offers_john_for_version_4_only() {
     let descriptor = registry::by_slug("bestcrypt-volume").expect("registered");
     let data = "00".repeat(96);

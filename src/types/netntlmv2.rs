@@ -41,14 +41,22 @@ const MAX_USERNAME: usize = 60;
 const MAX_DOMAIN: usize = 45;
 
 /// LMv2 responses are John's netlmv2; John's NTLMv2 formats need a longer
-/// blob. hashcat reads both, within its user and domain limits.
+/// blob. hashcat reads both, within its user and domain limits. Both tools end
+/// a field at `:`, and John's `$NETLMv2$` identity also ends at `$`, so an
+/// identity holding a separator is not offered to that tool.
 pub fn netntlmv2_modes(value: &NetNtlmV2) -> Vec<crate::Mode> {
     let mut modes = Vec::new();
-    if value.username.len() <= MAX_USERNAME && value.domain.len() <= MAX_DOMAIN {
+    if value.username.len() <= MAX_USERNAME
+        && value.domain.len() <= MAX_DOMAIN
+        && !value.username.contains(':')
+        && !value.domain.contains(':')
+    {
         modes.extend([crate::Mode::Hashcat(5600), crate::Mode::Hashcat(27100)]);
     }
     if value.blob.len() == LMV2_BLOB {
-        modes.push(crate::Mode::John("netlmv2"));
+        if !value.identity().contains(['$', ':']) {
+            modes.push(crate::Mode::John("netlmv2"));
+        }
     } else {
         modes.extend([
             crate::Mode::John("netntlmv2"),
@@ -75,6 +83,13 @@ fn parse_lmv2(input: &str) -> Result<NetNtlmV2, ParseError> {
             ParseErrorKind::InvalidLength,
             identity_offset,
             "the LMv2 identity is at most 105 printable bytes",
+        ));
+    }
+    if let Some(colon) = identity.find(':') {
+        return Err(parse::error(
+            ParseErrorKind::InvalidCharacter,
+            identity_offset + colon,
+            "John splits an LMv2 line at `:`, so the identity cannot contain one",
         ));
     }
     let (challenge, proof, client) = (field(1), field(2), field(3));

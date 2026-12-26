@@ -55,6 +55,11 @@ version is zero, a minor release may change the CLI or a serialization.
   function, and is offered to each tool only when its iteration count, salt
   and digest fit that tool's parser. John is not offered SHA-256 values with
   a 10-byte salt at 20000 iterations, which it reads as Cisco type 8 salts.
+- `netntlmv2`: an LMv2 response whose user name or domain contains `$` is no
+  longer offered as John's `netlmv2`, since John's `$NETLMv2$` identity ends
+  at the first `$`; it is still rendered for hashcat. A `$NETLMv2$` hash whose
+  identity contains `:` is now rejected, since neither John nor hashcat can
+  load it. Found by the `parse_hash` fuzz target.
 - `as400-ssha1`: a John hash whose user name contains `*` is now John-only.
   Hashcat 35200 ends the user name at the first `*`, so the hashcat form was
   rendered but could not be parsed back. Found by the `parse_hash` fuzz
