@@ -7,7 +7,7 @@ use omniex::types::{
     ArubaSha1, Blake2b512, DjangoSha1, Episerver, Hmac, JuniperScreenos, LdapSha1, LdapSsha1,
     MacosSha1, Md4, Md5Crypt, Mssql2000, OracleSha1, Phpass, SaltedMd5,
 };
-use omniex::{ModeCompat, Parse, ParseErrorKind, ParseOptions, RenderOptions, registry};
+use omniex::{Mode, ModeCompat, Parse, ParseErrorKind, ParseOptions, RenderOptions, registry};
 
 #[test]
 fn every_type_describes_every_field() {
@@ -2332,18 +2332,12 @@ fn structured_john_formats_reject_other_serializations() {
             ],
         ),
         (
-            "netlm",
+            "netntlmv1",
             &[
-                "User:::6E1EC36D3417CE9E09A4424309F116C4C991948DAEB4ADAD::1122334455667788",
-                "User:::short:ntlm-hash:1122334455667788",
-                "User:::6E1EC36D3417CE9E09A4424309F116C4C991948DAEB4ADAD:ntlm-hash:xyz",
-            ],
-        ),
-        ("netntlm-naive", &["User:::lm-hash:short:1122334455667788"]),
-        (
-            "nethalflm",
-            &[
-                "domain\\username:::6E1EC36D3417CE9E09A4424309F116C4C991948DAEB4ADAD:ntlm-hash:1122334455667788",
+                "User:::::1122334455667788",
+                "User:::6E1EC36D3417CE9E09A4424309F116C4C991948DAEB4ADAD:ntlm-hash:1122334455667788",
+                "User:::short::1122334455667788",
+                "User:::6E1EC36D3417CE9E09A4424309F116C4C991948DAEB4ADAD::xyz",
             ],
         ),
         (
@@ -2368,7 +2362,7 @@ fn structured_john_formats_reject_other_serializations() {
 
 #[test]
 fn john_only_plain_serialized_types_reject_empty_input() {
-    for slug in ["mschapv2-naive", "nethalflm", "netlm", "netntlm-naive"] {
+    for slug in ["mschapv2-naive"] {
         let descriptor = registry::by_slug(slug).expect("registered");
         for input in ["", "user:domain"] {
             assert!(
@@ -3242,5 +3236,32 @@ fn krb5pa_aes_gives_john_the_salt_hashcat_derives() {
     ] {
         let value = registry::parse(descriptor, &input, &ParseOptions::default()).unwrap();
         assert_eq!(value.render(&john).unwrap(), expected);
+    }
+}
+
+#[test]
+fn netntlmv1_formats_follow_the_responses_present() {
+    let lm = "6e1ec36d3417ce9e09a4424309f116c4c991948daeb4adad";
+    let nt = "35b62750e1b9b3205c50d6ba351092c12a1b9b3cdc65d44a";
+    let ess = "ada06359242920a500000000000000000000000000000000";
+    let nt_modes = [
+        Mode::Hashcat(5500),
+        Mode::Hashcat(27000),
+        Mode::John("netntlm"),
+        Mode::John("netntlm-naive"),
+    ];
+    let lm_modes = [Mode::John("netlm"), Mode::John("nethalflm")];
+    let cases = [
+        (lm, nt, [&nt_modes[..], &lm_modes[..]].concat()),
+        (lm, "", lm_modes.to_vec()),
+        ("", nt, nt_modes.to_vec()),
+        (ess, nt, nt_modes.to_vec()),
+        (nt, nt, nt_modes.to_vec()),
+    ];
+    let descriptor = registry::by_slug("netntlmv1").expect("registered");
+    for (lm, nt, expected) in cases {
+        let line = format!("user::DOMAIN:{lm}:{nt}:1122334455667788");
+        let value = registry::parse(descriptor, &line, &ParseOptions::default()).expect("parses");
+        assert_eq!(value.modes(), expected, "`{line}`");
     }
 }

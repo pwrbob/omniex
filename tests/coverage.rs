@@ -57,9 +57,6 @@ fn structured_hashes_are_recognized_by_one_type_only() {
         "mongodb-scram",
         "mongodb-scram-sha256",
         "mschapv2-naive",
-        "nethalflm",
-        "netlm",
-        "netntlm-naive",
         "uuid-v3",
         "uuid-v5",
     ];

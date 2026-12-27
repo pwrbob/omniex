@@ -749,6 +749,18 @@ pub const VECTORS: &[Vector] = &[
                 "netntlm",
                 "User::::bfccaf26128ec95f9999c9792f49434267a1d9b0ef89bffb:1122334455667788"
             ),
+            john!(
+                "netntlm-naive",
+                "User::::35b62750e1b9b3205c50d6ba351092c12a1b9b3cdc65d44a:1122334455667788"
+            ),
+            john!(
+                "netlm",
+                "User:::6e1ec36d3417ce9e09a4424309f116c4c991948daeb4adad::1122334455667788"
+            ),
+            john!(
+                "nethalflm",
+                "domain\\username:::6e1ec36d3417ce9e09a4424309f116c4c991948daeb4adad::1122334455667788"
+            ),
         ],
     },
     Vector {
@@ -5291,30 +5303,6 @@ pub const VECTORS: &[Vector] = &[
                 "testuser1:::d07054459a1fdbc266a006f0220e6fac:33c8331a9b03b7e003f09dd253d740a2bead544143cc8bde:3545cb1d89b507a5de104435e81b14a4"
             ),
         ],
-    },
-    Vector {
-        slug: "nethalflm",
-        hashcat: &[],
-        john: &[john!(
-            "nethalflm",
-            "domain\\username:::6E1EC36D3417CE9E09A4424309F116C4C991948DAEB4ADAD::1122334455667788"
-        )],
-    },
-    Vector {
-        slug: "netlm",
-        hashcat: &[],
-        john: &[john!(
-            "netlm",
-            "User:::6E1EC36D3417CE9E09A4424309F116C4C991948DAEB4ADAD:ntlm-hash:1122334455667788"
-        )],
-    },
-    Vector {
-        slug: "netntlm-naive",
-        hashcat: &[],
-        john: &[john!(
-            "netntlm-naive",
-            "User:::lm-hash:35B62750E1B9B3205C50D6BA351092C12A1B9B3CDC65D44A:1122334455667788"
-        )],
     },
     Vector {
         slug: "ospf",

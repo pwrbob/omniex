@@ -7,6 +7,13 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- NetNTLMv1: `netlm`, `nethalflm` and `netntlm-naive` are merged into
+  `netntlmv1`, which reads the same line. The NT response is optional, so an
+  LM-only exchange parses. hashcat and John's `netntlm` and `netntlm-naive`
+  are offered when there is an NT response, and John's `netlm` and
+  `nethalflm` when there is an LM response that is neither an ESS client
+  challenge nor a copy of the NT response. Placeholder text in the unused
+  response field, as in John's test vectors, is no longer accepted.
 - Kerberos database keys: `krb5db17` and `krb5db18` are merged into
   `krb5db-aes`, which holds the etype and a key of the etype's length, and
   selects hashcat 28800 or 28900 and John's `krb5-17` or `krb5-18` by
