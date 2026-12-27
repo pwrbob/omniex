@@ -338,8 +338,8 @@ impl Extractor for SipDigestExtractor {
             .into_iter()
             .map(|record| {
                 Box::new(SipDigest {
-                    unused1: String::new(),
-                    unused2: String::new(),
+                    address1: String::new(),
+                    address2: String::new(),
                     username: record.username,
                     realm: record.realm,
                     method: record.method,
@@ -350,7 +350,6 @@ impl Extractor for SipDigestExtractor {
                     nonce_client: record.nonce_client,
                     nonce_count: record.nonce_count,
                     qop: record.qop,
-                    directive: "MD5".to_owned(),
                     digest: record.digest,
                 }) as Box<dyn HashValue>
             })

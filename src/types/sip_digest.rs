@@ -1,29 +1,30 @@
-//! SIP digest authentication hashes, rendered as a `$sip$` field sequence.
+//! SIP digest authentication, rendered as a `$sip$*` field sequence.
 
-use crate::parse;
+use crate::parse::FieldReader;
 use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
-/// SIP digest authentication (MD5) hashes.
+/// SIP digest authentication response (MD5).
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "SIP digest authentication",
     slug = "sip-digest",
-    hashcat = [11400], john = ["SIP"]
+    hashcat = [11400],
+    john = ["SIP"],
 )]
 pub struct SipDigest {
-    /// First unused field
+    /// First address in the capture (not hashed)
     #[field(role = other, encoding = ascii)]
-    pub unused1: String,
+    pub address1: String,
 
-    /// Second unused field
+    /// Second address in the capture (not hashed)
     #[field(role = other, encoding = ascii)]
-    pub unused2: String,
+    pub address2: String,
 
-    /// SIP user name
+    /// User name
     #[field(role = username, encoding = ascii)]
     pub username: String,
 
-    /// SIP realm
+    /// Authentication realm
     #[field(role = other, encoding = ascii)]
     pub realm: String,
 
@@ -31,7 +32,7 @@ pub struct SipDigest {
     #[field(role = other, encoding = ascii)]
     pub method: String,
 
-    /// URI prefix
+    /// URI scheme (e.g. `sip`)
     #[field(role = other, encoding = ascii)]
     pub uri_prefix: String,
 
@@ -39,80 +40,82 @@ pub struct SipDigest {
     #[field(role = salt, encoding = ascii)]
     pub uri_resource: String,
 
-    /// URI suffix
+    /// URI port or parameters
     #[field(role = other, encoding = ascii)]
     pub uri_suffix: String,
 
     /// Server nonce
-    #[field(role = other, encoding = ascii)]
+    #[field(role = salt, encoding = ascii)]
     pub nonce: String,
 
-    /// Client nonce
-    #[field(role = other, encoding = ascii)]
+    /// Client nonce (may be empty)
+    #[field(role = salt, encoding = ascii)]
     pub nonce_client: String,
 
-    /// Nonce count
+    /// Nonce count (may be empty)
     #[field(role = other, encoding = ascii)]
     pub nonce_count: String,
 
-    /// Quality of protection
+    /// Quality of protection (may be empty)
     #[field(role = other, encoding = ascii)]
     pub qop: String,
-
-    /// Authentication directive
-    #[field(role = other, encoding = ascii)]
-    pub directive: String,
 
     /// 16-byte digest
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 16],
 }
 
+const TAG: &str = "$sip$*";
+/// The only algorithm the tools read.
+const ALGORITHM: &str = "MD5";
+
 impl Parse for SipDigest {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$sip$*", 0)?;
-        let fields = parse::split_fields(rest, '*', 14)?;
-        let text = |index: usize| fields[index].0.to_owned();
-        Ok(Self {
-            unused1: text(0),
-            unused2: text(1),
-            username: text(2),
-            realm: text(3),
-            method: text(4),
-            uri_prefix: text(5),
-            uri_resource: text(6),
-            uri_suffix: text(7),
-            nonce: text(8),
-            nonce_client: text(9),
-            nonce_count: text(10),
-            qop: text(11),
-            directive: text(12),
-            digest: parse::decode_hex_field::<16>(fields[13].0, fields[13].1, "digest")?,
-        })
+        let mut fields = FieldReader::new(input, TAG, '*')?;
+        let mut text = |name: &str| fields.text(name).map(str::to_owned);
+        let mut value = Self {
+            address1: text("first address")?,
+            address2: text("second address")?,
+            username: text("user name")?,
+            realm: text("realm")?,
+            method: text("method")?,
+            uri_prefix: text("URI scheme")?,
+            uri_resource: text("URI resource")?,
+            uri_suffix: text("URI suffix")?,
+            nonce: text("nonce")?,
+            nonce_client: text("client nonce")?,
+            nonce_count: text("nonce count")?,
+            qop: text("quality of protection")?,
+            digest: [0; 16],
+        };
+        fields.expect(ALGORITHM, "algorithm")?;
+        value.digest = fields.hex_array("digest")?;
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for SipDigest {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!(
-            "$sip$*{}*{}*{}*{}*{}*{}*{}*{}*{}*{}*{}*{}*{}*{}",
-            self.unused1,
-            self.unused2,
-            self.username,
-            self.realm,
-            self.method,
-            self.uri_prefix,
-            self.uri_resource,
-            self.uri_suffix,
-            self.nonce,
-            self.nonce_client,
-            self.nonce_count,
-            self.qop,
-            self.directive,
-            crate::format::hex(self.digest)
-        )
+        let fields = [
+            &self.address1,
+            &self.address2,
+            &self.username,
+            &self.realm,
+            &self.method,
+            &self.uri_prefix,
+            &self.uri_resource,
+            &self.uri_suffix,
+            &self.nonce,
+            &self.nonce_client,
+            &self.nonce_count,
+            &self.qop,
+        ];
+        let mut line = TAG.to_owned();
+        for field in fields {
+            line.push_str(field);
+            line.push('*');
+        }
+        format!("{line}{ALGORITHM}*{}", crate::format::hex(self.digest))
     }
 }
