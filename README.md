@@ -741,7 +741,7 @@ checked against that command in CI.
 | `afs` | AFS | - | `AFS` |
 | `bfegg` | bfegg | - | `bfegg` |
 | `cq` | cq | - | `cq` |
-| `ipb2` | IPB2 | - | `ipb2` |
+| `ipb2` | ipb2 | - | `ipb2` |
 | `iterated-sha1` | Iterated-SHA1 | - | `Iterated-SHA1` |
 | `mscash` | mscash | - | `mscash` |
 | `lastpass-legacy` | LastPass legacy | - | `LastPass` |
@@ -755,12 +755,12 @@ checked against that command in CI.
 | `rvary` | RVARY | - | `RVARY` |
 | `skey` | S/Key | - | `skey` |
 | `strip` | STRIP | - | `STRIP` |
-| `tcp-md5` | TCP-MD5 | - | `tcp-md5` |
+| `tcp-md5` | TCP MD5 signature | - | `tcp-md5` |
 | `vnc` | VNC | - | `VNC` |
 | `zed` | Zed | - | `zed` |
 | `zipmonster` | ZipMonster | - | `ZipMonster` |
 | `mysql-sha1` | MySQL 4.1+ | - | `mysql-sha1` |
-| `nk` | NK | - | `nk` |
+| `nk` | nk | - | `nk` |
 | `o3logon` | Oracle O3LOGON | - | `o3logon` |
 | `o5logon` | Oracle O5LOGON | - | `o5logon` |
 | `o10glogon` | Oracle O10GLOGON | - | `o10glogon` |
@@ -776,9 +776,8 @@ checked against that command in CI.
 | `encdatavault-md5` | ENCSecurity DataVault (MD5) | - | `ENCDataVault-MD5` |
 | `encdatavault-pbkdf2` | ENCSecurity DataVault (PBKDF2) | - | `ENCDataVault-PBKDF2` |
 | `epi` | EPiServer SID | - | `EPI` |
-| `net-ah` | NetAH | - | `net-ah` |
-| `net-md5` | NetMD5 | - | `net-md5` |
-| `net-sha1` | NetSHA1 | - | `net-sha1` |
+| `net-ah` | IPsec AH HMAC-MD5-96 | - | `net-ah` |
+| `net-sha1` | Keyed SHA1 packet authentication | - | `net-sha1` |
 | `openssl-enc` | OpenSSL enc | - | `openssl-enc` |
 | `openvms` | OpenVMS | - | `OpenVMS` |
 | `pgpwde` | PGP WDE | - | `pgpwde` |
@@ -797,7 +796,7 @@ checked against that command in CI.
 | `wowsrp` | WoWSRP | - | `WoWSRP` |
 | `andotp` | andOTP | - | `andOTP` |
 | `bks` | BKS | - | `BKS` |
-| `blackberry-es10` | BlackBerry ES10 | - | `Blackberry-ES10` |
+| `blackberry-es10` | Blackberry-ES10 | - | `Blackberry-ES10` |
 | `clipperz` | Clipperz | - | `Clipperz` |
 | `cryptosafe` | cryptoSafe | - | `cryptoSafe` |
 | `dashlane` | Dashlane | - | `dashlane` |
@@ -968,7 +967,7 @@ checked against that command in CI.
 | `tacacs-plus` | TACACS+ | 16100 | `tacacs-plus` |
 | `pop3-apop` | POP3 APOP | 37601 | - |
 | `sasl-digest-md5` | SASL DIGEST-MD5 | 37600 | `dmd5` |
-| `ospf-md5` | OSPFv2/RIPv2 MD5 authentication | 40001 | - |
+| `ospf-md5` | OSPFv2/RIPv2 MD5 authentication | 40001 | `net-md5` |
 | `mysql-caching-sha2` | MySQL caching_sha2_password challenge-response | 40006 | - |
 | `coldfusion10` | ColdFusion 10+ | 12600 | - |
 | `peoplesoft-ps-token` | PeopleSoft PS_TOKEN | 13500 | - |

@@ -1,51 +1,66 @@
-//! NK hashes, rendered as `$nk$*<data>*#<digest>`.
+//! Nuked-Klan hashes, rendered as `$nk$*<key>*#<offset><digest>`.
 
-use crate::parse;
+use crate::parse::{self, FieldReader};
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
-/// NK hashes.
+/// Nuked-Klan CMS hash.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "NK", slug = "nk", hashcat = [], john = ["nk"])]
+#[hash(
+    name = "nk",
+    slug = "nk",
+    hashcat = [],
+    john = ["nk"],
+)]
 pub struct Nk {
-    /// Encrypted data
-    #[field(role = salt, encoding = ascii)]
-    pub data: String,
+    /// Site key (`HASHKEY`)
+    #[field(role = salt, encoding = hex)]
+    pub key: [u8; 20],
 
-    /// Digest
-    #[field(role = digest, encoding = ascii)]
-    pub digest: String,
+    /// Position in the key (0 to 15)
+    #[field(role = salt, encoding = decimal)]
+    pub offset: u8,
+
+    /// 16-byte MD5 digest
+    #[field(role = digest, encoding = hex)]
+    pub digest: [u8; 16],
 }
+
+const TAG: &str = "$nk$*";
 
 impl Parse for Nk {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$nk$*", 0)?;
-        let (data, digest, digest_offset) = parse::split_once(rest, '*', 5)?;
-        let digest = digest.strip_prefix('#').ok_or_else(|| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                digest_offset,
-                "expected a `#` before the digest",
-            )
-        })?;
-        if digest.is_empty() {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                digest_offset,
-                "missing NK digest",
-            ));
-        }
+        let mut fields = FieldReader::new(input, TAG, '*')?;
+        let key = fields.hex_array("site key")?;
+        let text = fields.text("digest")?;
+        let base = fields.offset();
+        fields.finish()?;
+        let rest = parse::strip_prefix(text, "#", base)?;
+        let offset = rest
+            .chars()
+            .next()
+            .and_then(|digit| digit.to_digit(16))
+            .ok_or_else(|| {
+                parse::error(
+                    ParseErrorKind::InvalidHex,
+                    base + 1,
+                    "offset must be a hexadecimal digit",
+                )
+            })?;
         Ok(Self {
-            data: data.to_owned(),
-            digest: digest.to_owned(),
+            key,
+            offset: offset as u8,
+            digest: parse::decode_hex_field(&rest[1..], base + 2, "digest")?,
         })
     }
 }
 
 impl Render for Nk {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!("$nk$*{}*#{}", self.data, self.digest)
+        format!(
+            "{TAG}{}*#{:x}{}",
+            crate::format::hex(self.key),
+            self.offset,
+            crate::format::hex(self.digest)
+        )
     }
 }

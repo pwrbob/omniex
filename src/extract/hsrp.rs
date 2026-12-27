@@ -26,7 +26,7 @@ fn version_one(data: &[u8]) -> Option<Hsrp> {
     let mut salt = data[..start].to_vec();
     salt.resize(start + 16, 0);
     Some(Hsrp {
-        data: crate::format::hex(&salt),
+        packet: salt,
         digest,
     })
 }
@@ -66,7 +66,7 @@ fn version_two(data: &[u8]) -> Option<Hsrp> {
         return None;
     }
     Some(Hsrp {
-        data: crate::format::hex(&salt),
+        packet: salt,
         digest: digest?,
     })
 }
@@ -91,7 +91,7 @@ fn scan_records(artifact: &Artifact) -> Result<Vec<Hsrp>, ExtractError> {
         let Some(value) = record(data) else {
             return;
         };
-        if seen.insert((value.data.clone(), value.digest)) {
+        if seen.insert((value.packet.clone(), value.digest)) {
             values.push(value);
         }
     })?;

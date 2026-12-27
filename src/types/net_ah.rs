@@ -1,44 +1,47 @@
-//! NetAH hashes, rendered as `$net-ah$<version>$<packet>$<digest>`.
+//! IPsec authentication header, rendered as `$net-ah$0$<packet>$<digest>`.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::parse::FieldReader;
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
-/// NetAH hashes.
+/// IPsec authentication header.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "NetAH", slug = "net-ah", hashcat = [], john = ["net-ah"])]
+#[hash(
+    name = "IPsec AH HMAC-MD5-96",
+    slug = "net-ah",
+    hashcat = [],
+    john = ["net-ah"],
+)]
 pub struct NetAh {
-    /// Version
-    #[field(role = other, encoding = decimal)]
-    pub version: u8,
+    /// Packet with its mutable fields zeroed (at most 1500 bytes)
+    #[field(role = salt, encoding = hex)]
+    pub packet: Vec<u8>,
 
-    /// Packet data
-    #[field(role = salt, encoding = ascii)]
-    pub packet: String,
-
-    /// Digest
-    #[field(role = digest, encoding = ascii)]
-    pub digest: String,
+    /// First 12 bytes of the HMAC-MD5
+    #[field(role = digest, encoding = hex)]
+    pub digest: [u8; 12],
 }
+
+const TAG: &str = "$net-ah$0$";
+const MAX_PACKET: usize = 1500;
 
 impl Parse for NetAh {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$net-ah$", 0)?;
-        let fields = parse::split_fields(rest, '$', 3)?;
-        Ok(Self {
-            version: fields[0].0.parse::<u8>().map_err(|_| {
-                parse::error(ParseErrorKind::InvalidCharacter, 8, "invalid NetAH version")
-            })?,
-            packet: fields[1].0.to_owned(),
-            digest: fields[2].0.to_owned(),
-        })
+        let mut fields = FieldReader::new(input, TAG, '$')?;
+        let value = Self {
+            packet: fields.hex("packet", MAX_PACKET)?,
+            digest: fields.hex_array("digest")?,
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for NetAh {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!("$net-ah${}${}${}", self.version, self.packet, self.digest)
+        format!(
+            "{TAG}{}${}",
+            crate::format::hex(&self.packet),
+            crate::format::hex(self.digest)
+        )
     }
 }

@@ -1586,7 +1586,10 @@ pub const VECTORS: &[Vector] = &[
             40001,
             "$netmd5$0201002c0a0a0afe0000000000000002000001106225f41bffffff00000a1201000000280a0a0afe00000000$46ab0f2c7f0a65102bcc25b1c4ea445b"
         )],
-        john: &[],
+        john: &[john!(
+            "net-md5",
+            "$netmd5$0201002cac1001010000000000000002000001105267ff8fffffff00000a0201000000280000000000000000$445ecbb27272bd791a757a6c85856150"
+        )],
     },
     Vector {
         slug: "mysql-caching-sha2",
@@ -4995,14 +4998,6 @@ pub const VECTORS: &[Vector] = &[
         )],
     },
     Vector {
-        slug: "net-md5",
-        hashcat: &[],
-        john: &[john!(
-            "net-md5",
-            "02020000ffff0003002c01145267d48d000000000000000000020000ac100100ffffff000000000000000001ffff0001$1e372a8a233c6556253a0909bc3dcce6"
-        )],
-    },
-    Vector {
         slug: "net-sha1",
         hashcat: &[],
         john: &[john!(
@@ -5124,7 +5119,7 @@ pub const VECTORS: &[Vector] = &[
         hashcat: &[],
         john: &[john!(
             "WoWSRP",
-            "SOLAR:$WoWSRP$6D00CD214C8473C7F4E9DC77AE8FC6B3944298C48C7454E6BB8296952DCFE78D$73616C74"
+            "$WoWSRP$A35DCC134159A34F1D411DA7F38AB064B617D5DBDD9258FE2F23D5AB1CF3F685$73616C7432*DIZ"
         )],
     },
     Vector {

@@ -165,21 +165,16 @@ fn parse(artifact: &Artifact) -> Result<Sappse, ExtractError> {
             "SAP PSE encrypted PIN or salt is empty".to_owned(),
         ));
     }
-    if iterations == 0 {
-        return Err(ExtractError::Invalid(
-            "SAP PSE iteration count is zero".to_owned(),
-        ));
-    }
+    let iterations = u32::try_from(iterations)
+        .ok()
+        .filter(|iterations| *iterations > 0)
+        .ok_or_else(|| ExtractError::Invalid("invalid SAP PSE iteration count".to_owned()))?;
 
     Ok(Sappse {
-        version: 1,
-        fields: format!(
-            "{iterations}${}${}$0$${}${}",
-            salt.len(),
-            crate::format::hex(salt),
-            encrypted_pin.len(),
-            crate::format::hex(encrypted_pin)
-        ),
+        iterations,
+        salt: salt.to_vec(),
+        iv: Vec::new(),
+        encrypted_pin: encrypted_pin.to_vec(),
     })
 }
 

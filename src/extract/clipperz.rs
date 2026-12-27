@@ -199,10 +199,13 @@ fn export(artifact: &Artifact) -> Result<Vec<Clipperz>, ExtractError> {
         let Some(verifier) = text_of(fields, "v") else {
             continue;
         };
+        let verifier = Clipperz::verifier(verifier, 0).map_err(|error| {
+            ExtractError::Invalid(format!("invalid Clipperz verifier: {error}"))
+        })?;
         hashes.push(Clipperz {
-            digest: verifier.to_owned(),
+            verifier,
             salt: salt.to_owned(),
-            email: name.clone(),
+            username: name.clone(),
         });
     }
 

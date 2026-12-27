@@ -59,20 +59,16 @@ fn record(map: Node) -> Result<Option<Signal>, ExtractError> {
         .try_into()
         .map_err(|_| ExtractError::Invalid("Signal MAC salt is not 16 bytes".to_owned()))?;
     let secret = decode(master_secret, "master secret")?;
-    if secret.len() < 20 {
-        return Err(ExtractError::Invalid(
-            "Signal master secret is shorter than its MAC".to_owned(),
-        ));
-    }
-    let secret = crate::format::hex(secret);
-    let mac = &secret[secret.len() - 40..];
+    let (master_secret, mac) = Signal::split_secret(&secret).ok_or_else(|| {
+        ExtractError::Invalid("Signal master secret has an invalid length".to_owned())
+    })?;
 
     Ok(Some(Signal {
-        version: 1,
         iterations,
-        salt,
-        digest,
-        data: format!("{secret}${mac}"),
+        encryption_salt: salt,
+        mac_salt: digest,
+        master_secret,
+        mac,
     }))
 }
 

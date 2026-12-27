@@ -1,60 +1,56 @@
-//! Leet hashes, rendered as `<salt>$<digest>`.
+//! `leet` hashes, rendered as `<salt>$<digest>`.
 
 use crate::parse;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
-/// Leet hashes.
+/// SHA512 of the password XORed with Whirlpool of the salt.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "leet", slug = "leet", hashcat = [], john = ["leet"])]
+#[hash(
+    name = "leet",
+    slug = "leet",
+    hashcat = [],
+    john = ["leet"],
+)]
 pub struct Leet {
-    /// Salt
+    /// Salt (at most 32 characters)
     #[field(role = salt, encoding = ascii)]
     pub salt: String,
 
-    /// Hexadecimal digest
-    #[field(role = digest, encoding = ascii)]
-    pub digest: String,
+    /// 64-byte digest
+    #[field(role = digest, encoding = hex)]
+    pub digest: [u8; 64],
 }
+
+const MAX_SALT: usize = 32;
 
 impl Parse for Leet {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        let Some(index) = input.rfind('$') else {
-            return Err(parse::error(
+        let (salt, digest) = input.rsplit_once('$').ok_or_else(|| {
+            parse::error(
                 ParseErrorKind::InvalidCharacter,
                 input.len(),
-                "expected `$` between the salt and the digest",
-            ));
-        };
-        let salt = &input[..index];
-        let digest = &input[index + 1..];
-        if salt.is_empty() {
+                "expected `$`",
+            )
+        })?;
+        if salt.is_empty() || salt.len() > MAX_SALT {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
                 0,
-                "missing leet salt",
+                format!("salt must be 1 to {MAX_SALT} bytes"),
             ));
         }
-        parse::check_text_length(salt, 0, 32, "leet salt")?;
-        if digest.len() != 128 {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                index + 1,
-                "leet digests are 128 hexadecimal digits",
-            ));
-        }
-        parse::check_hex(digest, index + 1, "leet digest")?;
         Ok(Self {
             salt: salt.to_owned(),
-            digest: digest.to_owned(),
+            digest: parse::decode_hex_field(digest, salt.len() + 1, "digest")?,
         })
     }
 }
 
 impl Render for Leet {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!("{}${}", self.salt, self.digest)
+        format!("{}${}", self.salt, crate::format::hex(self.digest))
     }
 }

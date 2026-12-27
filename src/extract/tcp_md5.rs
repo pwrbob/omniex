@@ -33,6 +33,9 @@ fn tcp_option_md5(header: &[u8]) -> Option<[u8; 16]> {
     None
 }
 
+/// John's limit on the hashed segment.
+const MAX_PACKET: usize = 1500;
+
 fn scan_records(artifact: &Artifact) -> Result<Vec<TcpMd5>, ExtractError> {
     let mut seen = BTreeSet::new();
     let mut values = Vec::new();
@@ -59,9 +62,11 @@ fn scan_records(artifact: &Artifact) -> Result<Vec<TcpMd5>, ExtractError> {
         salt.extend_from_slice(&tcp.header[..16]);
         salt.extend_from_slice(&[0u8; 4]);
         salt.extend_from_slice(tcp.payload);
-        let packet = crate::format::hex(&salt);
-        if seen.insert((packet.clone(), digest)) {
-            values.push(TcpMd5 { packet, digest });
+        if salt.len() <= MAX_PACKET && seen.insert((salt.clone(), digest)) {
+            values.push(TcpMd5 {
+                packet: salt,
+                digest,
+            });
         }
     })?;
     Ok(values)

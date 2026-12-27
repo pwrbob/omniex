@@ -229,7 +229,6 @@ pub static REGISTRY: &[&HashTypeDescriptor] = &[
     &EncDataVaultPbkdf2::DESCRIPTOR,
     &Epi::DESCRIPTOR,
     &NetAh::DESCRIPTOR,
-    &NetMd5::DESCRIPTOR,
     &NetSha1::DESCRIPTOR,
     &OpensslEnc::DESCRIPTOR,
     &Openvms::DESCRIPTOR,

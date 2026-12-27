@@ -1,37 +1,47 @@
-//! HSRP hashes, rendered as `$hsrp$<data>$<digest>`.
+//! HSRP MD5 authentication, rendered as `$hsrp$<packet>$<digest>`.
 
-use crate::parse;
+use crate::parse::FieldReader;
 use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
-/// HSRP hashes.
+/// HSRP MD5 authentication.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "HSRP", slug = "hsrp", hashcat = [], john = ["hsrp"])]
+#[hash(
+    name = "HSRP",
+    slug = "hsrp",
+    hashcat = [],
+    john = ["hsrp"],
+)]
 pub struct Hsrp {
-    /// Packet data
-    #[field(role = salt, encoding = ascii)]
-    pub data: String,
+    /// Authenticated packet with the digest zeroed (at most 2048 bytes)
+    #[field(role = salt, encoding = hex)]
+    pub packet: Vec<u8>,
 
-    /// 16-byte digest
+    /// 16-byte MD5 digest
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 16],
 }
 
+const TAG: &str = "$hsrp$";
+const MAX_PACKET: usize = 2048;
+
 impl Parse for Hsrp {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$hsrp$", 0)?;
-        let (data, digest, digest_offset) = parse::split_once(rest, '$', 6)?;
-        Ok(Self {
-            data: data.to_owned(),
-            digest: parse::decode_hex_field::<16>(digest, digest_offset, "digest")?,
-        })
+        let mut fields = FieldReader::new(input, TAG, '$')?;
+        let value = Self {
+            packet: fields.hex("packet", MAX_PACKET)?,
+            digest: fields.hex_array("digest")?,
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for Hsrp {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!("$hsrp${}${}", self.data, crate::format::hex(self.digest))
+        format!(
+            "{TAG}{}${}",
+            crate::format::hex(&self.packet),
+            crate::format::hex(self.digest)
+        )
     }
 }

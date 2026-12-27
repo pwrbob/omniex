@@ -7,6 +7,12 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- Partially typed John formats now hold every value in its own field and are
+  checked as John checks them: AFS, BlackBerry ES10, Clipperz, CryptoSafe,
+  HSRP, IPB2, Iterated-SHA1, Kerberos 4, `leet`, AH, keyed SHA1 packets,
+  Nuked-Klan, the Oracle logons, RAKP, SAP PSE, Signal, TCP MD5, VTP and
+  WoWSRP. RAKP offers only the format its digest belongs to. `net-md5` is
+  merged into `ospf-md5`, and hashcat is offered packets up to 256 bytes.
 - VirtualBox and VMware: `vdi` is merged into `virtualbox` and `vmx-keysafe`
   into `vmware-vmx`. Both convert John's line to hashcat's, and VirtualBox
   converts back too.

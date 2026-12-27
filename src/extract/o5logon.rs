@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use super::iscsi_chap::capture::{self, Protocol};
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::O5logon;
-use crate::{HashType, HashValue};
+use crate::{HashType, HashValue, Parse, ParseOptions};
 
 const MIN_TNS_PACKET: usize = 8;
 const MAX_STREAM: usize = 1024 * 1024;
@@ -283,16 +283,15 @@ impl Extractor for O5logonExtractor {
                 let Some(vfr_data) = exchange.vfr_data else {
                     continue;
                 };
-                let digest = match (exchange.password, exchange.client_key) {
-                    (Some(password), Some(client_key)) => {
-                        format!("{vfr_data}*{password}*{client_key}")
-                    }
-                    _ => vfr_data,
-                };
-                hashes.push(Box::new(O5logon {
-                    data: server_key,
-                    digest,
-                }));
+                let mut line = format!("$o5logon${server_key}*{vfr_data}");
+                if let (Some(password), Some(client_key)) = (exchange.password, exchange.client_key)
+                {
+                    line.push_str(&format!("*{password}*{client_key}"));
+                }
+                // Other verifier types have keys and salts of other sizes.
+                if let Ok(hash) = O5logon::parse(&line, &ParseOptions::default()) {
+                    hashes.push(Box::new(hash));
+                }
             }
         }
         if hashes.is_empty() {

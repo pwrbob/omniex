@@ -115,8 +115,8 @@ fn values(artifact: &Artifact) -> Result<Vec<Krb4>, ExtractError> {
     Ok(records
         .into_iter()
         .map(|(realm, tgt)| Krb4 {
-            realm,
-            data: crate::format::hex(tgt),
+            realm: Some(realm),
+            ticket: tgt,
         })
         .collect())
 }

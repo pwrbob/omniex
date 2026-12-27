@@ -1,9 +1,11 @@
-//! RAKP hashes, rendered as `$rakp$<data>$<digest>`.
+//! IPMI 2.0 RAKP exchanges, rendered as `$rakp$<session data>$<digest>`.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::parse::FieldReader;
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
-/// RAKP hashes in the `$rakp$` serialization.
+/// IPMI 2.0 RAKP key exchange HMAC.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "RAKP",
@@ -13,48 +15,56 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     modes_fn = rakp_modes,
 )]
 pub struct Rakp {
-    /// Session data
-    #[field(role = salt, encoding = ascii)]
-    pub data: String,
+    /// Session IDs, random numbers, GUID, privilege and user (56 to 119 bytes)
+    #[field(role = salt, encoding = hex)]
+    pub session: Vec<u8>,
 
-    /// Digest (variable length)
+    /// HMAC (16 bytes for MD5, 20 for SHA1, 32 for SHA256)
     #[field(role = digest, encoding = hex)]
     pub digest: Vec<u8>,
 }
 
-pub fn rakp_modes(value: &Rakp) -> Vec<crate::Mode> {
-    match value.digest.len() {
-        16 => vec![crate::Mode::John("RAKP-MD5")],
-        20 => vec![crate::Mode::John("RAKP-SHA1")],
-        32 => vec![crate::Mode::John("RAKP-SHA256")],
-        _ => Vec::new(),
-    }
+const TAG: &str = "$rakp$";
+const MIN_SESSION: usize = 56;
+const MAX_SESSION: usize = 119;
+
+fn rakp_modes(value: &Rakp) -> Vec<Mode> {
+    let label = match value.digest.len() {
+        16 => "RAKP-MD5",
+        20 => "RAKP-SHA1",
+        _ => "RAKP-SHA256",
+    };
+    vec![Mode::John(label)]
 }
 
 impl Parse for Rakp {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$rakp$", 0)?;
-        let (data, digest, digest_offset) = parse::split_once(rest, '$', 6)?;
-        let digest = parse::decode_hex(digest, digest_offset)?;
-        if !matches!(digest.len(), 16 | 20 | 32) {
-            return Err(parse::error(
+        let mut fields = FieldReader::new(input, TAG, '$')?;
+        let session = fields.hex("session data", MAX_SESSION)?;
+        if session.len() < MIN_SESSION {
+            return Err(fields.error(
                 ParseErrorKind::InvalidLength,
-                digest_offset,
-                "RAKP digests are 16, 20, or 32 bytes",
+                format!("session data must be at least {MIN_SESSION} bytes"),
             ));
         }
-        Ok(Self {
-            data: data.to_owned(),
-            digest,
-        })
+        let digest = fields.hex("digest", 32)?;
+        if !matches!(digest.len(), 16 | 20 | 32) {
+            return Err(fields.error(
+                ParseErrorKind::InvalidLength,
+                "digest must be 16, 20 or 32 bytes",
+            ));
+        }
+        fields.finish()?;
+        Ok(Self { session, digest })
     }
 }
 
 impl Render for Rakp {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!("$rakp${}${}", self.data, crate::format::hex(&self.digest))
+        format!(
+            "{TAG}{}${}",
+            crate::format::hex(&self.session),
+            crate::format::hex(&self.digest)
+        )
     }
 }

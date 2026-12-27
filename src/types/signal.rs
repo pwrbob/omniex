@@ -1,78 +1,85 @@
-//! Signal hashes, rendered as a `$signal$` field sequence.
+//! Signal for Android passphrases, rendered as
+//! `$signal$1$<iterations>$<salt>$<MAC salt>$<secret and MAC>$<MAC>`.
 
-use crate::parse;
+use crate::parse::FieldReader;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
-/// Signal hashes.
+/// Passphrase-encrypted master secret of Signal for Android.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "Signal", slug = "signal", hashcat = [], john = ["Signal"])]
+#[hash(
+    name = "Signal",
+    slug = "signal",
+    hashcat = [],
+    john = ["Signal"],
+)]
 pub struct Signal {
-    /// Format version
-    #[field(role = other, encoding = decimal)]
-    pub version: u8,
-
     /// Iteration count
     #[field(role = iterations, encoding = decimal)]
     pub iterations: u32,
 
-    /// 16-byte salt
+    /// 16-byte encryption salt
     #[field(role = salt, encoding = hex)]
-    pub salt: [u8; 16],
+    pub encryption_salt: [u8; 16],
 
-    /// 16-byte digest
+    /// 16-byte MAC salt
+    #[field(role = salt, encoding = hex)]
+    pub mac_salt: [u8; 16],
+
+    /// Encrypted master secret (at most 108 bytes)
+    #[field(role = ciphertext, encoding = hex)]
+    pub master_secret: Vec<u8>,
+
+    /// HMAC-SHA1 of the master secret
     #[field(role = digest, encoding = hex)]
-    pub digest: [u8; 16],
+    pub mac: [u8; 20],
+}
 
-    /// Remaining data
-    #[field(role = ciphertext, encoding = ascii)]
-    pub data: String,
+const TAG: &str = "$signal$1$";
+const MAX_SECRET: usize = 128;
+
+impl Signal {
+    /// Splits a stored master secret, which ends with its MAC.
+    pub(crate) fn split_secret(secret: &[u8]) -> Option<(Vec<u8>, [u8; 20])> {
+        let (secret, mac) = secret.split_last_chunk()?;
+        (secret.len() + mac.len() <= MAX_SECRET).then(|| (secret.to_vec(), *mac))
+    }
 }
 
 impl Parse for Signal {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$signal$", 0)?;
-        let parts = rest.splitn(5, '$').collect::<Vec<_>>();
-        if parts.len() < 5 {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                rest.len(),
-                "Signal hashes have at least five fields",
-            ));
-        }
-        Ok(Self {
-            version: parts[0].parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    9,
-                    "invalid Signal version",
-                )
-            })?,
-            iterations: parts[1].parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    11,
-                    "invalid Signal iteration count",
-                )
-            })?,
-            salt: parse::decode_hex_field::<16>(parts[2], 0, "salt")?,
-            digest: parse::decode_hex_field::<16>(parts[3], 0, "digest")?,
-            data: parts[4].to_owned(),
-        })
+        let mut fields = FieldReader::new(input, TAG, '$')?;
+        let iterations = fields.iterations()?;
+        let encryption_salt = fields.hex_array("encryption salt")?;
+        let mac_salt = fields.hex_array("MAC salt")?;
+        let secret = fields.hex("master secret", MAX_SECRET)?;
+        let mac: [u8; 20] = fields.hex_array("MAC")?;
+        let master_secret = secret.strip_suffix(&mac).ok_or_else(|| {
+            fields.error(
+                ParseErrorKind::InvalidCharacter,
+                "the master secret must end with the MAC",
+            )
+        })?;
+        let value = Self {
+            iterations,
+            encryption_salt,
+            mac_salt,
+            master_secret: master_secret.to_vec(),
+            mac,
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for Signal {
     fn render_value(&self, _opts: &RenderOptions) -> String {
+        let mac = crate::format::hex(self.mac);
         format!(
-            "$signal${}${}${}${}${}",
-            self.version,
+            "{TAG}{}${}${}${}{mac}${mac}",
             self.iterations,
-            crate::format::hex(self.salt),
-            crate::format::hex(self.digest),
-            self.data
+            crate::format::hex(self.encryption_salt),
+            crate::format::hex(self.mac_salt),
+            crate::format::hex(&self.master_secret)
         )
     }
 }

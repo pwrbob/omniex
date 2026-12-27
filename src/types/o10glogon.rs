@@ -1,67 +1,85 @@
-//! Oracle O10GLOGON hashes, rendered as a `$o10glogon$` field sequence.
+//! Oracle O10GLOGON exchanges, rendered as
+//! `$o10glogon$<user>$<server key>$<client key>$<password>`.
 
-use crate::parse;
+use crate::parse::FieldReader;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
-/// Oracle O10GLOGON hashes.
+/// Oracle O10GLOGON authentication exchange.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "Oracle O10GLOGON",
     slug = "o10glogon",
     hashcat = [],
-    john = ["o10glogon"]
+    john = ["o10glogon"],
 )]
 pub struct O10glogon {
-    /// User name
+    /// User name (at most 30 characters)
     #[field(role = username, encoding = ascii)]
     pub username: String,
 
-    /// First digest
-    #[field(role = digest, encoding = ascii)]
-    pub digest1: String,
+    /// Server's encrypted session key
+    #[field(role = ciphertext, encoding = hex)]
+    pub server_key: [u8; 32],
 
-    /// Second digest
-    #[field(role = other, encoding = ascii)]
-    pub digest2: String,
+    /// Client's encrypted session key
+    #[field(role = ciphertext, encoding = hex)]
+    pub client_key: [u8; 32],
 
-    /// Remaining fields
-    #[field(role = other, encoding = ascii)]
-    pub rest: String,
+    /// Encrypted password (at most 80 bytes)
+    #[field(role = ciphertext, encoding = hex)]
+    pub password: Vec<u8>,
+}
+
+const TAG: &str = "$o10glogon$";
+const MAX_USERNAME: usize = 30;
+const MAX_PASSWORD: usize = 80;
+
+/// Checks a user name, which John holds as 30 UTF-16 units.
+fn username(fields: &mut FieldReader) -> Result<String, ParseError> {
+    let name = fields.text("user name")?;
+    if name.encode_utf16().count() > MAX_USERNAME {
+        return Err(fields.error(
+            ParseErrorKind::InvalidLength,
+            format!("user name must be at most {MAX_USERNAME} characters"),
+        ));
+    }
+    Ok(name.to_owned())
+}
+
+/// Reads an encrypted password of whole 8-byte blocks.
+fn password(fields: &mut FieldReader) -> Result<Vec<u8>, ParseError> {
+    let password = fields.hex("encrypted password", MAX_PASSWORD)?;
+    if password.is_empty() || !password.len().is_multiple_of(8) {
+        return Err(fields.error(
+            ParseErrorKind::InvalidLength,
+            "encrypted password must be whole 8-byte blocks",
+        ));
+    }
+    Ok(password)
 }
 
 impl Parse for O10glogon {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$o10glogon$", 0)?;
-        let parts = rest.splitn(4, '$').collect::<Vec<_>>();
-        if parts.len() < 3 {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                rest.len(),
-                "O10GLOGON hashes have at least three fields",
-            ));
-        }
-        Ok(Self {
-            username: parts[0].to_owned(),
-            digest1: parts[1].to_owned(),
-            digest2: parts[2].to_owned(),
-            rest: parts.get(3).copied().unwrap_or_default().to_owned(),
-        })
+        let mut fields = FieldReader::new(input, TAG, '$')?;
+        let value = Self {
+            username: username(&mut fields)?,
+            server_key: fields.hex_array("server session key")?,
+            client_key: fields.hex_array("client session key")?,
+            password: password(&mut fields)?,
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for O10glogon {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        let mut value = format!(
-            "$o10glogon${}${}${}",
-            self.username, self.digest1, self.digest2
-        );
-        if !self.rest.is_empty() {
-            value.push('$');
-            value.push_str(&self.rest);
-        }
-        value
+        format!(
+            "{TAG}{}${}${}${}",
+            self.username,
+            crate::format::hex(self.server_key).to_uppercase(),
+            crate::format::hex(self.client_key).to_uppercase(),
+            crate::format::hex(&self.password).to_uppercase()
+        )
     }
 }

@@ -3930,6 +3930,29 @@ fn typed_john_formats_check_their_fields() {
         ("dashlane", format!("$dashlane$1*{}*96*{}", hex(32), hex(96)), vec![format!("$dashlane$0*{}*96*{}", hex(32), hex(96)), format!("$dashlane$1*{}*96*{}", hex(31), hex(96)), format!("$dashlane$1*{}*95*{}", hex(32), hex(96)), format!("$dashlane$1*{}*513*{}", hex(32), hex(513))]),
         ("dahua-md5", "$dahua$4WzwxXxM".to_owned(), vec!["$dahua$4WzwxXx".to_owned(), "$dahua$4Wzwx-xM".to_owned()]),
         ("bsdi-crypt", "_J9..rasmBYk8r9AiWNc".to_owned(), vec!["_....rasmBYk8r9AiWNc".to_owned(), "J9..rasmBYk8r9AiWNca".to_owned(), "_J9..rasmBYk8r9AiWN-".to_owned()]),
+        ("afs", "$K4$e35e9294ecef926d,0123".to_owned(), vec!["$K4$e35e9294ecef926c,0123".to_owned(), "$K4$e35e9294ecef92,0123".to_owned(), "$K4$e35e9294ecef926d".to_owned()]),
+        ("blackberry-es10", "$bbes10$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$DB1C19C0".to_owned(), vec!["$bbes10$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$DB1C19C0".to_owned(), "$bbes10$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$".to_owned(), "$bbes10$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss".to_owned()]),
+        ("clipperz", "$clipperz$5b18d$salt*user".to_owned(), vec!["$clipperz$555555555555555555555555555555555555555555555555555555555555555555$salt*user".to_owned(), "$clipperz$5g$salt*user".to_owned(), "$clipperz$5b18d$salt".to_owned(), "$clipperz$5b18d$salt*a*b".to_owned()]),
+        ("cryptosafe", "$cryptosafe$1$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_owned(), vec!["$cryptosafe$1$AAAAAAAAAAAAAAAAAAAAAA==".to_owned(), "$cryptosafe$1$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".to_owned()]),
+        ("hsrp", format!("$hsrp${}${}", hex(50), hex(16)), vec![format!("$hsrp${}${}", hex(50), hex(15)), format!("$hsrp${}${}", hex(2049), hex(16)), format!("$hsrp${}", hex(16))]),
+        ("ipb2", format!("$IPB2${}${}", hex(5), hex(16)), vec![format!("$IPB2${}${}", hex(4), hex(16)), format!("$IPB2${}${}", hex(5), hex(17))]),
+        ("iterated-sha1", format!("$sisha1$1024${}", hex(28)), vec![format!("$sisha1$0${}", hex(28)), format!("$sisha1$1048577${}", hex(28)), format!("$sisha1$1024${}", hex(19)), format!("$sisha1$1024${}", hex(37))]),
+        ("krb4", format!("$af$UMICH.EDU${}", hex(16)), vec![format!("$af$${}", hex(16)), format!("$k4$UMICH.EDU${}", hex(16)), format!("$af$UMICH.EDU${}", hex(15)), format!("$af$RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR${}", hex(16))]),
+        ("krb4", format!("$k4$${}", hex(16)), vec![]),
+        ("leet", format!("salt${}", hex(64)), vec![format!("${}", hex(64)), format!("salt${}", hex(63)), format!("sssssssssssssssssssssssssssssssss${}", hex(64))]),
+        ("net-ah", format!("$net-ah$0${}${}", hex(64), hex(12)), vec![format!("$net-ah$1${}${}", hex(64), hex(12)), format!("$net-ah$0${}${}", hex(1501), hex(12)), format!("$net-ah$0${}${}", hex(64), hex(16))]),
+        ("net-sha1", format!("$netsha1${}${}", hex(32), hex(20)), vec![format!("$netsha1${}${}", hex(1501), hex(20)), format!("$netsha1${}${}", hex(32), hex(16))]),
+        ("ospf-md5", format!("$netmd5${}${}", hex(44), hex(16)), vec![format!("$netmd5${}${}", hex(44), hex(20)), format!("$netmd5${}", hex(44))]),
+        ("nk", format!("$nk$*{}*#1{}", hex(20), hex(16)), vec![format!("$nk$*{}*#1{}", hex(19), hex(16)), format!("$nk$*{}*1{}", hex(20), hex(16)), format!("$nk$*{}*#g{}", hex(20), hex(16)), format!("$nk$*{}*#1{}", hex(20), hex(15))]),
+        ("o3logon", "$o3logon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), vec!["$o3logon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o3logon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o3logon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o3logon$uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned()]),
+        ("o5logon", "$o5logon$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), vec!["$o5logon$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o5logon$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A".to_owned(), "$o5logon$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o5logon$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned()]),
+        ("o10glogon", "$o10glogon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), vec!["$o10glogon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o10glogon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$".to_owned(), "$o10glogon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned()]),
+        ("rakp", format!("$rakp${}${}", hex(62), hex(20)), vec![format!("$rakp${}${}", hex(55), hex(20)), format!("$rakp${}${}", hex(120), hex(20)), format!("$rakp${}${}", hex(62), hex(24))]),
+        ("sappse", format!("$pse$1$2048$8${}$0$$16${}", hex(8), hex(16)), vec![format!("$pse$2$2048$8${}$0$$16${}", hex(8), hex(16)), format!("$pse$1$0$8${}$0$$16${}", hex(8), hex(16)), format!("$pse$1$2048$9${}$0$$16${}", hex(8), hex(16)), format!("$pse$1$2048$8${}$0$$12${}", hex(8), hex(12)), format!("$pse$1$2048$8${}$0$$136${}", hex(8), hex(136))]),
+        ("signal", format!("$signal$1$6024${}${}${}${}", hex(16), hex(16), hex(108), hex(20)), vec![format!("$signal$2$6024${}${}${}${}", hex(16), hex(16), hex(108), hex(20)), format!("$signal$1$6024${}${}${}${}", hex(15), hex(16), hex(108), hex(20)), format!("$signal$1$6024${}${}${}${}", hex(16), hex(16), hex(129), hex(20)), format!("$signal$1$6024${}${}${}${}", hex(16), hex(16), hex(16), hex(20))]),
+        ("tcp-md5", format!("$tcpmd5${}${}", hex(36), hex(16)), vec![format!("$tcpmd5${}${}", hex(1501), hex(16)), format!("$tcpmd5${}${}", hex(36), hex(20))]),
+        ("vtp", format!("$vtp$2$20${}$80${}${}", hex(20), hex(80), hex(16)), vec![format!("$vtp$3$20${}$80${}${}", hex(20), hex(80), hex(16)), format!("$vtp$2$21${}$80${}${}", hex(20), hex(80), hex(16)), format!("$vtp$2$20${}$137${}${}", hex(20), hex(137), hex(16)), format!("$vtp$2$20${}$80$ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff${}", hex(20), hex(16)), format!("$vtp$2$20${}$80${}${}", hex(20), hex(80), hex(15))]),
+        ("wowsrp", "$WoWSRP$6D00CD$73616C74*SOLAR".to_owned(), vec!["$WoWSRP$6D00CD$73616C74".to_owned(), "$WoWSRP$66666666666666666666666666666666666666666666666666666666666666666$73616C74*SOLAR".to_owned(), "$WoWSRP$6D00CD$736*SOLAR".to_owned(), "$WoWSRP$6D00CD$73616C74*UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU".to_owned()]),
     ];
     let john = RenderOptions {
         tool: Tool::John,
@@ -4082,4 +4105,25 @@ fn vmware_data_converts_to_hashcat_but_not_back() {
     let line = value.render(&RenderOptions::default()).unwrap();
     let value = omniex::types::VmwareVmx::parse(&line, &opts).unwrap();
     assert_eq!(value.modes(), [Mode::Hashcat(27400)]);
+}
+
+#[test]
+fn ospf_md5_packets_over_256_bytes_are_for_john_only() {
+    let line = |packet: usize| format!("$netmd5${}${}", "0a".repeat(packet), "0a".repeat(16));
+    let modes = |packet| {
+        omniex::types::OspfMd5::parse(&line(packet), &ParseOptions::default())
+            .unwrap()
+            .modes()
+    };
+    assert_eq!(modes(256), [Mode::Hashcat(40001), Mode::John("net-md5")]);
+    assert_eq!(modes(257), [Mode::John("net-md5")]);
+}
+
+#[test]
+fn rakp_digest_selects_the_format() {
+    for (digest, label) in [(16, "RAKP-MD5"), (20, "RAKP-SHA1"), (32, "RAKP-SHA256")] {
+        let line = format!("$rakp${}${}", "0a".repeat(60), "0a".repeat(digest));
+        let value = omniex::types::Rakp::parse(&line, &ParseOptions::default()).unwrap();
+        assert_eq!(value.modes(), [Mode::John(label)]);
+    }
 }
