@@ -6,8 +6,9 @@ notes = "WPA PMKID captures from the aircrack-ng test suite"
 [fetch]
 mode = "file"
 
-# John renders these captures as $WPAPSK$ or its own PMKID serialization, which
-# is a different type from the hashcat WPA* lines this extractor emits.
+# The runner reads only the `$WPAPSK$` lines of wpapcap2john, so a capture
+# with PMKIDs alone has no comparable reference. John does not record the
+# hcxtools message pair.
 [[case]]
 name = "pmkid-basic"
 path = "test/test-pmkid.pcap"
@@ -18,7 +19,10 @@ reference = "structural"
 name = "pmkid-m1m2m3"
 path = "test/testm1m2m3.pcap"
 slug = "wpa-pmkid"
-reference = "structural"
+reference = "john:wpapcap2john"
+format = "john"
+ignore_fields = ["message_pair"]
+subset = true
 
 [[case]]
 name = "pmkid-wpa3"
@@ -30,10 +34,16 @@ reference = "structural"
 name = "pmkid-wpa2-eapol"
 path = "test/wpa2.eapol.cap"
 slug = "wpa-pmkid"
-reference = "structural"
+reference = "john:wpapcap2john"
+format = "john"
+ignore_fields = ["message_pair"]
+subset = true
 
 [[case]]
 name = "pmkid-not-recognized"
 path = "test/pmkid-not-recognized.cap"
 slug = "wpa-pmkid"
-reference = "structural"
+reference = "john:wpapcap2john"
+format = "john"
+ignore_fields = ["message_pair"]
+subset = true

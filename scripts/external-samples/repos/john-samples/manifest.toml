@@ -962,25 +962,41 @@ glob = "SNMPv3/*.pcap"
 slug = "snmpv3"
 reference = "structural"
 
-# John emits $WPAPSK$ or its own PMKID serialization, not the hashcat WPA*
-# lines this extractor renders, so there is no comparable reference.
+# The runner reads only the `$WPAPSK$` lines of wpapcap2john, which writes just
+# the PMKID for this capture.
 [[case]]
 name = "wpa-{base}"
-glob = "WPA-PSK/[Dg]*.cap"
+path = "WPA-PSK/greased.cap"
 slug = "wpa-pmkid"
 reference = "structural"
+
+# John does not record the hcxtools message pair.
+[[case]]
+name = "wpa-{base}"
+glob = "WPA-PSK/DeJong-*.cap"
+slug = "wpa-pmkid"
+reference = "john:wpapcap2john"
+format = "john"
+ignore_fields = ["message_pair"]
+subset = true
 
 [[case]]
 name = "wpa-{base}"
 glob = "WPA-PSK/wpa-Induction.pcap*"
 slug = "wpa-pmkid"
-reference = "structural"
+reference = "john:wpapcap2john"
+format = "john"
+ignore_fields = ["message_pair"]
+subset = true
 
 [[case]]
 name = "wpa-{base}"
 glob = "WPA-PSK/wpa.*.cap"
 slug = "wpa-pmkid"
-reference = "structural"
+reference = "john:wpapcap2john"
+format = "john"
+ignore_fields = ["message_pair"]
+subset = true
 
 [[case]]
 name = "agilekeychain"

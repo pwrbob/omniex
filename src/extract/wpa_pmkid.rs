@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::WpaPmkid;
+use crate::types::wpa_pmkid::{FRAME_MIC, KIND_EAPOL, MAX_EAPOL, MIN_EAPOL, key_version};
 use crate::{HashType, HashValue};
 
 pub(crate) mod net {
@@ -407,18 +408,45 @@ pub(crate) mod net {
 }
 
 pub(crate) type PmkidRecord = ([u8; 6], [u8; 6], [u8; 16], Vec<u8>);
-type EapolRecord = ([u8; 6], [u8; 6], [u8; 16], [u8; 32], Vec<u8>, u8);
 
-const KIND_PMKID: &str = "01";
-const KIND_EAPOL: &str = "02";
+/// A station frame, and the access point nonce of the message it answers or
+/// is answered by.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Handshake {
+    access_point_nonce: [u8; 32],
+    station_nonce: [u8; 32],
+    frame: Vec<u8>,
+}
 
+/// Messages of one access point and station. The replay counter of messages 3
+/// and 4 is one above that of messages 1 and 2, and counters restart with
+/// each association, so each map keeps the latest message by counter.
 #[derive(Default)]
 struct Session {
     pmkids: Vec<[u8; 16]>,
-    m1: Vec<([u8; 8], [u8; 32])>,
-    m3: Vec<([u8; 8], [u8; 32], Vec<u8>)>,
-    m2: Vec<([u8; 8], Vec<u8>)>,
-    m4: Vec<([u8; 8], Vec<u8>)>,
+    m1: BTreeMap<u64, [u8; 32]>,
+    m2: BTreeMap<u64, ([u8; 32], Vec<u8>)>,
+    m3: BTreeMap<u64, [u8; 32]>,
+    /// Message pair number by handshake.
+    handshakes: BTreeMap<Handshake, u8>,
+}
+
+impl Session {
+    fn pair(
+        &mut self,
+        access_point_nonce: [u8; 32],
+        station_nonce: [u8; 32],
+        frame: Vec<u8>,
+        pair: u8,
+    ) {
+        self.handshakes
+            .entry(Handshake {
+                access_point_nonce,
+                station_nonce,
+                frame,
+            })
+            .or_insert(pair);
+    }
 }
 
 struct AssocPmkid {
@@ -556,7 +584,9 @@ fn management(
     let mut pmkids = Vec::new();
     for (id, value) in information_elements(ies) {
         match id {
-            0 if !value.is_empty() => essid = Some(value.to_vec()),
+            0 if (1..=32).contains(&value.len()) && value.iter().any(|&byte| byte != 0) => {
+                essid = Some(value.to_vec());
+            }
             48 => pmkids.extend(rsn_pmkids(value)),
             _ => {}
         }
@@ -580,6 +610,14 @@ fn management(
             capture.essids.insert(address2, essid);
         }
     }
+}
+
+/// Whether the MIC of a station frame can be attacked: many stations send
+/// message 4 without their nonce, and key version 0 names no MIC algorithm.
+fn crackable(frame: &[u8], nonce: [u8; 32]) -> bool {
+    nonce != [0; 32]
+        && (MIN_EAPOL..=MAX_EAPOL).contains(&frame.len())
+        && (1..=3).contains(&key_version(frame))
 }
 
 fn eapol_key(access_point: [u8; 6], station: [u8; 6], eapol: &[u8], capture: &mut Capture) {
@@ -608,28 +646,46 @@ fn eapol_key(access_point: [u8; 6], station: [u8; 6], eapol: &[u8], capture: &mu
     let Some(replay) = body.get(5..13).and_then(|value| value.try_into().ok()) else {
         return;
     };
+    let replay = u64::from_be_bytes(replay);
     let key_data_length = usize::from(u16::from_be_bytes([body[93], body[94]]));
     let key_data = body.get(95..95 + key_data_length).unwrap_or(&[]);
 
     let session = capture.sessions.entry((access_point, station)).or_default();
     match (ack, mic, install, secure) {
         (true, false, false, false) => {
-            if !session.m1.iter().any(|entry| entry.0 == replay) {
-                session.m1.push((replay, nonce));
-            }
+            session.m1.insert(replay, nonce);
             for pmkid in key_data_pmkids(key_data) {
                 if !session.pmkids.contains(&pmkid) {
                     session.pmkids.push(pmkid);
                 }
             }
         }
-        (false, true, false, false) => session.m2.push((replay, frame.to_vec())),
+        (false, true, false, false) if crackable(frame, nonce) => {
+            if let Some(access_point_nonce) = session.m1.get(&replay).copied() {
+                session.pair(access_point_nonce, nonce, frame.to_vec(), 0);
+            }
+            session.m2.insert(replay, (nonce, frame.to_vec()));
+        }
         (true, true, true, _) => {
-            if !session.m3.iter().any(|entry| entry.0 == replay) {
-                session.m3.push((replay, nonce, frame.to_vec()));
+            let answered = replay
+                .checked_sub(1)
+                .and_then(|replay| session.m2.get(&replay))
+                .cloned();
+            if let Some((station_nonce, frame)) = answered {
+                session.pair(nonce, station_nonce, frame, 2);
+            }
+            session.m3.insert(replay, nonce);
+        }
+        (false, true, false, true) if crackable(frame, nonce) => {
+            if let Some(access_point_nonce) = session.m3.get(&replay).copied() {
+                session.pair(access_point_nonce, nonce, frame.to_vec(), 5);
+            } else if let Some(access_point_nonce) = replay
+                .checked_sub(1)
+                .and_then(|replay| session.m1.get(&replay).copied())
+            {
+                session.pair(access_point_nonce, nonce, frame.to_vec(), 1);
             }
         }
-        (false, true, false, true) => session.m4.push((replay, frame.to_vec())),
         _ => {}
     }
 }
@@ -718,79 +774,37 @@ fn pmkid_values(capture: &Capture) -> Vec<PmkidRecord> {
     records.into_iter().collect()
 }
 
-fn mic(frame: &[u8]) -> Option<[u8; 16]> {
-    frame.get(81..97)?.try_into().ok()
-}
-
-fn eapol_values(capture: &Capture) -> Vec<EapolRecord> {
-    let mut records = BTreeSet::new();
+fn eapol_values(capture: &Capture) -> Vec<WpaPmkid> {
+    let mut values = Vec::new();
     for ((access_point, station), session) in &capture.sessions {
-        if !capture.essids.contains_key(access_point) {
+        let Some(essid) = capture.essids.get(access_point) else {
             continue;
-        }
-        let mut frames = Vec::new();
-        for (replay, frame) in &session.m2 {
-            if let Some((_, nonce)) = session.m1.iter().find(|entry| entry.0 == *replay) {
-                frames.push((*nonce, frame, 0));
-            }
-            for (m3_replay, nonce, _) in &session.m3 {
-                if m3_replay == replay {
-                    frames.push((*nonce, frame, 2));
-                }
-            }
-        }
-        for (replay, frame) in &session.m4 {
-            if let Some((_, nonce)) = session.m1.iter().find(|entry| entry.0 == *replay) {
-                frames.push((*nonce, frame, 1));
-            }
-            for (m3_replay, nonce, _) in &session.m3 {
-                if m3_replay == replay {
-                    frames.push((*nonce, frame, 4));
-                }
-            }
-        }
-        for (_, nonce, frame) in &session.m3 {
-            frames.push((*nonce, frame, 3));
-        }
-        for (nonce, frame, pair) in frames {
-            if let Some(mic) = mic(frame) {
-                records.insert((*access_point, *station, mic, nonce, frame.clone(), pair));
-            }
+        };
+        for (handshake, pair) in &session.handshakes {
+            let mut frame = handshake.frame.clone();
+            let mut mic = [0; 16];
+            mic.swap_with_slice(&mut frame[FRAME_MIC]);
+            values.push(WpaPmkid {
+                kind: KIND_EAPOL,
+                access_point_nonce: Some(handshake.access_point_nonce),
+                station_nonce: Some(handshake.station_nonce),
+                eapol: Some(frame),
+                message_pair: Some(*pair),
+                ..WpaPmkid::from_pmkid(mic, *access_point, *station, essid.clone())
+            });
         }
     }
-    records.into_iter().collect()
+    values
 }
 
 fn build(capture: &Capture) -> Vec<WpaPmkid> {
-    let mut values = Vec::new();
-    for (access_point, station, pmkid, essid) in pmkid_values(capture) {
-        values.push(WpaPmkid {
-            kind: KIND_PMKID.to_owned(),
-            pmkid,
-            access_point,
-            station,
-            essid,
-            extras: "**".to_owned(),
-        });
-    }
-    for (access_point, station, mic, nonce, frame, pair) in eapol_values(capture) {
-        let Some(essid) = capture.essids.get(&access_point) else {
-            continue;
-        };
-        values.push(WpaPmkid {
-            kind: KIND_EAPOL.to_owned(),
-            pmkid: mic,
-            access_point,
-            station,
-            essid: essid.clone(),
-            extras: format!(
-                "{}*{}*{:02x}",
-                crate::format::hex(nonce),
-                crate::format::hex(&frame),
-                pair
-            ),
-        });
-    }
+    let mut values: Vec<_> = pmkid_values(capture)
+        .into_iter()
+        .map(|(access_point, station, pmkid, essid)| {
+            WpaPmkid::from_pmkid(pmkid, access_point, station, essid)
+        })
+        .collect();
+    values.extend(eapol_values(capture));
     values
 }
 

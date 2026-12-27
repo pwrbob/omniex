@@ -197,6 +197,72 @@ fn wpa_extractors_scan_every_handshake() {
     assert_eq!(values, expected);
 }
 
+/// Offsets of the EAPOL-Key frames in a pcap file, after the LLC header.
+fn eapol_frames(bytes: &[u8]) -> Vec<usize> {
+    bytes
+        .windows(4)
+        .enumerate()
+        .filter(|(_, window)| *window == [0x88, 0x8e, 0x02, 0x03])
+        .map(|(index, _)| index + 2)
+        .collect()
+}
+
+#[test]
+fn wpa_handshake_frames_have_their_mic_zeroed() {
+    let bytes = std::fs::read(fixture("wpa-pmkid", "eapol.pcap")).unwrap();
+    let message2 = eapol_frames(&bytes)[1];
+    let line = expected("wpa-pmkid", "eapol.hash");
+    let fields: Vec<&str> = line.split('*').collect();
+    let mic = &bytes[message2 + 81..message2 + 97];
+    assert_eq!(fields[2], omniex::format::hex(mic));
+    assert_eq!(&fields[7][162..194], "0".repeat(32));
+}
+
+#[test]
+fn wpa_messages_pair_by_replay_counter() {
+    let original = std::fs::read(fixture("wpa-pmkid", "eapol.pcap")).unwrap();
+    let frames = eapol_frames(&original);
+    assert_eq!(frames.len(), 4);
+    let extract = |bytes: Vec<u8>| {
+        extract::by_slug("wpa-pmkid")
+            .unwrap()
+            .extract(&Artifact::from_bytes("wpa.cap", bytes))
+            .map(|values| {
+                values
+                    .iter()
+                    .map(|value| value.render(&RenderOptions::default()).unwrap())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    let hide = |bytes: &mut Vec<u8>, message: usize| bytes[frames[message - 1] + 1] = 0;
+    let line = expected("wpa-pmkid", "eapol.hash");
+    let stem = line.strip_suffix("00").unwrap();
+
+    let mut bytes = original.clone();
+    hide(&mut bytes, 1);
+    assert_eq!(extract(bytes), [format!("{stem}02")]);
+
+    // Message 4 without a station nonce is no use on its own.
+    let mut bytes = original.clone();
+    hide(&mut bytes, 2);
+    assert!(extract(bytes.clone()).is_empty());
+
+    bytes[frames[3] + 17..frames[3] + 49].fill(7);
+    let values = extract(bytes.clone());
+    assert_eq!(values.len(), 1);
+    assert!(values[0].ends_with("*05"));
+    hide(&mut bytes, 3);
+    let values = extract(bytes);
+    assert_eq!(values.len(), 1);
+    assert!(values[0].ends_with("*01"));
+
+    // A counter that matches neither message 1 nor message 3.
+    let mut bytes = original;
+    bytes[frames[1] + 16] = 9;
+    assert!(extract(bytes).is_empty());
+}
+
 #[test]
 fn kerberos_extractors_match_their_fixtures() {
     assert_eq!(
