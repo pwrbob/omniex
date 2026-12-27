@@ -78,7 +78,7 @@ impl Extractor for AdxcryptExtractor {
         }
         Ok(pairs
             .into_iter()
-            .map(|(_, hash)| Box::new(Adxcrypt { payload: hash }) as Box<dyn HashValue>)
+            .map(|(_, hash)| Box::new(Adxcrypt { digest: hash }) as Box<dyn HashValue>)
             .collect())
     }
 }

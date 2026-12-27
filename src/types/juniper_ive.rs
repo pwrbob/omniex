@@ -1,9 +1,9 @@
-//! Juniper IVE, rendered as a single standard base64 blob.
+//! Juniper IVE passwords, rendered as base64 of an IV and ciphertext.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
-/// Juniper IVE password hash.
+/// Juniper IVE password, an md5crypt hash encrypted with a fixed AES key.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "Juniper IVE",
@@ -11,9 +11,13 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     hashcat = [501],
 )]
 pub struct JuniperIve {
-    /// Base64 ciphertext blob
-    #[field(role = ciphertext, encoding = ascii)]
-    pub signature: String,
+    /// IV and format header
+    #[field(role = iv, encoding = hex)]
+    pub iv: [u8; 12],
+
+    /// Encrypted md5crypt hash
+    #[field(role = ciphertext, encoding = hex)]
+    pub ciphertext: [u8; 64],
 }
 
 impl Parse for JuniperIve {
@@ -21,24 +25,19 @@ impl Parse for JuniperIve {
         if input.is_empty() {
             return Err(parse::empty());
         }
-
-        let decoded = parse::decode_base64(input, 0)?;
-        if decoded.len() != 76 {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                0,
-                "Juniper IVE blob must decode to 76 bytes",
-            ));
-        }
-
-        Ok(Self {
-            signature: input.to_owned(),
-        })
+        let data: [u8; 76] = parse::decode_base64_field(input, 0, "encrypted hash")?;
+        let mut value = Self {
+            iv: [0; 12],
+            ciphertext: [0; 64],
+        };
+        value.iv.copy_from_slice(&data[..12]);
+        value.ciphertext.copy_from_slice(&data[12..]);
+        Ok(value)
     }
 }
 
 impl Render for JuniperIve {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        self.signature.clone()
+        crate::format::base64([&self.iv[..], &self.ciphertext].concat())
     }
 }

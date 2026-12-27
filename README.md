@@ -16,9 +16,9 @@ that understands both hashcat and John the Ripper serializations.
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
-![extractor formats](https://img.shields.io/badge/extractor_formats-209%2F209-8957e5)
-![exact extractors](https://img.shields.io/badge/exact_extractors-184%2F235-8957e5)
-![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
+![extractor formats](https://img.shields.io/badge/extractor_formats-206%2F206-8957e5)
+![exact extractors](https://img.shields.io/badge/exact_extractors-178%2F229-8957e5)
+![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_619_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
 that describes a hash is implemented, and every artifact format on the
@@ -26,10 +26,10 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 [`EXTRACTION.md`](EXTRACTION.md); hash type and mode coverage is enforced by the
 registry and its conformance vectors.
 
-- Over 480 hash types covering 720 hashcat modes and 293 John labels.
-- 235 extractors for 209 artifact formats, 184 of which recognise their input
+- Over 470 hash types covering 720 hashcat modes and 293 John labels.
+- 229 extractors for 206 artifact formats, 178 of which recognise their input
   without being told the type.
-- 623 pinned external files across 65 formats extracted in CI from 23 upstream
+- 619 pinned external files across 65 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
 - One struct per logical hash type, so parsing, rendering, describing, and
   extracting agree by construction.
@@ -406,10 +406,10 @@ Registered extractors and their supported serializations are documented in
 | Windows | 7 |
 | Unix and directory credentials | 11 |
 | Apple and macOS | 11 |
-| Disk and filesystem encryption | 23 |
+| Disk and filesystem encryption | 21 |
 | Archives and documents | 15 |
 | Keys and certificate containers | 8 |
-| Password managers | 23 |
+| Password managers | 22 |
 | Browsers | 3 |
 | Wallets and cryptocurrency stores | 24 |
 | Mobile and application stores | 10 |
@@ -558,7 +558,7 @@ checked against that command in CI.
 | `salted-md5` | Salted MD5 | 10, 11, 12, 20, 21, 23, 24, 30, 40, 2611, 2630, 2711, 2811, 3610, 3710, 3800, 3910, 4010, 4110, 4410, 4420, 4430 | - |
 | `sha1` | SHA1 | 100, 170, 300, 4500, 4700 | `Raw-SHA1, Raw-SHA1-Linkedin` |
 | `salted-sha1` | Salted SHA1 | 110, 120, 121, 130, 140, 4510, 4520, 4521, 4522, 4710, 4711, 4900, 5000 | - |
-| `oracle-sha1` | Oracle 11g SHA1 | 112 | - |
+| `oracle-sha1` | Oracle 11g SHA1 | 112 | `oracle11` |
 | `ldap-sha1` | LDAP SHA1 (Base64) | 101 | - |
 | `ldap-ssha1` | LDAP SSHA1 (Base64) | 111 | `Salted-SHA1` |
 | `macos-sha1` | macOS SHA1 | 122 | `xsha` |
@@ -596,20 +596,20 @@ checked against that command in CI.
 | `cisco-asa` | Cisco-ASA MD5 | 2410 | `asa-md5` |
 | `phps` | PHPS | 2612 | `PHPS, PHPS2` |
 | `lm` | LM | 3000 | `LM` |
-| `oracle-h` | Oracle H | 3100 | - |
+| `oracle-h` | Oracle H | 3100 | `oracle` |
 | `bcrypt` | bcrypt | 3200, 33800, 30600, 75000, 79000 | `bcrypt` |
 | `sunmd5` | SunMD5 | 3300 | `SunMD5` |
 | `racf` | RACF | 8500 | `RACF` |
 | `as400-des` | AS/400 DES | 8501 | `as400-des` |
 | `scrypt` | scrypt | 8900, 70100, 70200 | `scrypt` |
-| `racf-kdfaes` | RACF KDFAES | 14200 | - |
+| `racf-kdfaes` | RACF KDFAES | 14200 | `RACF-KDFAES` |
 | `linux-cryptoapi` | Linux Kernel Crypto API (2.4) | 14500 | - |
 | `apple-secure-notes` | Apple Secure Notes | 16200 | `notes` |
 | `electrum` | Electrum Wallet | 16600, 21700, 21800 | `electrum, electrum-modern-opencl` |
 | `telegram` | Telegram | 22301, 22600, 24500 | `telegram` |
 | `multibit` | MultiBit Classic .key (MD5) | 22500 | `multibit` |
 | `sqlcipher` | SQLCipher | 24600 | - |
-| `vmware-vmx` | VMware VMX | 27400 | - |
+| `vmware-vmx` | VMware VMX | 27400 | `vmx` |
 | `aws-sigv4` | Amazon AWS Signature Version 4 | 28700 | - |
 | `radmin3` | Radmin3 | 29200 | - |
 | `wpa-pmkid-legacy` | WPA-PMKID (legacy) | 16800, 16801 | - |
@@ -620,7 +620,7 @@ checked against that command in CI.
 | `solarwinds` | SolarWinds Orion | 21500, 21501 | `solarwinds` |
 | `snmpv3` | SNMPv3 HMAC | 25000, 25100, 25200, 26700, 26800, 26900, 27300 | `SNMP` |
 | `bitcoin-wif` | Bitcoin WIF private key | 28501, 28502, 28503, 28504, 28505, 28506, 30901, 30902, 30903, 30904, 30905, 30906 | - |
-| `virtualbox` | VirtualBox | 27500, 27600 | - |
+| `virtualbox` | VirtualBox | 27500, 27600 | `vdi` |
 | `truecrypt` | TrueCrypt | 29311, 29312, 29313, 29321, 29322, 29323, 29331, 29332, 29333, 29341, 29342, 29343 | `tc_ripemd160, tc_ripemd160boot, tc_sha512, tc_whirlpool, tc_aes_xts, TrueCrypt-opencl` |
 | `truecrypt-legacy` | TrueCrypt (legacy) | 6211, 6212, 6213, 6221, 6222, 6223, 6231, 6232, 6233, 6241, 6242, 6243 | - |
 | `veracrypt` | VeraCrypt | 29411, 29412, 29413, 29421, 29422, 29423, 29431, 29432, 29433, 29441, 29442, 29443, 29451, 29452, 29453, 29461, 29462, 29463, 29471, 29472, 29473, 29481, 29482, 29483, 29491, 29492, 29493 | - |
@@ -637,15 +637,16 @@ checked against that command in CI.
 | `jks-private-key` | JKS Java Key Store Private Keys (SHA1) | 15500 | - |
 | `ethereum-presale` | Ethereum Pre-Sale Wallet, PBKDF2-HMAC-SHA256 | 16300 | `ethereum-presale-opencl` |
 | `multibit-wallet` | MultiBit Classic .wallet (scrypt) | 27700 | - |
-| `pem-private-key` | PKCS#8 Private Keys | 24410, 24420 | - |
-| `pkcs12` | PKCS#12 | 24430, 24440 | - |
-| `onepassword-agile` | 1Password, agilekeychain | 6600 | - |
-| `onepassword-cloud` | 1Password, cloudkeychain | 8200 | - |
+| `pem-private-key` | PKCS#8 Private Keys | 24410, 24420 | `PEM` |
+| `pkcs12` | PKCS#12 | 24430, 24440 | `pfx` |
+| `onepassword-agile` | 1Password, agilekeychain | 6600 | `agilekeychain` |
+| `onepassword-cloud` | 1Password, cloudkeychain | 8200 | `cloudkeychain` |
 | `lastpass` | LastPass | 6800 | - |
 | `lotus5` | Lotus Notes/Domino 5 | 8600 | `lotus5` |
 | `iwork` | Apple iWork | 23300 | `iwork` |
 | `windows-hello` | Windows Hello PIN/Password | 28100 | - |
-| `lotus-notes` | Lotus Notes/Domino 6/8 | 8700, 9100 | - |
+| `lotus6` | Lotus Notes/Domino 6 | 8700 | `dominosec` |
+| `lotus8` | Lotus Notes/Domino 8 | 9100 | `dominosec8` |
 | `axcrypt1` | AxCrypt 1 | 13200 | `AxCrypt` |
 | `axcrypt-sha1` | AxCrypt 1 in-memory SHA1 | 13300 | `Raw-SHA1-AxCrypt` |
 | `bestcrypt-volume` | BestCrypt Volume Encryption | 23900, 24000 | `BestCryptVE4` |
@@ -680,7 +681,7 @@ checked against that command in CI.
 | `dane-sha256` | DANE RFC7929/RFC8162 SHA2-256 | 30420 | - |
 | `md5-sha1-md5-nested` | md5(sha1(md5($pass))) | 32800 | - |
 | `grub2` | GRUB 2 | 40019 | - |
-| `oracle-t` | Oracle T: Type | 40036 | - |
+| `oracle-t` | Oracle T: Type | 40036 | `Oracle12C` |
 | `azure-sync` | MS-AzureSync | 40037 | `AzureAD` |
 | `shiro-sha512` | Apache Shiro 1 SHA-512 | 40035 | - |
 | `huawei-h6` | Huawei Comware $h$6$ | 40002 | `h3c` |
@@ -702,7 +703,7 @@ checked against that command in CI.
 | `microsoft-online` | Microsoft Online Account | 33700 | - |
 | `wordpress-bcrypt` | WordPress bcrypt(hmac-sha384) | 35500 | - |
 | `gost12512crypt` | gost12512crypt | 35600 | `streebog512crypt` |
-| `mega` | mega.nz | 33400 | - |
+| `mega` | MEGA password-protected link | 33400 | - |
 | `kwallet` | KDE KWallet | 36400, 36410 | `kwallet` |
 | `racf-passphrase` | RACF DES Passphrase | 37400 | - |
 | `racf-kdfaes-passphrase` | RACF KDFAES Passphrase | 37500 | - |
@@ -748,9 +749,6 @@ checked against that command in CI.
 | `lpcli` | LastPass CLI | - | `lpcli` |
 | `mongodb-legacy` | MongoDB legacy | - | `MongoDB` |
 | `money` | Money | - | `money` |
-| `oracle-legacy` | Oracle legacy | - | `oracle` |
-| `oracle11` | Oracle 11 | - | `oracle11` |
-| `oracle12c` | Oracle 12c | - | `Oracle12C` |
 | `osc` | OSC | - | `osc` |
 | `pwsafe` | Password Safe | - | `pwsafe` |
 | `radius` | RADIUS | - | `radius` |
@@ -787,16 +785,14 @@ checked against that command in CI.
 | `putty` | PuTTY | - | `PuTTY` |
 | `sybase-prop` | Sybase-PROP | - | `Sybase-PROP` |
 | `tezos` | Tezos | - | `tezos` |
-| `vdi` | VDI | - | `vdi` |
-| `keystore` | Keystore | - | `keystore` |
+| `keystore` | Java KeyStore (JKS) | - | `keystore` |
 | `chap` | CHAP | - | `chap` |
 | `cardano-byron` | Cardano Byron secret key | - | `cardano` |
-| `dmd5` | SASL DIGEST-MD5 | - | `dmd5` |
 | `eigrp` | EIGRP | - | `eigrp` |
-| `hdaa` | HDAA | - | `hdaa` |
+| `hdaa` | HTTP digest access authentication (MD5) | - | `hdaa` |
 | `hsrp` | HSRP | - | `hsrp` |
 | `krb4` | Kerberos 4 | - | `krb4` |
-| `krb5-legacy` | Kerberos 5 legacy | - | `krb5` |
+| `krb5-legacy` | Kerberos 5 TGT (DES3) | - | `krb5` |
 | `rakp` | RAKP | - | `RAKP-MD5, RAKP-SHA1, RAKP-SHA256` |
 | `wowsrp` | WoWSRP | - | `WoWSRP` |
 | `andotp` | andOTP | - | `andOTP` |
@@ -808,35 +804,27 @@ checked against that command in CI.
 | `encfs` | EncFS | - | `EncFS` |
 | `enpass` | Enpass | - | `enpass` |
 | `keplr` | Keplr | - | `keplr` |
-| `keyring` | Keyring | - | `keyring` |
-| `agilekeychain` | agilekeychain | - | `agilekeychain` |
+| `keyring` | GNOME Keyring | - | `keyring` |
 | `armory` | Armory | - | `armory` |
 | `formspring` | FormSpring | - | `FormSpring` |
 | `gost94crypt` | gost94crypt | - | `gost94crypt` |
 | `iterated-sha256` | Iterated-SHA256 | - | `Iterated-SHA256` |
 | `lotus85` | Lotus Notes 8.5 | - | `lotus85` |
 | `po` | PO | - | `po` |
-| `cloudkeychain` | cloudkeychain | - | `cloudkeychain` |
 | `bestcrypt-container` | BestCrypt container | - | `BestCrypt` |
 | `bitshares-v2` | BitShares 2 wallet | - | `bitshares` |
 | `bitwarden-encrypted-key` | Bitwarden encrypted key | - | `Bitwarden` |
 | `django-scrypt` | django-scrypt | - | `django-scrypt` |
 | `apple-dmg-v1` | Apple DMG (header v1) | - | `dmg` |
 | `apple-dmg-v2-3des` | Apple DMG (header v2, 3DES key blob) | - | `dmg` |
-| `dominosec` | dominosec | - | `dominosec` |
-| `dominosec8` | dominosec8 | - | `dominosec8` |
 | `mschapv2` | MSCHAPv2 | - | `mschapv2-naive, MSCHAPv2` |
-| `ospf` | ospf | - | `ospf` |
+| `ospf` | OSPF HMAC-SHA authentication | - | `ospf` |
 | `padlock` | Padlock | - | `Padlock` |
 | `palshop` | Palshop | - | `Palshop` |
-| `pkcs8-pbes2` | PKCS#8 PBES2 | - | `PEM` |
-| `pfx` | pfx | - | `pfx` |
-| `racf-kdfaes-legacy` | RACF-KDFAES legacy | - | `RACF-KDFAES` |
 | `restic` | restic | - | `restic` |
-| `rsvp` | rsvp | - | `rsvp` |
-| `siemens-s7` | Siemens-S7 | - | `Siemens-S7` |
+| `rsvp` | RSVP | - | `rsvp` |
+| `siemens-s7` | Siemens S7 | - | `Siemens-S7` |
 | `streebog256crypt` | streebog256crypt | - | `streebog256crypt` |
-| `vmx-keysafe` | VMX keySafe | - | `vmx` |
 | `signal` | Signal | - | `Signal` |
 | `sl3` | SL3 | - | `SL3` |
 | `vtp` | VTP | - | `vtp` |
@@ -979,7 +967,7 @@ checked against that command in CI.
 | `cram-md5-dovecot` | CRAM-MD5 Dovecot | 16400 | - |
 | `tacacs-plus` | TACACS+ | 16100 | `tacacs-plus` |
 | `pop3-apop` | POP3 APOP | 37601 | - |
-| `sasl-digest-md5` | SASL DIGEST-MD5 | 37600 | - |
+| `sasl-digest-md5` | SASL DIGEST-MD5 | 37600 | `dmd5` |
 | `ospf-md5` | OSPFv2/RIPv2 MD5 authentication | 40001 | - |
 | `mysql-caching-sha2` | MySQL caching_sha2_password challenge-response | 40006 | - |
 | `coldfusion10` | ColdFusion 10+ | 12600 | - |

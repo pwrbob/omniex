@@ -1,38 +1,56 @@
-//! Sybase-PROP hashes, rendered as `0x<digest>`.
+//! Sybase ASE proprietary hashes, rendered as `0x<seed><marker><digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
-/// Sybase-PROP hashes.
+/// Sybase ASE proprietary hash (FEAL-8).
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "Sybase-PROP", slug = "sybase-prop", hashcat = [], john = ["Sybase-PROP"])]
+#[hash(
+    name = "Sybase-PROP",
+    slug = "sybase-prop",
+    hashcat = [],
+    john = ["Sybase-PROP"],
+)]
 pub struct SybaseProp {
-    /// Hexadecimal digest
-    #[field(role = digest, encoding = ascii)]
-    pub digest: String,
+    /// Seed byte
+    #[field(role = salt, encoding = decimal)]
+    pub seed: u8,
+
+    /// Byte after the seed (5 in known hashes)
+    #[field(role = other, encoding = decimal)]
+    pub marker: u8,
+
+    /// 28-byte digest
+    #[field(role = digest, encoding = hex)]
+    pub digest: [u8; 28],
 }
+
+const TAG: &str = "0x";
 
 impl Parse for SybaseProp {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        let rest = parse::strip_prefix(input, "0x", 0)?;
-        if rest.is_empty() {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                2,
-                "missing Sybase-PROP digest",
-            ));
-        }
+        let text = parse::strip_prefix(input, TAG, 0)?;
+        let bytes: [u8; 30] = parse::decode_hex_field(text, TAG.len(), "hash")?;
+        let mut digest = [0; 28];
+        digest.copy_from_slice(&bytes[2..]);
         Ok(Self {
-            digest: rest.to_owned(),
+            seed: bytes[0],
+            marker: bytes[1],
+            digest,
         })
     }
 }
 
 impl Render for SybaseProp {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!("0x{}", self.digest)
+        format!(
+            "{TAG}{:02x}{:02x}{}",
+            self.seed,
+            self.marker,
+            crate::format::hex(self.digest)
+        )
     }
 }

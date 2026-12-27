@@ -34,6 +34,7 @@ fn sql_extractors_find_their_hash_types() {
         ("mssql-2025", Tool::Hashcat),
         ("scram-sha256", Tool::Hashcat),
         ("oracle-h", Tool::Hashcat),
+        ("oracle-sha1", Tool::Hashcat),
         ("oracle-t", Tool::Hashcat),
     ] {
         let extractor = extract::by_slug(slug).expect("SQL extractor");
@@ -91,6 +92,7 @@ fn sql_extractors_reject_unrelated_text() {
         "mssql-2025",
         "scram-sha256",
         "oracle-h",
+        "oracle-sha1",
         "oracle-t",
     ] {
         let extractor = extract::by_slug(slug).expect("SQL extractor");

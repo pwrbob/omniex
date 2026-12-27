@@ -457,10 +457,12 @@ fn show_reports_one_type_without_a_hash() {
         .assert()
         .success()
         .stdout(predicate::str::contains("Oracle H (oracle-h)"))
-        .stdout(predicate::str::contains("Hashcat: 3100 / John: -"))
+        .stdout(predicate::str::contains("Hashcat: 3100 / John: oracle"))
         .stdout(predicate::str::contains("digest"))
         .stdout(predicate::str::contains("salt"))
-        .stdout(predicate::str::contains("Decimal salt"));
+        .stdout(predicate::str::contains(
+            "User name (at most 30 characters)",
+        ));
 }
 
 #[test]
@@ -476,7 +478,7 @@ fn show_json_is_one_descriptor_object() {
     assert_eq!(value["slug"], "oracle-h");
     assert_eq!(value["hashcat"], serde_json::json!([3100]));
     assert_eq!(value["fields"][0]["name"], "digest");
-    assert_eq!(value["fields"][1]["name"], "salt");
+    assert_eq!(value["fields"][1]["name"], "username");
 }
 
 #[test]

@@ -23,11 +23,11 @@ impl Parse for DahuaMd5 {
             return Err(parse::empty());
         }
         let input = input.strip_prefix("$dahua$").unwrap_or(input);
-        if input.len() != 8 {
+        if input.len() != 8 || !input.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
                 input.len(),
-                "Dahua Authentication MD5 digests are eight characters",
+                "Dahua Authentication MD5 digests are 8 letters and digits",
             ));
         }
         Ok(Self {

@@ -1,38 +1,66 @@
-//! ospf hashes, rendered as the serialized hash payload.
+//! OSPF HMAC authentication, rendered as `$ospf$<algorithm>$<packet>$<digest>`.
 
-use crate::parse;
+use crate::parse::FieldReader;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
-/// ospf hashes.
+/// OSPF packet authenticated with an HMAC (RFC 5709).
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "ospf", slug = "ospf", hashcat = [], john = ["ospf"])]
-pub struct OspfJohn {
-    /// Serialized hash payload
-    #[field(role = other, encoding = ascii)]
-    pub data: String,
+#[hash(
+    name = "OSPF HMAC-SHA authentication",
+    slug = "ospf",
+    hashcat = [],
+    john = ["ospf"],
+)]
+pub struct Ospf {
+    /// HMAC digest: 1 (SHA1), 2 (SHA256), 3 (SHA384) or 4 (SHA512)
+    #[field(role = other, encoding = decimal)]
+    pub algorithm: u8,
+
+    /// Authenticated packet (at most 1564 bytes)
+    #[field(role = salt, encoding = hex)]
+    pub packet: Vec<u8>,
+
+    /// Digest (20, 32, 48 or 64 bytes)
+    #[field(role = digest, encoding = hex)]
+    pub digest: Vec<u8>,
 }
 
-impl Parse for OspfJohn {
+const TAG: &str = "$ospf$";
+const MAX_PACKET: usize = 1564;
+
+impl Parse for Ospf {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$ospf$", 0)?;
-        if rest.is_empty() {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                0,
-                "missing hash payload",
-            ));
-        }
-        Ok(Self {
-            data: rest.to_owned(),
-        })
+        let mut fields = FieldReader::new(input, TAG, '$')?;
+        let algorithm = fields.decimal("algorithm")?;
+        let length = match algorithm {
+            1 => 20,
+            2 => 32,
+            3 => 48,
+            4 => 64,
+            _ => {
+                return Err(fields.error(
+                    ParseErrorKind::InvalidCharacter,
+                    "algorithm must be 1, 2, 3 or 4",
+                ));
+            }
+        };
+        let value = Self {
+            algorithm,
+            packet: fields.hex("packet", MAX_PACKET)?,
+            digest: fields.hex_of_length("digest", length, length)?,
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
-impl Render for OspfJohn {
+impl Render for Ospf {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!("$ospf${}", self.data)
+        format!(
+            "{TAG}{}${}${}",
+            self.algorithm,
+            crate::format::hex(&self.packet),
+            crate::format::hex(&self.digest)
+        )
     }
 }

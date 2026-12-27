@@ -7,6 +7,45 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- VirtualBox and VMware: `vdi` is merged into `virtualbox` and `vmx-keysafe`
+  into `vmware-vmx`. Both convert John's line to hashcat's, and VirtualBox
+  converts back too.
+- Bitcoin addresses: `bitcoin-wif` and `bip39` check the address checksum,
+  and `bitcoin-wif` offers only the hashcat modes for the kind of address.
+  `bip39` checks its derivation path; the address field is now `target`.
+- `cisco-ios4` refused digests with a `.`, because it read them as standard
+  base64. The Dashlane extractor refuses vaults without the `KWC3` marker,
+  which John does not load.
+- RACF: `racf-kdfaes-legacy` is merged into `racf-kdfaes`, and both KDFAES
+  types show the memory and repetition factors.
+- `sm3crypt` read its digest as standard base64 and refused one with a `.`.
+  It and the GOST crypt types accept an explicit round count.
+- Oracle: `oracle-legacy`, `oracle11` and `oracle12c` are merged into
+  `oracle-h`, `oracle-sha1` and `oracle-t`, which convert between the tools.
+  The salt of `oracle-h` is the user name; it was limited to digits, which no
+  real hash has. One extractor per type finds them in SQL dumps and exports.
+- PKCS#12 and PKCS#8: `pfx` is merged into `pkcs12` and `pkcs8-pbes2` into
+  `pem-private-key`, for both tools. The key extractor reads 3DES keys and
+  salts of 8 to 32 bytes for hashcat too. It no longer writes John lines for
+  keys derived with HMAC-SHA224, SHA256, SHA384 or SHA512, which John does not
+  load; those with SHA256 are extracted for hashcat.
+- Types whose hash was one opaque string now hold typed fields and check them
+  as the tools do: HTTP digest access authentication (`hdaa`), EncFS, Enpass,
+  EIGRP, django-scrypt, fscrypt, GELI, Keplr, GNOME Keyring, Java keystores,
+  Monero, the Kerberos `krb5` ticket, MEGA links, TOTP, `openssl enc`,
+  OpenVMS, OSPF, Padlock, Palshop, PGP WDE, PuTTY, restic, RSVP, Siemens S7,
+  `streebog256crypt`, STRIP, Sybase-PROP, Tezos, BKS, Dashlane, XCA, Fernet,
+  Juniper IVE, descrypt, BSDi crypt and the yescrypt types. John's `dmd5` is merged into `sasl-digest-md5`,
+  which gains an optional authorization identity. `lotus-notes` and John's
+  `dominosec` and `dominosec8` become `lotus6` and `lotus8`, one per
+  algorithm, with the salt, iteration count and digest decoded.
+- The EIGRP extractor could panic on a truncated record, and the Enpass
+  extractor accepted files too short to be a database.
+- 1Password: `agilekeychain` is merged into `onepassword-agile` and
+  `cloudkeychain` into `onepassword-cloud`, which read and write both tools'
+  lines, so one extraction serves hashcat and John and the vault files are no
+  longer ambiguous. An agile keychain gives one hash per key. Keys without a
+  salt or of another size, which neither tool can attack, are refused.
 - SCRAM: `postgres-scram-sha256`, `mongodb-scram-sha256` and John's
   `scram-pbkdf2-sha256`, which kept its line as one string, are merged into
   `scram-sha256`, and `scram-pbkdf2-sha1-mongodb` into `mongodb-scram`. A

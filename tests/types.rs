@@ -35,7 +35,7 @@ fn every_type_describes_every_field() {
         ("mysql323", &["digest"]),
         ("phpass", &["prefix", "iterations", "salt", "digest"]),
         ("md5crypt", &["rounds", "salt", "digest"]),
-        ("juniper-ive", &["signature"]),
+        ("juniper-ive", &["iv", "ciphertext"]),
         ("juniper-screenos", &["digest", "salt"]),
         ("blake2b-512", &["digest"]),
         ("salted-blake2b-512", &["digest", "salt"]),
@@ -49,18 +49,18 @@ fn every_type_describes_every_field() {
         ("salted-sha512", &["digest", "salt"]),
         ("ldap-ssha256", &["digest", "salt"]),
         ("episerver-net4", &["salt", "digest"]),
-        ("descrypt", &["crypt"]),
+        ("descrypt", &["salt", "digest"]),
         ("apr1", &["rounds", "salt", "digest"]),
         ("ldap-ssha512", &["digest", "salt"]),
         ("macos-sha512", &["salt", "digest"]),
         ("mssql-2012", &["salt", "digest"]),
         ("sha512crypt", &["rounds", "salt", "digest"]),
         ("dcc2", &["iterations", "username", "digest"]),
-        ("cisco-pix", &["crypt"]),
+        ("cisco-pix", &["digest"]),
         ("cisco-asa", &["crypt", "salt"]),
         ("phps", &["salt", "digest"]),
         ("lm", &["digest"]),
-        ("oracle-h", &["digest", "salt"]),
+        ("oracle-h", &["digest", "username"]),
         ("bcrypt", &["prefix", "cost", "salt", "digest"]),
         ("sunmd5", &["rounds", "salt", "digest"]),
         ("mediawiki-b", &["salt", "digest"]),
@@ -88,7 +88,7 @@ fn every_type_describes_every_field() {
             "netntlmv2",
             &["username", "domain", "challenge", "nt_proof", "blob"],
         ),
-        ("cisco-ios4", &["signature"]),
+        ("cisco-ios4", &["digest"]),
         ("samsung-android", &["digest", "salt"]),
         ("ripemd", &["digest"]),
         ("whirlpool", &["digest"]),
@@ -1094,7 +1094,7 @@ fn invalid_inputs_return_stable_error_kinds() {
         ),
         (
             "sasl-digest-md5".into(),
-            "$sasl$too$few".into(),
+            "$sasl$DIGEST-MD5$realm$user".into(),
             ParseErrorKind::InvalidLength,
         ),
         (
@@ -1350,7 +1350,7 @@ fn invalid_inputs_return_stable_error_kinds() {
         (
             "fernet".into(),
             "short".into(),
-            ParseErrorKind::InvalidLength,
+            ParseErrorKind::InvalidBase64,
         ),
         (
             "cisco-ios9".into(),
@@ -1651,7 +1651,8 @@ fn structured_fields_are_decoded_not_kept_as_whole_strings() {
     assert_eq!(&hmail.salt, b"8fe7ca");
 
     let descrypt = omniex::types::DesCrypt::parse("24leDr0hHfb3A", &opts).unwrap();
-    assert_eq!(descrypt.crypt, "24leDr0hHfb3A");
+    assert_eq!(descrypt.salt, "24");
+    assert_eq!(descrypt.digest, "leDr0hHfb3A");
 
     let apr1 = omniex::types::Apr1::parse("$apr1$62722340$zGjeAwVP2KwY6MtumUI1N/", &opts).unwrap();
     assert_eq!(apr1.salt, "62722340");
@@ -1708,7 +1709,7 @@ fn structured_fields_are_decoded_not_kept_as_whole_strings() {
     assert_eq!(dcc2.username, "6848");
 
     let pix = omniex::types::CiscoPix::parse("dRRVnUmUHXOTt9nk", &opts).unwrap();
-    assert_eq!(pix.crypt, "dRRVnUmUHXOTt9nk");
+    assert_eq!(pix.digest, "dRRVnUmUHXOTt9nk");
 
     let asa = omniex::types::CiscoAsa::parse("YjDBNr.A0AN7DA8s:4684", &opts).unwrap();
     assert_eq!(asa.salt, "4684");
@@ -2177,43 +2178,6 @@ fn fernet_rejects_invalid_binary_structure() {
             .collect::<Vec<_>>(),
     );
     assert!(Fernet::parse(&wrong_ciphertext_size, &opts).is_err());
-}
-
-#[test]
-fn john_only_serialized_types_require_their_prefix() {
-    let cases = [
-        ("agilekeychain", "$agilekeychain$"),
-        ("cloudkeychain", "$cloudkeychain$"),
-        ("django-scrypt", "scrypt$"),
-        ("dominosec", "("),
-        ("dominosec8", "("),
-        ("ospf", "$ospf$"),
-        ("padlock", "$padlock$"),
-        ("palshop", "$palshop$"),
-        ("pkcs8-pbes2", "$PEM$"),
-        ("pfx", "$pfxng$"),
-        ("racf-kdfaes-legacy", "$racf$"),
-        ("restic", "$restic$"),
-        ("rsvp", "$rsvp$"),
-        ("siemens-s7", "$siemens-s7$"),
-        ("streebog256crypt", "$gost12256hash$"),
-        ("vmx-keysafe", "$vmx$"),
-    ];
-
-    for (slug, prefix) in cases {
-        let descriptor = registry::by_slug(slug).expect("registered");
-        for input in ["", "not-a-hash"] {
-            assert!(
-                registry::parse(descriptor, input, &ParseOptions::default()).is_err(),
-                "`{slug}` accepted `{input}`"
-            );
-        }
-        let value = format!("{prefix}payload");
-        assert!(
-            registry::parse(descriptor, &value, &ParseOptions::default()).is_ok(),
-            "`{slug}` rejected `{value}`"
-        );
-    }
 }
 
 #[test]
@@ -3606,4 +3570,516 @@ fn xmpp_scram_is_offered_only_where_the_salt_fits() {
     assert_eq!(parse(64).unwrap().modes().len(), 2);
     assert_eq!(parse(65).unwrap().modes(), vec![Mode::Hashcat(40052)]);
     assert!(parse(257).is_err());
+}
+
+/// Lines John or hashcat would refuse, checked per type.
+#[test]
+fn typed_john_formats_check_their_fields() {
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    let cases: Vec<(&str, String, Vec<String>)> = vec![
+        (
+            "sasl-digest-md5",
+            format!(
+                "$DIGEST-MD5$user$realm$nonce$imap/host$cnonce$00000001$auth$authzid${}",
+                hex(16)
+            ),
+            vec![
+                format!(
+                    "$DIGEST-MD5$user$realm$nonce$imap/host$cnonce$00000001$other${}",
+                    hex(16)
+                ),
+                format!(
+                    "$DIGEST-MD5$user$realm$nonce$imap/host$cnonce$00000001$auth${}",
+                    hex(15)
+                ),
+                format!(
+                    "$DIGEST-MD5$user$realm$nonce$imap/host$cnonce$1x$auth${}",
+                    hex(16)
+                ),
+                format!(
+                    "$DIGEST-MD5$user$realm$nonce$cnonce$00000001$auth${}",
+                    hex(16)
+                ),
+            ],
+        ),
+        (
+            "hdaa",
+            format!(
+                "$response${}$user$realm$GET$/$nonce$00000001$cnonce$auth",
+                hex(16)
+            ),
+            vec![
+                format!("$response${}$user$realm$GET$/", hex(16)),
+                format!("$response${}$user$realm$GET$/$nonce$00000001", hex(16)),
+                format!(
+                    "$response${}$user$realm$GET$/$nonce$1$cnonce$auth$more",
+                    hex(16)
+                ),
+                format!("$response${}$user$realm$GET$/$nonce", hex(15)),
+                format!(
+                    "$response${}${}$realm$GET$/$nonce",
+                    hex(16),
+                    "u".repeat(480)
+                ),
+            ],
+        ),
+        (
+            "encfs",
+            format!("$encfs$192*181474*0*20*{}*44*{}", hex(20), hex(44)),
+            vec![
+                format!("$encfs$64*181474*0*20*{}*44*{}", hex(20), hex(44)),
+                format!("$encfs$320*181474*0*20*{}*44*{}", hex(20), hex(44)),
+                format!("$encfs$192*181474*0*19*{}*44*{}", hex(20), hex(44)),
+                format!("$encfs$192*181474*0*41*{}*44*{}", hex(41), hex(44)),
+                format!("$encfs$192*181474*0*20*{}*129*{}", hex(20), hex(129)),
+            ],
+        ),
+        (
+            "enpass",
+            format!("$enpass$1$100000${}", hex(1024)),
+            vec![
+                format!("$enpass$2$100000${}", hex(1024)),
+                format!("$enpass$1$0${}", hex(1024)),
+                format!("$enpass$1$100000${}", hex(1023)),
+            ],
+        ),
+        (
+            "eigrp",
+            format!("$eigrp$3${}$1${}$1$10.0.0.1${}", hex(40), hex(12), hex(32)),
+            vec![
+                format!("$eigrp$1${}$0$x${}", hex(40), hex(16)),
+                format!("$eigrp$2${}$2$x${}", hex(40), hex(16)),
+                format!("$eigrp$2${}$0$x${}", hex(1025), hex(16)),
+                format!("$eigrp$2${}$0$x${}", hex(40), hex(20)),
+                format!("$eigrp$2${}$0$x$1$1.1${}", hex(40), hex(16)),
+            ],
+        ),
+        (
+            "django-scrypt",
+            format!("scrypt$NBGmaGIXijJW$14$8$1$64${}==", "A".repeat(86)),
+            vec![
+                format!("scrypt${}$14$8$1$64${}==", "s".repeat(33), "A".repeat(86)),
+                format!("scrypt$salt$x$8$1$64${}==", "A".repeat(86)),
+                format!("scrypt$salt$14$8$1$32${}==", "A".repeat(86)),
+                "scrypt$salt$14$8$1$64$AAAA".to_owned(),
+            ],
+        ),
+        (
+            "lotus6",
+            "(GqnUDNNGNUz5HRoelmLU)".to_owned(),
+            vec![
+                "(HqnUDNNGNUz5HRoelmLU)".to_owned(),
+                "(GqnUDNNGNUz5HRoelmL)".to_owned(),
+                "(GqnUDNNGNUz5HRoelm*U)".to_owned(),
+                "(GqnUDNNGNUz5HRoelmLUU".to_owned(),
+            ],
+        ),
+        (
+            "lotus8",
+            "(HsjFebq0Kh9kH7aAZYc7kY30mC30mC3KmC30mCluagXrvWKj1)".to_owned(),
+            vec![
+                "(GsjFebq0Kh9kH7aAZYc7kY30mC30mC3KmC30mCluagXrvWKj1)".to_owned(),
+                "(HsjFebq0Kh9kH7aAZYc7kYzzzzzzzzzzzzzzzzluagXrvWKj1)".to_owned(),
+                "(HsjFebq0Kh9kH7aAZYc7kY30mC30mC3KmC30mCluagXrvWKj)".to_owned(),
+            ],
+        ),
+        (
+            "keplr",
+            format!("$keplr${}*{}*{}", hex(32), hex(100), hex(32)),
+            vec![
+                format!("$keplr${}*{}*{}", hex(31), hex(100), hex(32)),
+                format!("$keplr${}*{}*{}", hex(32), hex(257), hex(32)),
+                format!("$keplr${}*{}*{}", hex(32), hex(100), hex(33)),
+                format!("$keplr${}*{}", hex(32), hex(100)),
+            ],
+        ),
+        (
+            "keyring",
+            format!("$keyring${}*3221*16*0*{}", hex(8), hex(16)),
+            vec![
+                format!("$keyring${}*3221*16*0*{}", hex(7), hex(16)),
+                format!("$keyring${}*0*16*0*{}", hex(8), hex(16)),
+                format!("$keyring${}*3221*32*0*{}", hex(8), hex(16)),
+                format!("$keyring${}*3221*15*0*{}", hex(8), hex(15)),
+                format!("$keyring${}*3221*16*x*{}", hex(8), hex(16)),
+            ],
+        ),
+        (
+            "keystore",
+            format!("$keystore$0$24${}${}$1$40${}", hex(24), hex(20), hex(40)),
+            vec![
+                format!("$keystore$2$24${}${}$1$40${}", hex(24), hex(20), hex(40)),
+                format!("$keystore$0$23${}${}$1$40${}", hex(24), hex(20), hex(40)),
+                format!("$keystore$0$24${}${}$1$40${}", hex(24), hex(19), hex(40)),
+                format!("$keystore$0$24${}${}$2$40${}", hex(24), hex(20), hex(40)),
+                format!("$keystore$1$24${}${}$0$0$", hex(24), hex(20)),
+                format!("$keystore$0$24${}${}$0$4${}", hex(24), hex(20), hex(4)),
+            ],
+        ),
+        (
+            "keystore",
+            format!("$keystore$0$24${}${}$0$0$", hex(24), hex(20)),
+            vec![],
+        ),
+        (
+            "monero",
+            format!("$monero$1*{}", hex(32)),
+            vec![
+                format!("$monero$2*{}", hex(32)),
+                format!("$monero$0*{}", hex(31)),
+                format!("$monero$0*{}", hex(4097)),
+            ],
+        ),
+        (
+            "krb5-legacy",
+            format!("$krb5$user$REALM${}", hex(228)),
+            vec![
+                format!("$krb5$user$REALM${}", hex(227)),
+                format!("$krb5$$REALM${}", hex(228)),
+                format!("$krb5$user$${}", hex(228)),
+                format!(
+                    "$krb5$user$RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR${}",
+                    hex(228)
+                ),
+            ],
+        ),
+        (
+            "geli",
+            format!("$geli$0$7$22$128$0$1$256${}${}", hex(64), hex(384)),
+            vec![
+                format!("$geli$1$7$22$128$0$1$256${}${}", hex(64), hex(384)),
+                format!("$geli$0$8$22$128$0$1$256${}${}", hex(64), hex(384)),
+                format!("$geli$0$7$2$128$0$1$256${}${}", hex(64), hex(384)),
+                format!("$geli$0$7$22$192$0$1$256${}${}", hex(64), hex(384)),
+                format!("$geli$0$7$22$128$0$1$2147483648${}${}", hex(64), hex(384)),
+                format!("$geli$0$7$22$128$0$1$256${}${}", hex(63), hex(384)),
+                format!("$geli$0$7$22$128$0$1$256${}${}", hex(64), hex(383)),
+            ],
+        ),
+        (
+            "pkcs12",
+            format!("$pfxng$224$28$2048$8${}${}${}", hex(8), hex(40), hex(28)),
+            vec![
+                format!("$pfxng$2$20$2048$8${}${}${}", hex(8), hex(40), hex(20)),
+                format!("$pfxng$1$32$2048$8${}${}${}", hex(8), hex(40), hex(20)),
+                format!("$pfxng$1$20$0$8${}${}${}", hex(8), hex(40), hex(20)),
+                format!("$pfxng$1$20$2048$9${}${}${}", hex(8), hex(40), hex(20)),
+                format!("$pfxng$1$20$2048$8${}${}${}", hex(8), hex(40), hex(32)),
+                format!("$pkcs12$1$2048$8${}$39${}${}", hex(8), hex(40), hex(20)),
+            ],
+        ),
+        (
+            "pem-private-key",
+            format!("$PEM$1$1${}$2048${}$40${}", hex(8), hex(8), hex(40)),
+            vec![
+                format!("$PEM$3$1${}$2048${}$40${}", hex(8), hex(8), hex(40)),
+                format!("$PEM$1$5${}$2048${}$48${}", hex(8), hex(16), hex(48)),
+                format!("$PEM$1$1${}$2048${}$40${}", hex(8), hex(16), hex(40)),
+                format!("$PEM$1$2${}$2048${}$40${}", hex(8), hex(16), hex(40)),
+                format!("$PEM$1$1${}$2048${}$40${}", hex(7), hex(8), hex(40)),
+                format!("$PEM$1$1${}$2048${}$41${}", hex(8), hex(8), hex(40)),
+                format!("$PEM$1$1${}$2048${}$24${}", hex(8), hex(8), hex(24)),
+                format!(
+                    "$PEM$2$pbkdf2$sha512$des_ede3$1${}$2048${}$40${}",
+                    hex(8),
+                    hex(8),
+                    hex(40)
+                ),
+            ],
+        ),
+        (
+            "openssl-enc",
+            format!(
+                "$openssl$1$2$8${}${}$0$48${}$1$known $ text",
+                hex(8),
+                hex(16),
+                hex(48)
+            ),
+            vec![
+                format!("$openssl$2$0$8${}${}$1$0", hex(8), hex(16)),
+                format!("$openssl$0$3$8${}${}$1$0", hex(8), hex(16)),
+                format!("$openssl$0$0$17${}${}$1$0", hex(17), hex(16)),
+                format!("$openssl$0$0$8${}${}$1$0", hex(8), hex(33)),
+                format!("$openssl$0$0$8${}${}$2$0", hex(8), hex(16)),
+                format!("$openssl$0$0$8${}${}$0$47${}$0", hex(8), hex(16), hex(48)),
+                format!("$openssl$0$0$8${}${}$1$3$x", hex(8), hex(16)),
+                format!("$openssl$0$0$8${}${}$1", hex(8), hex(16)),
+            ],
+        ),
+        (
+            "openssl-enc",
+            format!("$openssl$0$0$8${}${}$1$2$90", hex(8), hex(16)),
+            vec![],
+        ),
+        (
+            "openvms",
+            "$V$p1UQjRZKulr-Z25g5lJ-------".to_owned(),
+            vec![
+                "$V$p1UQjRZKulr-Z25g5lJ------".to_owned(),
+                "$V$p1UQjRZKulr*Z25g5lJ-------".to_owned(),
+                "$V$p1UQjRZKul----------------".to_owned(),
+            ],
+        ),
+        (
+            "ospf",
+            format!("$ospf$2${}${}", hex(44), hex(32)),
+            vec![
+                format!("$ospf$5${}${}", hex(44), hex(32)),
+                format!("$ospf$1${}${}", hex(44), hex(32)),
+                format!("$ospf$2${}${}", hex(1565), hex(32)),
+                format!("$ospf$2${}", hex(44)),
+            ],
+        ),
+        (
+            "padlock",
+            format!(
+                "$padlock$1$10000$64$16${}${}$16${}$10${}",
+                hex(16),
+                hex(16),
+                hex(16),
+                hex(10)
+            ),
+            vec![
+                format!(
+                    "$padlock$1$10000$72$16${}${}$16${}$10${}",
+                    hex(16),
+                    hex(16),
+                    hex(16),
+                    hex(10)
+                ),
+                format!(
+                    "$padlock$1$10000$64$65${}${}$16${}$10${}",
+                    hex(65),
+                    hex(16),
+                    hex(16),
+                    hex(10)
+                ),
+                format!(
+                    "$padlock$1$10000$64$16${}${}$16${}$10${}",
+                    hex(16),
+                    hex(15),
+                    hex(16),
+                    hex(10)
+                ),
+                format!(
+                    "$padlock$1$10000$64$16${}${}$129${}$10${}",
+                    hex(16),
+                    hex(16),
+                    hex(129),
+                    hex(10)
+                ),
+                format!(
+                    "$padlock$1$10000$64$16${}${}$16${}$11${}",
+                    hex(16),
+                    hex(16),
+                    hex(16),
+                    hex(10)
+                ),
+            ],
+        ),
+        (
+            "palshop",
+            "$palshop$68b11ee90ed17ef14aa0f51af494c2c63ad7d281a9888cb593e".to_owned(),
+            vec![
+                "$palshop$68b11ee90ed17ef14aa0f51af494c2c63ad7d281a9888cb593".to_owned(),
+                "68B11ee90ed17ef14aa0f51af494c2c63ad7d281a9888cb593e".to_owned(),
+            ],
+        ),
+        (
+            "oracle-h",
+            "O$SYSTEM#9EEDFA0AD26C6D52".to_owned(),
+            vec![
+                "O$SYSTEM#9EEDFA0AD26C6D5".to_owned(),
+                "O$#9EEDFA0AD26C6D52".to_owned(),
+                "O$SYSTEM".to_owned(),
+                "9EEDFA0AD26C6D52:UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU".to_owned(),
+            ],
+        ),
+        (
+            "oracle-sha1",
+            "5FDAB69F543563582BA57894FE1C1361FB8ED57B903603F2C52ED1B4D642".to_owned(),
+            vec![
+                "5FDAB69F543563582BA57894FE1C1361FB8ED57B903603F2C52ED1B4D6".to_owned(),
+                "$oracle11$5FDAB69F".to_owned(),
+            ],
+        ),
+        (
+            "oracle-t",
+            format!("$oracle12c${}", hex(80)),
+            vec![format!("$oracle12c${}", hex(79)), hex(81)],
+        ),
+        ("pgpwde", format!("$pgpwde$0*9*100*17*{}*{}", hex(16), hex(128)), vec![format!("$pgpwde$0*8*100*17*{}*{}", hex(16), hex(128)), format!("$pgpwde$0*9*101*17*{}*{}", hex(16), hex(128)), format!("$pgpwde$0*9*100*17*{}*{}", hex(15), hex(128)), format!("$pgpwde$0*9*100*17*{}*{}", hex(16), hex(127))]),
+        ("putty", format!("$putty$1*16*1*0*{}*40*{}*32*{}*ssh-rsa*aes256-cbc*a comment", hex(20), hex(40), hex(32)), vec![format!("$putty$2*16*1*0*{}*40*{}*32*{}*a*b*c", hex(20), hex(40), hex(32)), format!("$putty$1*8*1*0*{}*40*{}*32*{}*a*b*c", hex(20), hex(40), hex(32)), format!("$putty$1*16*2*0*{}*40*{}*32*{}*a*b*c", hex(20), hex(40), hex(32)), format!("$putty$1*16*1*0*{}*40*{}*32*{}*a*b*c", hex(19), hex(40), hex(32)), format!("$putty$1*16*1*0*{}*41*{}*32*{}*a*b*c", hex(20), hex(40), hex(32)), format!("$putty$1*16*1*0*{}*40*{}*31*{}*a*b*c", hex(20), hex(40), hex(31)), format!("$putty$1*16*1*0*{}*40*{}*32*{}", hex(20), hex(40), hex(32)), format!("$putty$1*16*1*0*{}*40*{}*32*{}*aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa*b*c", hex(20), hex(40), hex(32))]),
+        ("putty", format!("$putty$1*16*0*1*{}*40*{}*32*{}", hex(20), hex(40), hex(32)), vec![format!("$putty$1*16*0*1*{}*40*{}*32*{}*ssh-rsa", hex(20), hex(40), hex(32))]),
+        ("racf-kdfaes", "$racf$*USER1*E7D7E66D0001800000090032001000100000000000000000000000000000000000000000000000000000000000000000".to_owned(), vec!["$racf$*USER1*E7D7E66D00018000000900320010001000000000000000000000000000000000000000000000000000000000000000".to_owned(), "$racf$*LONGUSER1*E7D7E66D0001800000090032001000100000000000000000000000000000000000000000000000000000000000000000".to_owned(), "$racf$*USER1*E7D7E66D0001400000090032001000100000000000000000000000000000000000000000000000000000000000000000".to_owned(), "$racf$*USER1*E7D7E66D0001800000000032001000100000000000000000000000000000000000000000000000000000000000000000".to_owned()]),
+        ("restic", format!("$restic$scrypt*8192*8*1*{}*{}", hex(64), hex(160)), vec![format!("$restic$pbkdf2*8192*8*1*{}*{}", hex(64), hex(160)), format!("$restic$scrypt*8191*8*1*{}*{}", hex(64), hex(160)), format!("$restic$scrypt*8192*0*1*{}*{}", hex(64), hex(160)), format!("$restic$scrypt*8192*8*1*{}*{}", hex(63), hex(160)), format!("$restic$scrypt*8192*8*1*{}*{}", hex(64), hex(159))]),
+        ("rsvp", format!("$rsvp$2${}${}", hex(60), hex(20)), vec![format!("$rsvp$7${}${}", hex(60), hex(20)), format!("$rsvp$1${}${}", hex(60), hex(20)), format!("$rsvp$2${}${}", hex(8192), hex(20)), format!("$rsvp$2${}", hex(60))]),
+        ("siemens-s7", format!("$siemens-s7$1${}${}", hex(20), hex(20)), vec![format!("$siemens-s7$2${}${}", hex(20), hex(20)), format!("$siemens-s7$1${}${}", hex(19), hex(20)), format!("$siemens-s7$1${}${}", hex(20), hex(21))]),
+        ("gost94crypt", "$gost94hash$rounds=1000$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), vec!["$gost94hash$rounds=x$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost94hash$rounds=0$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost94hash$sssssssssssssssss$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost94hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost94hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-".to_owned(), "$gost94hash$salt".to_owned()]),
+        ("streebog256crypt", "$gost12256hash$rounds=1000$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), vec!["$gost12256hash$rounds=x$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12256hash$rounds=0$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12256hash$sssssssssssssssss$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12256hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12256hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-".to_owned(), "$gost12256hash$salt".to_owned()]),
+        ("gost12512crypt", "$gost12512hash$rounds=1000$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), vec!["$gost12512hash$rounds=x$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12512hash$rounds=0$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12512hash$sssssssssssssssss$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12512hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12512hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-".to_owned(), "$gost12512hash$salt".to_owned()]),
+        ("sm3crypt", "$sm3$rounds=1000$salt$...........................................".to_owned(), vec!["$sm3$rounds=x$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$sm3$sssssssssssssssss$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$sm3$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa+".to_owned()]),
+        ("virtualbox", format!("$vdi$aes-xts128$sha256$2000$3000$32$32${}${}${}${}", hex(32), hex(32), hex(32), hex(32)), vec![format!("$vdi$aes-xts192$sha256$2000$3000$32$32${}${}${}${}", hex(32), hex(32), hex(32), hex(32)), format!("$vdi$aes-xts128$sha1$2000$3000$32$32${}${}${}${}", hex(32), hex(32), hex(32), hex(32)), format!("$vdi$aes-xts128$sha256$2000$3000$64$32${}${}${}${}", hex(32), hex(32), hex(32), hex(32)), format!("$vdi$aes-xts128$sha256$0$3000$32$32${}${}${}${}", hex(32), hex(32), hex(32), hex(32)), format!("$vdi$aes-xts128$sha256$2000$3000$32$32${}${}${}${}${}", hex(32), hex(32), hex(32), hex(32), hex(1)), format!("$vbox$0$2000${}$9${}$3000${}${}", hex(32), hex(32), hex(32), hex(32)), format!("$vbox$1$2000${}$8${}$3000${}${}", hex(32), hex(32), hex(32), hex(32))]),
+        ("vmware-vmx", format!("$vmx$1$0$0$10000${}${}", hex(16), hex(116)), vec![format!("$vmx$1$1$0$10000${}${}", hex(16), hex(116)), format!("$vmx$1$0$0$10000${}${}", hex(15), hex(116)), format!("$vmx$1$0$0$10000${}${}", hex(16), hex(32)), format!("$vmx$0$10000${}${}", hex(16), hex(33)), format!("$vmx$0$0${}${}", hex(16), hex(32))]),
+        ("strip", format!("$strip$*{}", hex(1024)), vec![format!("$strip$*{}", hex(1023)), format!("$strip${}", hex(1024))]),
+        ("sybase-prop", format!("0x2905{}", hex(28)), vec![format!("0x2905{}", hex(27)), format!("2905{}", hex(28))]),
+        ("tezos", format!("$tezos$1*2048*put guide*a@example.org*tz1abc*a19f{}", hex(20)), vec![format!("$tezos$2*2048*put guide*a@example.org*tz1abc*a19f{}", hex(20)), format!("$tezos$1*2048*put guide*a@example.org*tz1abc*b19f{}", hex(20)), format!("$tezos$1*2048*wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww*a@example.org*tz1abc*a19f{}", hex(20)), format!("$tezos$1*2048*put guide*a@example.org*tz1abc*a19f{}", hex(21))]),
+        ("adxcrypt", "$adxcrypt$54886955".to_owned(), vec!["$adxcrypt$5488695".to_owned(), "$adxcrypt$5488695g".to_owned()]),
+        ("bfegg", "+9F93o1OxwgK1".to_owned(), vec!["+9F93o1OxwgK".to_owned(), "9F93o1OxwgK1a".to_owned(), "+9F93o1OxwgK*".to_owned()]),
+        ("bks", format!("$bks$1$2$160$1141$20${}${}${}", hex(20), hex(40), hex(20)), vec![format!("$bks$2$2$160$1141$20${}${}${}", hex(20), hex(40), hex(20)), format!("$bks$0$3$160$1141$20${}${}${}", hex(20), hex(40), hex(20)), format!("$bks$0$1$20$1141$21${}${}${}", hex(21), hex(40), hex(20)), format!("$bks$0$1$20$1141$20${}${}${}", hex(20), hex(8193), hex(20)), format!("$bks$0$1$20$1141$20${}${}${}", hex(20), hex(40), hex(19))]),
+        ("dashlane", format!("$dashlane$1*{}*96*{}", hex(32), hex(96)), vec![format!("$dashlane$0*{}*96*{}", hex(32), hex(96)), format!("$dashlane$1*{}*96*{}", hex(31), hex(96)), format!("$dashlane$1*{}*95*{}", hex(32), hex(96)), format!("$dashlane$1*{}*513*{}", hex(32), hex(513))]),
+        ("dahua-md5", "$dahua$4WzwxXxM".to_owned(), vec!["$dahua$4WzwxXx".to_owned(), "$dahua$4Wzwx-xM".to_owned()]),
+        ("bsdi-crypt", "_J9..rasmBYk8r9AiWNc".to_owned(), vec!["_....rasmBYk8r9AiWNc".to_owned(), "J9..rasmBYk8r9AiWNca".to_owned(), "_J9..rasmBYk8r9AiWN-".to_owned()]),
+    ];
+    let john = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    for (slug, valid, invalid) in cases {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        let opts = ParseOptions::default();
+        let value = registry::parse(descriptor, &valid, &opts)
+            .unwrap_or_else(|error| panic!("`{slug}` rejected `{valid}`: {error}"));
+        assert_eq!(value.render(&john).unwrap(), valid, "{slug}");
+        for input in invalid {
+            assert!(
+                registry::parse(descriptor, &input, &opts).is_err(),
+                "`{slug}` accepted `{input}`"
+            );
+        }
+    }
+}
+
+#[test]
+fn hashcat_only_formats_check_their_fields() {
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    let mega = |kind: u8, key: usize| {
+        let mut data = vec![2, kind];
+        data.resize(2 + 6 + 32 + key + 32, 7);
+        format!(
+            "P!{}",
+            base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, data)
+        )
+    };
+    let fscrypt = |costs: &str, salt: usize| {
+        format!(
+            "$fscrypt${costs}*{}*{}*{}*{}",
+            hex(salt),
+            hex(16),
+            hex(32),
+            hex(32)
+        )
+    };
+    let cases = [
+        (
+            "mega",
+            mega(0, 16),
+            vec![mega(0, 32), mega(1, 16), mega(2, 16)],
+        ),
+        (
+            "mega",
+            mega(1, 32),
+            vec!["P!".to_owned(), "P!a*".to_owned()],
+        ),
+        (
+            "fscrypt",
+            fscrypt("3*16384*4", 16),
+            vec![
+                fscrypt("0*16384*4", 16),
+                fscrypt("3*0*4", 16),
+                fscrypt("3*16384*256", 16),
+                fscrypt("3*16384*4", 15),
+            ],
+        ),
+        (
+            "cisco-ios4",
+            "2btjjy78REtmYkkW0csHUbJZOstRXoWdX1mGrmmfeHI".to_owned(),
+            vec![
+                "2btjjy78REtmYkkW0csHUbJZOstRXoWdX1mGrmmfeH".to_owned(),
+                "2btjjy78REtmYkkW0csHUbJZOstRXoWdX1mGrmmfeH+".to_owned(),
+            ],
+        ),
+        (
+            "yescrypt",
+            "$y$j9T$oJqQoBLMgF5$77xERSZazujSxPgj6nYmzH5r0O2HelZJUyfW.ta7vxD".to_owned(),
+            vec![
+                "$y$$oJqQoBLMgF5$77xERSZazujSxPgj6nYmzH5r0O2HelZJUyfW.ta7vxD".to_owned(),
+                "$y$j9T$oJqQoBLMgF5$77xERSZazujSxPgj6nYmzH5r0O2HelZJUyfW.ta7vx".to_owned(),
+                "$gy$j9T$oJqQoBLMgF5$77xERSZazujSxPgj6nYmzH5r0O2HelZJUyfW.ta7vxD".to_owned(),
+            ],
+        ),
+        (
+            "bip39",
+            "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozt:m/49'/0h/{0-9}/{1,2,3}'/0".to_owned(),
+            vec![
+                "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozu:m/49'".to_owned(),
+                "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozt:49'".to_owned(),
+                "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozt:m/".to_owned(),
+                "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozt:m/{5-1}".to_owned(),
+                "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozt:m/{0-4096}".to_owned(),
+                "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozt:m/{1,x}".to_owned(),
+                "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozt:mm".to_owned(),
+                format!(
+                    "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozt:m{}",
+                    "/0".repeat(17)
+                ),
+            ],
+        ),
+        (
+            "totp",
+            "000123:3600:613004:1234567890:322664:9876543210".to_owned(),
+            vec![
+                "597056".to_owned(),
+                "59705:3600".to_owned(),
+                "597056:3600:613004:3629".to_owned(),
+                "597056:x".to_owned(),
+                "111111:30:111111:60:111111:90:111111:120:111111:150".to_owned(),
+            ],
+        ),
+    ];
+    for (slug, valid, invalid) in cases {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        let opts = ParseOptions::default();
+        let value = registry::parse(descriptor, &valid, &opts)
+            .unwrap_or_else(|error| panic!("`{slug}` rejected `{valid}`: {error}"));
+        assert_eq!(value.render(&RenderOptions::default()).unwrap(), valid);
+        for input in invalid {
+            assert!(
+                registry::parse(descriptor, &input, &opts).is_err(),
+                "`{slug}` accepted `{input}`"
+            );
+        }
+    }
+}
+
+#[test]
+fn bitcoin_address_kind_selects_the_modes() {
+    let modes = |address: &str| {
+        omniex::types::BitcoinWif::parse(address, &ParseOptions::default())
+            .unwrap()
+            .modes()
+    };
+    assert_eq!(
+        modes("1Jv6EonXm9x4Dw4QjEPAhGfmzFxTL7b3Zj"),
+        [28501, 28502, 30901, 30902].map(Mode::Hashcat)
+    );
+    assert_eq!(
+        modes("bc1qxd76a5zamfyw0g2d2rxkdh0zt9m0uzmxmwjf0q"),
+        [28503, 28504, 30903, 30904].map(Mode::Hashcat)
+    );
+    assert_eq!(
+        modes("3H1YvmSdrjEfj9LvtiKJ8XiYq5htJRuejA"),
+        [28505, 28506, 30905, 30906].map(Mode::Hashcat)
+    );
+}
+
+#[test]
+fn vmware_data_converts_to_hashcat_but_not_back() {
+    let opts = ParseOptions::default();
+    let vector = vector_for(registry::by_slug("vmware-vmx").unwrap()).unwrap();
+    let value = omniex::types::VmwareVmx::parse(&vector.john[0].text(), &opts).unwrap();
+    assert_eq!(value.modes().len(), 2);
+    let line = value.render(&RenderOptions::default()).unwrap();
+    let value = omniex::types::VmwareVmx::parse(&line, &opts).unwrap();
+    assert_eq!(value.modes(), [Mode::Hashcat(27400)]);
 }

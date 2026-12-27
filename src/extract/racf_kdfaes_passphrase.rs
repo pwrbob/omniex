@@ -18,15 +18,6 @@ fn passphrase_header_shape(header: &str) -> bool {
     header.len() == 32 && header.starts_with("E7D7E66D0001") && header.as_bytes()[12] == b'4'
 }
 
-fn passphrase_header(header: &str) -> bool {
-    passphrase_header_shape(header) && header.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
-fn passphrase(value: &str) -> Option<RacfKdfaesPassphrase> {
-    let hash = RacfKdfaesPassphrase::parse(value, &ParseOptions::default()).ok()?;
-    passphrase_header(&hash.parameters).then_some(hash)
-}
-
 fn parse(artifact: &Artifact) -> Result<Vec<RacfKdfaesPassphrase>, ExtractError> {
     let data = artifact.primary().read_all().map_err(|error| {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
@@ -34,6 +25,7 @@ fn parse(artifact: &Artifact) -> Result<Vec<RacfKdfaesPassphrase>, ExtractError>
     let text = str::from_utf8(&data)
         .map_err(|_| ExtractError::Invalid("RACF record export is not UTF-8".to_owned()))?;
 
+    let opts = ParseOptions::default();
     let mut hashes = Vec::new();
     let mut malformed = None;
     for (index, _) in text.match_indices(PREFIX) {
@@ -44,7 +36,7 @@ fn parse(artifact: &Artifact) -> Result<Vec<RacfKdfaesPassphrase>, ExtractError>
             })
             .unwrap_or(rest.len());
         let candidate = &rest[..end];
-        if let Some(hash) = passphrase(candidate) {
+        if let Ok(hash) = RacfKdfaesPassphrase::parse(candidate, &opts) {
             hashes.push(hash);
         } else if header(candidate).is_some_and(passphrase_header_shape) {
             malformed = Some(candidate.to_owned());

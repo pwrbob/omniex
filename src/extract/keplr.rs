@@ -194,11 +194,9 @@ fn store(map: &Map<String, Value>, hashes: &mut Vec<Keplr>) -> Result<(), Extrac
         .get("salt")
         .ok_or_else(|| ExtractError::Invalid("missing Keplr salt".to_owned()))
         .and_then(|value| hex(value, "salt"))?;
-    if salt.len() != 32 {
-        return Err(ExtractError::Invalid(
-            "Keplr salt must be 32 bytes".to_owned(),
-        ));
-    }
+    let salt = salt
+        .try_into()
+        .map_err(|_| ExtractError::Invalid("Keplr salt must be 32 bytes".to_owned()))?;
     let ciphertext = crypto
         .get("ciphertext")
         .ok_or_else(|| ExtractError::Invalid("missing Keplr ciphertext".to_owned()))
@@ -212,19 +210,16 @@ fn store(map: &Map<String, Value>, hashes: &mut Vec<Keplr>) -> Result<(), Extrac
         .get("mac")
         .ok_or_else(|| ExtractError::Invalid("missing Keplr MAC".to_owned()))
         .and_then(|value| hex(value, "mac"))?;
-    if mac.len() != 32 {
-        return Err(ExtractError::Invalid(
-            "Keplr MAC must be 32 bytes".to_owned(),
-        ));
-    }
-    let fields = format!(
-        "{}*{}*{}",
-        crate::format::hex(salt),
-        crate::format::hex(ciphertext),
-        crate::format::hex(mac)
-    );
-    if !hashes.iter().any(|hash| hash.fields == fields) {
-        hashes.push(Keplr { fields });
+    let mac = mac
+        .try_into()
+        .map_err(|_| ExtractError::Invalid("Keplr MAC must be 32 bytes".to_owned()))?;
+    let hash = Keplr {
+        salt,
+        ciphertext,
+        mac,
+    };
+    if !hashes.contains(&hash) {
+        hashes.push(hash);
     }
     Ok(())
 }
@@ -437,7 +432,7 @@ fn table_hashes(data: &[u8]) -> Result<Vec<Keplr>, ExtractError> {
                 continue;
             }
             for hash in json_hashes(&value)? {
-                if !hashes.iter().any(|existing| existing.fields == hash.fields) {
+                if !hashes.contains(&hash) {
                     hashes.push(hash);
                 }
             }
@@ -464,7 +459,7 @@ fn leveldb_hashes(data: &[u8]) -> Result<Vec<Keplr>, ExtractError> {
             continue;
         }
         for hash in json_hashes(&value)? {
-            if !hashes.iter().any(|existing| existing.fields == hash.fields) {
+            if !hashes.contains(&hash) {
                 hashes.push(hash);
             }
         }

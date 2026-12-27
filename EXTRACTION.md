@@ -69,10 +69,8 @@ README badge counts checked lines in this file.
 - [x] eCryptfs version 1 wrapped passphrases (`ecryptfs`)
 - [x] Google fscrypt policy and key material (`fscrypt`)
 - [x] EncFS configuration and key files (`encfs`)
-- [x] VirtualBox VDI key stores from `.vbox` files (`vdi`)
-- [x] VirtualBox hashcat disk metadata (`virtualbox`)
-- [x] VMware VMX encryption keySafe (`vmx-keysafe`)
-- [x] VMware VMX hashcat metadata (`vmware-vmx`)
+- [x] VirtualBox disk key stores from `.vbox` files (`virtualbox`)
+- [x] VMware VMX encryption keySafe (`vmware-vmx`)
 - [x] Veeam backup metadata (`veeam`)
 - [x] BestCrypt containers (`bestcrypt-container`)
 - [x] ENCDataVault containers (`encdv`)
@@ -98,7 +96,7 @@ README badge counts checked lines in this file.
 ## Keys and certificate containers
 
 - [x] Hashed SSH known_hosts entries (`known-hosts`)
-- [x] PKCS#12 and PFX bundles (`pkcs12`, `pfx`)
+- [x] PKCS#12 and PFX bundles (`pkcs12`)
 - [x] PKCS#8 and PEM private keys (`pem-private-key`)
 - [x] PEM private keys in the John serialization (`pem`)
 - [x] JKS and JCEKS private keys (`jks-private-key`)
@@ -111,12 +109,11 @@ README badge counts checked lines in this file.
 - [x] MySQL user-table hash dumps (`mysql323`, `mysql-sha1`, `mysql-a`)
 - [x] MSSQL database user hashes (`mssql-2000`, `mssql-2005`, `mssql-2012`, `mssql-2025`)
 - [x] PostgreSQL SCRAM verifier dumps (`scram-sha256`)
-- [x] Oracle H and T password hashes (`oracle-h`, `oracle-t`)
+- [x] Oracle H, S and T password hashes (`oracle-h`, `oracle-sha1`, `oracle-t`)
 - [x] KeePass KDBX v2/v3 (`keepass`)
 - [x] KeePass KDBX v4 (`keepass4`)
-- [x] 1Password agilekeychain (`onepassword-agile`, `agilekeychain`)
-- [x] 1Password cloudkeychain profiles (`cloudkeychain`)
-- [x] 1Password cloudkeychain hashcat serialization (`onepassword-cloud`)
+- [x] 1Password agilekeychain (`onepassword-agile`)
+- [x] 1Password cloudkeychain profiles (`onepassword-cloud`)
 - [x] 1Password mobile keychain (`onepassword-mobile`)
 - [x] Bitwarden local data with a master password hash (`bitwarden-master-hash`)
 - [x] LastPass vault (`lastpass`)
@@ -168,7 +165,7 @@ README badge counts checked lines in this file.
 ## Mobile and application stores
 
 - [x] Lotus Notes/Domino 5 user ID files (`lotus5`)
-- [x] Lotus Notes/Domino 6/8 user ID files (`lotus-notes`)
+- [x] Lotus Notes/Domino 6/8 user ID files (`lotus6`, `lotus8`)
 - [x] FileZilla Server XML configuration (`filezilla-server`)
 - [x] Android backups (`android-backup`)
 - [x] Signal backups (`signal`)
@@ -223,9 +220,9 @@ README badge counts checked lines in this file.
 ## Textual credential exports
 
 - [x] AS/400 password hash exports (`as400-des`, `as400-ssha1`)
-- [x] Lotus Notes/Domino 6/8 hash exports (`lotus-notes`)
+- [x] Lotus Notes/Domino 6/8 hash exports (`lotus6`, `lotus8`)
 - [x] OpenVMS password hash exports (`openvms`)
-- [x] Oracle 11g, 12c, and OTM hash exports (`oracle11`, `oracle12c`, `oracle-otm`)
+- [x] Oracle OTM hash exports (`oracle-otm`)
 - [x] RACF KDFAES and passphrase exports (`racf-kdfaes`, `racf-passphrase`)
 - [x] Sybase password hash exports (`sybase-prop`)
 

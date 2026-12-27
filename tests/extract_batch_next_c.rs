@@ -466,18 +466,23 @@ fn as400_profile_rejects_wrapped_and_truncated_input() {
 
 #[test]
 fn lotus_notes_id_file_yields_its_digests() {
-    let artifact = artifact("lotus-notes", "user.id");
-    let extractor = extract::by_slug("lotus-notes").expect("lotus extractor");
-    assert!(matches!(extractor.probe(&artifact), Probe::Yes(_)));
-    assert_eq!(
-        rendered("lotus-notes", &artifact, Tool::Hashcat),
-        expected("lotus-notes", "expected.hash")
-    );
+    for (slug, other) in [("lotus6", "lotus8"), ("lotus8", "lotus6")] {
+        let user_id = artifact(slug, "user.id");
+        let extractor = extract::by_slug(slug).expect("lotus extractor");
+        assert!(matches!(extractor.probe(&user_id), Probe::Yes(_)));
+        for tool in [Tool::Hashcat, Tool::John] {
+            assert_eq!(
+                rendered(slug, &user_id, tool),
+                expected(slug, "expected.hash")
+            );
+        }
+        assert_eq!(extractor.probe(&artifact(other, "user.id")), Probe::No);
+    }
 }
 
 #[test]
 fn lotus_notes_rejects_unrelated_input() {
-    let extractor = extract::by_slug("lotus-notes").expect("lotus extractor");
+    let extractor = extract::by_slug("lotus6").expect("lotus extractor");
     for bytes in [
         b"hello world".to_vec(),
         b"(GDJ0nDZI8l8RJzlRbem!)".to_vec(),
@@ -497,7 +502,8 @@ fn every_new_extractor_rejects_empty_input() {
         "bitlocker",
         "as400-des",
         "as400-ssha1",
-        "lotus-notes",
+        "lotus6",
+        "lotus8",
     ] {
         let extractor = extract::by_slug(slug).expect("registered extractor");
         let empty = Artifact::from_bytes("empty", Vec::new());
@@ -513,12 +519,8 @@ fn cli_extracts_explicit_types() {
         ("bitlocker", fixture("bitlocker", "recovery.img"), "john", 2),
         ("as400-des", fixture("as400", "profile.bin"), "hashcat", 2),
         ("as400-ssha1", fixture("as400", "profile.bin"), "hashcat", 1),
-        (
-            "lotus-notes",
-            fixture("lotus-notes", "user.id"),
-            "hashcat",
-            2,
-        ),
+        ("lotus6", fixture("lotus6", "user.id"), "hashcat", 1),
+        ("lotus8", fixture("lotus8", "user.id"), "john", 1),
     ] {
         let output = omniex()
             .args(["extract", "--type", slug, "--tool", format])

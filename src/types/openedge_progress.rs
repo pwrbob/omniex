@@ -1,9 +1,9 @@
-//! OpenEdge Progress Encode, rendered as a sixteen-character value.
+//! OpenEdge Progress `ENCODE` values, rendered as 16 letters.
 
 use crate::parse;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
-/// OpenEdge Progress encoded values.
+/// OpenEdge Progress `ENCODE` hash.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "OpenEdge Progress Encode",
@@ -11,31 +11,33 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     hashcat = [26200],
 )]
 pub struct OpenedgeProgress {
-    /// 16-character encoded value
+    /// 16-letter digest
     #[field(role = digest, encoding = ascii)]
-    pub value: String,
+    pub digest: String,
 }
+
+const LEN: usize = 16;
 
 impl Parse for OpenedgeProgress {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        if input.len() != 16 || !input.is_ascii() {
+        if input.len() != LEN || !input.bytes().all(|byte| byte.is_ascii_alphabetic()) {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
                 input.len(),
-                "OpenEdge Progress values are sixteen ASCII characters",
+                format!("an OpenEdge Progress hash is {LEN} letters"),
             ));
         }
         Ok(Self {
-            value: input.to_owned(),
+            digest: input.to_owned(),
         })
     }
 }
 
 impl Render for OpenedgeProgress {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        self.value.clone()
+        self.digest.clone()
     }
 }

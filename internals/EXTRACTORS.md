@@ -26,8 +26,7 @@ This file documents the extractors currently registered in
 - `pwsafe` - Password Safe v3 databases in the John serialization.
 - `pwsafe-v3` - Password Safe v3 database headers for hashcat `40011`.
 - `encfs` - EncFS `.encfs6.xml` configurations (John only).
-- `agilekeychain` - 1Password agilekeychain `encryptionKeys.js` files in the John serialization.
-- `onepassword-agile` - 1Password agilekeychain keys for hashcat `6600`.
+- `onepassword-agile` - 1Password agilekeychain `encryptionKeys.js` files, one hash per key.
 - `monero` - Monero `.keys` wallet files (John only).
 - `bks` - Bouncy Castle BKS v1/v2 keystores (John only).
 - `dashlane` - Dashlane `.aes` databases and secure archives (John only).
@@ -55,10 +54,7 @@ This file documents the extractors currently registered in
 - `bitshares-v2` - BitShares 2 SQLite wallets (the last two blocks of each `encryption_key`) and backup files, as `bitshares2john` reads them.
 - `multibit` - MultiBit Classic `.key` files.
 - `multibit-hd` - MultiBit HD `.wallet.aes` files.
-- `vdi` - VirtualBox VDI key stores from `.vbox` configuration files.
-- `vmx-keysafe` - VMware VMX encryption keySafe entries.
-- `virtualbox` - VirtualBox hashcat disk metadata from `.vbox` files.
-- `cloudkeychain` - 1Password cloudkeychain `profile.js` files.
+- `virtualbox` - VirtualBox disk key stores from `.vbox` configuration files.
 - `pgpdisk` - PGP Virtual Disk headers and user records.
 - `pgpwde` - PGP Whole Disk Encryption user records.
 - `ldap-sha1` - LDAP `{SHA}` attributes in LDIF exports.
@@ -83,12 +79,12 @@ This file documents the extractors currently registered in
 - `racf` - RACF DES records from CRACF.TXT.
 - `mssql-2000`, `mssql-2005`, `mssql-2012`, `mssql-2025` - database user hashes in SQL dumps.
 - `mysql323`, `mysql-sha1`, `mysql-a` - MySQL user-table hashes in SQL dumps.
-- `oracle-h`, `oracle-t` - Oracle password hashes in SQL dumps.
+- `oracle-h`, `oracle-sha1`, `oracle-t` - Oracle password hashes in SQL dumps and hash exports.
 - `scram-sha256` - PostgreSQL SCRAM verifiers in SQL dumps.
 - `as400-des`, `as400-ssha1` - AS/400 hash exports.
-- `lotus-notes` - Lotus Notes/Domino 6/8 hash exports.
+- `lotus6`, `lotus8` - Lotus Notes/Domino 6 and 8 hash exports and user ID files.
 - `openvms` - OpenVMS hash exports.
-- `oracle11`, `oracle12c`, `oracle-otm` - Oracle hash exports.
+- `oracle-otm` - Oracle hash exports.
 - `racf-kdfaes`, `racf-passphrase` - RACF KDFAES and passphrase exports.
 - `sybase-prop` - Sybase hash exports.
 - `pkzip` - ZIP archives with ZipCrypto entry encryption. Reads the central
@@ -109,7 +105,7 @@ This file documents the extractors currently registered in
 - `pst` - PST mail stores.
 - `sappse` - SAP PSE files.
 - `openssl-enc` - OpenSSL `enc` files. The `Salted__` envelope is detected directly; the cipher and digest are not stored, so extraction requires `--opt cipher=aes-256|aes-128` and `--opt digest=md5|sha1|sha256`. Ciphertexts that are not a multiple of the AES block size are refused because John's format only serializes AES. Base64 inputs are buffered up to 16 MiB; decode larger files first.
-- `pkcs12`, `pfx` - PKCS#12 and PFX bundle MAC records.
+- `pkcs12` - PKCS#12 and PFX bundle MAC records.
 - `pem-private-key` - PEM private keys.
 - `jks-private-key` - JKS and JCEKS private keys.
 - `sshng` - OpenSSH private keys.
@@ -119,7 +115,7 @@ This file documents the extractors currently registered in
 - `keepass4` - KeePass KDBX v4 databases.
 - `pwsafe-v2` - Password Safe v2 databases.
 - `clipperz` - Clipperz exports.
-- `onepassword-cloud` - 1Password cloudkeychain hashcat serialization.
+- `onepassword-cloud` - 1Password cloudkeychain `profile.js` files.
 - `onepassword-mobile` - 1Password mobile account records.
 - `bitwarden-master-hash` - Bitwarden local data (`data.json`): the master password hash.
 - `lastpass` - LastPass LPB64 vaults, inline-prefixed browser exports, and SQLite `LastPassData` tables with a companion username.
@@ -163,7 +159,7 @@ This file documents the extractors currently registered in
 - `filevault2` - FileVault 2 volumes.
 - `apfs` - APFS volumes.
 - `fscrypt` - Google fscrypt policy and key material.
-- `vmware-vmx` - VMware VMX hashcat metadata.
+- `vmware-vmx` - VMware VMX encryption keySafe entries.
 - `signal` - Signal backups.
 - `telegram` - Telegram local data.
 - `sqlcipher` - SQLCipher databases.
@@ -184,7 +180,6 @@ This file documents the extractors currently registered in
 - `hsrp` - HSRP authentication.
 - `eigrp` - EIGRP authentication.
 - `sntp-ms` - MS SNTP authenticated packets.
-- `pkcs8-pbes2` - PKCS#8 PBES2 private keys in the John serialization.
 - `krb5db-aes`, `krb5db-old` - Kerberos database extracts from mimikatz, DSInternals, secretsdump/gosecretsdump and ntdissector. Keys printed without a salt need `--opt realm=`, as krb5db2hashcat's `--realm`; machine accounts and password history are left out.
 - `ike-psk` - IKEv1 aggressive-mode pre-shared-key exchanges, MD5 and SHA-1.
 - `ntlm` - SAM registry hives and plain NTLM hash lists.

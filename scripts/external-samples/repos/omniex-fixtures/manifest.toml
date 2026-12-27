@@ -43,9 +43,9 @@ format = "john"
 
 [[case]]
 name = "cloudkeychain"
-path = "tests/fixtures/artifacts/cloudkeychain/default/profile.js"
-reference_path = "tests/fixtures/artifacts/cloudkeychain"
-slug = "cloudkeychain"
+path = "tests/fixtures/artifacts/onepassword-cloud/default/profile.js"
+reference_path = "tests/fixtures/artifacts/onepassword-cloud"
+slug = "onepassword-cloud"
 reference = "john:1password2john.py"
 format = "john"
 
@@ -162,8 +162,8 @@ format = "john"
 
 [[case]]
 name = "vmx"
-path = "tests/fixtures/artifacts/vmx/sample.vmx"
-slug = "vmx-keysafe"
+path = "tests/fixtures/artifacts/vmware-vmx/sample.vmx"
+slug = "vmware-vmx"
 reference = "john:vmx2john.py"
 format = "john"
 

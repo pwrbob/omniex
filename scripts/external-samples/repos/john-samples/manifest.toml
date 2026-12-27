@@ -1001,10 +1001,11 @@ subset = true
 [[case]]
 name = "agilekeychain"
 path = "1Password_Agile_Keychain/data/default/encryptionKeys.js"
-slug = "agilekeychain"
+slug = "onepassword-agile"
 reference = "john:1password2john.py"
 reference_path = "1Password_Agile_Keychain/"
 format = "john"
+subset = true
 
 [[case]]
 name = "keyring-{base}"
@@ -1053,7 +1054,7 @@ exclude = ["PuTTY/open.ppk"]
 [[case]]
 name = "pfx-{base}"
 glob = "PKCS#12/*.pfx"
-slug = "pfx"
+slug = "pkcs12"
 reference = "john:pfx2john.py"
 format = "john"
 requires = ["python:asn1crypto"]
@@ -1061,7 +1062,7 @@ requires = ["python:asn1crypto"]
 [[case]]
 name = "pfx-{base}"
 glob = "PKCS#12/*.p12"
-slug = "pfx"
+slug = "pkcs12"
 reference = "john:pfx2john.py"
 format = "john"
 requires = ["python:asn1crypto"]

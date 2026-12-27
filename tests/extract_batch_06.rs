@@ -104,31 +104,19 @@ fn onepassword_cloud_rejects_bad_profiles() {
 }
 
 #[test]
-fn onepassword_cloud_is_ambiguous_with_cloudkeychain() {
-    if !registered("onepassword-cloud") {
-        return;
+fn onepassword_cloud_extracts_for_both_tools() {
+    for (tool, line) in [("hashcat", "profile.hash"), ("john", "profile.john")] {
+        let output = omniex()
+            .args(["extract", "--tool", tool])
+            .arg(fixture("onepassword-cloud", "profile.js"))
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim_end(),
+            expected("onepassword-cloud", line)
+        );
     }
-    let output = omniex()
-        .arg("extract")
-        .arg(fixture("onepassword-cloud", "profile.js"))
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("ambiguous artifact"), "{stderr}");
-    assert!(stderr.contains("cloudkeychain"), "{stderr}");
-    assert!(stderr.contains("onepassword-cloud"), "{stderr}");
-
-    let explicit = omniex()
-        .args(["extract", "--type", "onepassword-cloud"])
-        .arg(fixture("onepassword-cloud", "profile.js"))
-        .output()
-        .unwrap();
-    assert!(explicit.status.success());
-    assert_eq!(
-        String::from_utf8_lossy(&explicit.stdout).trim_end(),
-        expected("onepassword-cloud", "profile.hash")
-    );
 }
 
 #[test]

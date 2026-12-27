@@ -84,12 +84,10 @@ impl Extractor for EnpassExtractor {
             .map_err(|error| {
                 ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
             })?;
-        if data.is_empty() {
-            return Err(ExtractError::Invalid("Enpass database is empty".to_owned()));
-        }
         let (version, iterations) = parameters(artifact)?;
-        Ok(vec![Box::new(Enpass {
-            fields: format!("{version}${iterations}${}", crate::format::hex(&data)),
-        }) as Box<dyn HashValue>])
+        let value = Enpass::from_header(version, iterations, &data).ok_or_else(|| {
+            ExtractError::Invalid("Enpass database is shorter than its first page".to_owned())
+        })?;
+        Ok(vec![Box::new(value) as Box<dyn HashValue>])
     }
 }

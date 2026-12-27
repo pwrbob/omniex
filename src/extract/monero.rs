@@ -1,7 +1,7 @@
 //! Monero wallet key-file extraction.
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
-use crate::types::Monero;
+use crate::types::{MONERO_MAX_DATA, MONERO_MIN_DATA, Monero};
 use crate::{HashType, HashValue};
 
 pub struct MoneroExtractor;
@@ -30,13 +30,13 @@ impl Extractor for MoneroExtractor {
         let data = artifact.primary().read_all().map_err(|error| {
             ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
         })?;
-        if data.is_empty() {
-            return Err(ExtractError::Invalid(
-                "Monero wallet key file is empty".to_owned(),
-            ));
+        if !(MONERO_MIN_DATA..=MONERO_MAX_DATA).contains(&data.len()) {
+            return Err(ExtractError::Invalid(format!(
+                "a Monero wallet key file is {MONERO_MIN_DATA} to {MONERO_MAX_DATA} bytes"
+            )));
         }
-        Ok(vec![Box::new(Monero {
-            fields: format!("0*{}", crate::format::hex(&data)),
-        }) as Box<dyn HashValue>])
+        Ok(vec![
+            Box::new(Monero { kind: 0, data }) as Box<dyn HashValue>
+        ])
     }
 }

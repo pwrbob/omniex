@@ -53,6 +53,7 @@ fn parse_at(data: &[u8], start: usize) -> Result<Keyring, ExtractError> {
     offset += 4;
     let salt = data
         .get(offset..offset + 8)
+        .and_then(|salt| salt.try_into().ok())
         .ok_or_else(|| ExtractError::Invalid("truncated Keyring salt".to_owned()))?;
     offset += 8;
     offset = offset
@@ -88,13 +89,10 @@ fn parse_at(data: &[u8], start: usize) -> Result<Keyring, ExtractError> {
     }
     let encrypted = reader.take(size)?;
     Ok(Keyring {
-        fields: format!(
-            "{}*{}*{}*0*{}",
-            crate::format::hex(salt),
-            iterations,
-            encrypted.len(),
-            crate::format::hex(encrypted)
-        ),
+        salt,
+        iterations,
+        inlined: 0,
+        data: encrypted.to_vec(),
     })
 }
 

@@ -97,12 +97,9 @@ fn parse_key(lines: &[&str], start: usize) -> Result<(Option<Putty>, usize), Ext
             "missing PuTTY private key MAC".to_owned(),
         ));
     };
-    if mac.len() != 40 || !mac.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(ExtractError::Invalid(
-            "PuTTY private key MAC must be 40 hexadecimal digits".to_owned(),
-        ));
-    }
-    let mac = mac.to_ascii_lowercase();
+    let mac = omniex::parse::decode_hex_array(&mac, 0).map_err(|_| {
+        ExtractError::Invalid("PuTTY private key MAC must be 40 hexadecimal digits".to_owned())
+    })?;
 
     let (cipher, block) = match encryption.as_str() {
         "aes256-cbc" => (1, 16),
@@ -122,31 +119,23 @@ fn parse_key(lines: &[&str], start: usize) -> Result<(Option<Putty>, usize), Ext
             "PuTTY private blob is not a whole number of cipher blocks".to_owned(),
         ));
     }
-    if !old_format && (comment.contains('*') || algorithm.contains('*')) {
+    let texts = |text: String| (!old_format).then_some(text);
+    let key = Putty {
+        is_mac: u8::from(is_mac),
+        mac,
+        public_key: public_blob,
+        private_key: private_blob,
+        algorithm: texts(algorithm),
+        encryption: texts(encryption),
+        comment: texts(comment),
+    };
+    if !key.fits() {
         return Err(ExtractError::Invalid(
-            "PuTTY key comment contains `*`, which the hash serialization cannot carry".to_owned(),
+            "the PuTTY key is over 4096 bytes, or its comment is too long or contains `*`"
+                .to_owned(),
         ));
     }
-
-    let mut value = format!(
-        "{cipher}*{block}*{}*{}*{mac}*{}*{}*{}*{}",
-        u8::from(is_mac),
-        u8::from(old_format),
-        public_blob.len(),
-        omniex::format::hex(&public_blob),
-        private_blob.len(),
-        omniex::format::hex(&private_blob)
-    );
-    if !old_format {
-        value.push('*');
-        value.push_str(&algorithm);
-        value.push('*');
-        value.push_str(&encryption);
-        value.push('*');
-        value.push_str(&comment);
-    }
-
-    Ok((Some(Putty { fields: value }), cursor))
+    Ok((Some(key), cursor))
 }
 
 fn parse_lines(value: Option<&str>, name: &str) -> Result<usize, ExtractError> {

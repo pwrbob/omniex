@@ -7,19 +7,10 @@ use base64::engine::general_purpose::STANDARD;
 use roxmltree::{Document, Node};
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
-use crate::types::Encfs;
+use crate::types::{ENCFS_MAX_DATA, ENCFS_MAX_SALT, Encfs};
 use crate::{HashType, HashValue};
 
 pub struct EncfsExtractor;
-
-struct Values {
-    key_size: u32,
-    iterations: u32,
-    salt_len: usize,
-    salt: Vec<u8>,
-    data_len: usize,
-    data: Vec<u8>,
-}
 
 fn text<'a>(document: &'a Document, tag: &str) -> Option<&'a str> {
     document
@@ -29,7 +20,7 @@ fn text<'a>(document: &'a Document, tag: &str) -> Option<&'a str> {
         .map(str::trim)
 }
 
-fn values(document: &Document) -> Result<Values, ExtractError> {
+fn values(document: &Document) -> Result<Encfs, ExtractError> {
     let cipher = text(document, "name")
         .ok_or_else(|| ExtractError::Invalid("missing EncFS cipher name".to_owned()))?;
     if !cipher.to_ascii_uppercase().contains("AES") {
@@ -69,12 +60,20 @@ fn values(document: &Document) -> Result<Values, ExtractError> {
         ));
     }
 
-    Ok(Values {
+    if !(128..=256).contains(&key_size)
+        || iterations == 0
+        || salt.len() > ENCFS_MAX_SALT
+        || data.len() > ENCFS_MAX_DATA
+    {
+        return Err(ExtractError::Unsupported(
+            "EncFS key parameters are out of range".to_owned(),
+        ));
+    }
+    Ok(Encfs {
         key_size,
         iterations,
-        salt_len,
+        cipher: 0,
         salt,
-        data_len,
         data,
     })
 }
@@ -87,18 +86,7 @@ fn parse(artifact: &Artifact) -> Result<Encfs, ExtractError> {
         .map_err(|_| ExtractError::Invalid("EncFS configuration is not UTF-8".to_owned()))?;
     let document = Document::parse(text)
         .map_err(|error| ExtractError::Invalid(format!("invalid EncFS XML: {error}")))?;
-    let values = values(&document)?;
-    Ok(Encfs {
-        fields: format!(
-            "{}*{}*0*{}*{}*{}*{}",
-            values.key_size,
-            values.iterations,
-            values.salt_len,
-            crate::format::hex(&values.salt),
-            values.data_len,
-            crate::format::hex(&values.data)
-        ),
-    })
+    values(&document)
 }
 
 impl Extractor for EncfsExtractor {

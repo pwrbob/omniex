@@ -4,13 +4,14 @@ use std::collections::BTreeSet;
 
 use super::ospf_md5::packet;
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use crate::types::EIGRP_MAX_PACKET as MAX_PACKET;
 use crate::types::Eigrp;
 use crate::{HashType, HashValue};
 
-fn extra_salt(data: &[u8], offset: usize) -> (bool, String) {
+fn extra_salt(data: &[u8], offset: usize) -> Option<Vec<u8>> {
     let mut offset = offset;
     let mut have_extra = false;
-    let mut extra = String::new();
+    let mut extra = Vec::new();
     let mut parameters: Option<Vec<u8>> = None;
     let mut version: Option<Vec<u8>> = None;
     let mut peer: Option<Vec<u8>> = None;
@@ -33,11 +34,14 @@ fn extra_salt(data: &[u8], offset: usize) -> (bool, String) {
                 offset += length;
             }
             0x00f5 => {
-                let mut value = data[offset..offset + 6].to_vec();
+                let Some(value) = data.get(offset..offset + 6) else {
+                    break;
+                };
+                let mut value = value.to_vec();
                 value.push(0);
                 peer = Some(value);
                 have_extra = true;
-                extra = crate::format::hex(parameters.as_deref().unwrap_or(&[]));
+                extra = parameters.clone().unwrap_or_default();
                 offset += length;
             }
             3 => {
@@ -45,14 +49,17 @@ fn extra_salt(data: &[u8], offset: usize) -> (bool, String) {
                 value.extend_from_slice(parameters.as_deref().unwrap_or(&[]));
                 value.extend_from_slice(version.as_deref().unwrap_or(&[]));
                 value.extend_from_slice(peer.as_deref().unwrap_or(&[]));
-                extra = crate::format::hex(&value);
+                extra = value;
                 have_extra = true;
                 offset += length;
             }
             0x00f2 => {
-                let mut value = data[offset..offset + 22].to_vec();
+                let Some(value) = data.get(offset..offset + 22) else {
+                    break;
+                };
+                let mut value = value.to_vec();
                 value.push(0);
-                extra = crate::format::hex(&value);
+                extra = value;
                 have_extra = true;
                 offset += length;
             }
@@ -69,14 +76,10 @@ fn extra_salt(data: &[u8], offset: usize) -> (bool, String) {
         if internal_routes.len() >= 20 {
             internal_routes.truncate(internal_routes.len() - 20);
         }
-        extra.push_str(&crate::format::hex(&internal_routes));
+        extra.extend_from_slice(&internal_routes);
     }
 
-    if have_extra {
-        (true, extra)
-    } else {
-        (false, "x".to_owned())
-    }
+    have_extra.then_some(extra)
 }
 
 fn zero_occurrences(data: &mut [u8], needle: &[u8]) {
@@ -108,33 +111,34 @@ fn record(ip: &packet::Ip<'_>) -> Option<Eigrp> {
         return None;
     }
     let hash_length = usize::from(u16::from_be_bytes([data[26], data[27]]));
-    if hash_length < 16 || data.len() < 44 + hash_length {
+    if !matches!(hash_length, 16 | 32) || data.len() < 44 + hash_length {
         return None;
     }
     let hash = &data[44..44 + hash_length];
 
-    let mut salt = Vec::new();
+    let mut frame = Vec::new();
     if algorithm == 2 {
-        salt.extend_from_slice(&data[..2]);
-        salt.extend_from_slice(&[0u8; 4]);
-        salt.extend_from_slice(&data[6..44]);
+        frame.extend_from_slice(&data[..2]);
+        frame.extend_from_slice(&[0u8; 4]);
+        frame.extend_from_slice(&data[6..44]);
     } else {
-        salt.extend_from_slice(&data[..2]);
-        salt.extend_from_slice(&[0u8; 4]);
-        salt.extend_from_slice(&data[6..]);
-        zero_occurrences(&mut salt, hash);
+        frame.extend_from_slice(&data[..2]);
+        frame.extend_from_slice(&[0u8; 4]);
+        frame.extend_from_slice(&data[6..]);
+        zero_occurrences(&mut frame, hash);
     }
 
-    let (have_extra, extra) = extra_salt(data, 60);
-    let destination = packet::ip_string(ip);
-    let fields = format!(
-        "{algorithm}${}${}${}$1${destination}${}",
-        crate::format::hex(&salt),
-        u8::from(have_extra),
+    let extra = extra_salt(data, 60);
+    if frame.len() > MAX_PACKET || extra.as_ref().is_some_and(|extra| extra.len() > MAX_PACKET) {
+        return None;
+    }
+    Some(Eigrp {
+        algorithm: algorithm as u8,
+        packet: frame,
         extra,
-        crate::format::hex(hash)
-    );
-    Some(Eigrp { fields })
+        address: Some(packet::ip_string(ip)),
+        digest: hash.to_vec(),
+    })
 }
 
 fn scan_records(artifact: &Artifact) -> Result<Vec<Eigrp>, ExtractError> {
@@ -147,7 +151,7 @@ fn scan_records(artifact: &Artifact) -> Result<Vec<Eigrp>, ExtractError> {
         let Some(value) = record(&ip) else {
             return;
         };
-        if seen.insert(value.fields.clone()) {
+        if seen.insert(value.john()) {
             values.push(value);
         }
     })?;

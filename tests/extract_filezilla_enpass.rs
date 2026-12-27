@@ -187,38 +187,30 @@ fn enpass_requires_an_explicit_type_in_the_cli() {
 #[test]
 fn enpass_short_and_empty_files_are_handled() {
     let extractor = extract::by_slug("enpass").expect("Enpass extractor");
-    let short = Artifact::from_bytes("short.enpassdb", vec![0xaa, 0xbb]);
-    let hashes = extractor.extract(&enpass6(short)).unwrap();
-    assert_eq!(
-        hashes[0]
-            .render(&RenderOptions {
-                tool: Tool::John,
-                ..RenderOptions::default()
-            })
-            .unwrap(),
-        "$enpass$1$100000$aabb"
-    );
+    let short = Artifact::from_bytes("short.enpassdb", vec![0xaa; 1023]);
+    let error = extract_error(extractor.extract(&enpass6(short)));
+    assert!(error.to_string().contains("shorter"));
 
     let empty = Artifact::from_bytes("empty.enpassdb", Vec::new());
-    let error = extract_error(extractor.extract(&empty));
-    assert!(error.to_string().contains("empty"));
+    let error = extract_error(extractor.extract(&enpass6(empty)));
+    assert!(error.to_string().contains("shorter"));
 }
 
 #[test]
 fn enpass_needs_the_release_because_the_kdf_is_not_stored() {
     let extractor = extract::by_slug("enpass").expect("Enpass extractor");
-    let database = || Artifact::from_bytes("vault.enpassdb", vec![0xaa, 0xbb]);
+    let database = || Artifact::from_bytes("vault.enpassdb", vec![0xaa; 1024]);
     assert!(matches!(
         extractor.extract(&database()),
         Err(extract::ExtractError::Unsupported(reason)) if reason.contains("--opt version")
     ));
     for (options, expected) in [
-        (vec![("version", "5")], "$enpass$0$24000$aabb"),
-        (vec![("version", "6")], "$enpass$1$100000$aabb"),
-        (vec![("version", "6.8")], "$enpass$1$320000$aabb"),
+        (vec![("version", "5")], "$enpass$0$24000$"),
+        (vec![("version", "6")], "$enpass$1$100000$"),
+        (vec![("version", "6.8")], "$enpass$1$320000$"),
         (
             vec![("version", "6"), ("iterations", "500000")],
-            "$enpass$1$500000$aabb",
+            "$enpass$1$500000$",
         ),
     ] {
         let mut set = extract::ExtractOptions::new();
@@ -230,7 +222,10 @@ fn enpass_needs_the_release_because_the_kdf_is_not_stored() {
             tool: Tool::John,
             ..RenderOptions::default()
         };
-        assert_eq!(hashes[0].render(&john).unwrap(), expected);
+        assert_eq!(
+            hashes[0].render(&john).unwrap(),
+            format!("{expected}{}", "aa".repeat(1024))
+        );
     }
     for bad in [("version", "7"), ("iterations", "0")] {
         let mut set = extract::ExtractOptions::new();

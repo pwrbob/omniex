@@ -834,7 +834,6 @@ mod bks;
 mod blockchain;
 mod bounded;
 mod cardano_byron;
-mod cloudkeychain;
 mod container;
 mod dashlane;
 mod ecryptfs;
@@ -870,8 +869,7 @@ mod racf;
 mod shadow;
 mod sql;
 mod sqlite;
-mod vdi;
-mod vmx;
+mod virtualbox;
 mod winzip;
 
 mod armory;
@@ -979,7 +977,6 @@ mod ike_psk;
 mod krb5db;
 mod krb5db_aes;
 mod krb5db_old;
-mod pem;
 
 mod bestcrypt_container;
 mod encdv;
@@ -1001,7 +998,6 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &bisq::BisqExtractor,
     &blockchain::BlockchainExtractor,
     &cardano_byron::CardanoByronExtractor,
-    &cloudkeychain::CloudkeychainExtractor,
     &dashlane::DashlaneExtractor,
     &apple_dmg_v1::AppleDmgV1Extractor,
     &apple_dmg_v2_3des::AppleDmgV2DesExtractor,
@@ -1021,10 +1017,9 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &jwt::JwtExtractor,
     &hashdump::As400DesExtractor,
     &hashdump::As400Ssha1Extractor,
-    &hashdump::LotusNotesExtractor,
+    &hashdump::Lotus6Extractor,
+    &hashdump::Lotus8Extractor,
     &hashdump::OpenvmsExtractor,
-    &hashdump::Oracle11Extractor,
-    &hashdump::Oracle12cExtractor,
     &hashdump::OracleOtmExtractor,
     &hashdump::RacfKdfaesExtractor,
     &hashdump::RacfPassphraseExtractor,
@@ -1076,9 +1071,7 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &ldap::LdapSsha1Extractor,
     &ldap::LdapSsha256Extractor,
     &ldap::LdapSsha512Extractor,
-    &vdi::VdiExtractor,
-    &vdi::VirtualboxExtractor,
-    &vmx::VmxExtractor,
+    &virtualbox::VirtualboxExtractor,
     &winzip::WinZipExtractor,
     &monero::MoneroExtractor,
     &metamask::MetamaskExtractor,
@@ -1086,7 +1079,6 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &multibit::MultibitHdExtractor,
     &multibit::MultibitKeyExtractor,
     &odf::OdfExtractor,
-    &onepassword_agile::AgileKeychainExtractor,
     &onepassword_agile::OnepasswordAgileExtractor,
     &openbsd_softraid::OpenbsdSoftraidExtractor,
     &pgpdisk::PgpdiskExtractor,
@@ -1113,6 +1105,7 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &sql::MysqlAExtractor,
     &sql::MysqlSha1Extractor,
     &sql::OracleHExtractor,
+    &sql::OracleSha1Extractor,
     &sql::OracleTExtractor,
     &sql::ScramSha256Extractor,
     &pkzip::PkzipExtractor,
@@ -1131,7 +1124,6 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &sappse::SappseExtractor,
     &openssl_enc::OpensslEncExtractor,
     &pfx::Pkcs12Extractor,
-    &pfx::PfxJohnExtractor,
     &pem_private_key::PemPrivateKeyExtractor,
     &jks_private_key::JksPrivateKeyExtractor,
     &sshng::SshngExtractor,
@@ -1215,7 +1207,6 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &hsrp::HsrpExtractor,
     &eigrp::EigrpExtractor,
     &sntp_ms::SntpMsExtractor,
-    &pem::PemExtractor,
     &krb5db_aes::Krb5DbAesExtractor,
     &krb5db_old::Krb5DbOldExtractor,
     &ike_psk::IkePskExtractor,

@@ -23,3 +23,12 @@ pub fn base64_no_pad(bytes: impl AsRef<[u8]>) -> String {
 pub fn adapted_base64(bytes: impl AsRef<[u8]>) -> String {
     STANDARD_NO_PAD.encode(bytes).replace('+', ".")
 }
+
+/// Formats a crypt(3) line in the format of SHA-crypt.
+#[must_use]
+pub fn rounds_crypt(tag: &str, rounds: Option<u32>, salt: &str, digest: &str) -> String {
+    match rounds {
+        Some(rounds) => format!("{tag}rounds={rounds}${salt}${digest}"),
+        None => format!("{tag}{salt}${digest}"),
+    }
+}

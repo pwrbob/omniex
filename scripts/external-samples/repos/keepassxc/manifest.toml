@@ -91,7 +91,7 @@ format = "john"
 [[case]]
 name = "opvault-profile"
 path = "tests/data/keepassxc.opvault/default/profile.js"
-slug = "cloudkeychain"
+slug = "onepassword-cloud"
 reference = "john:1password2john.py"
 reference_path = "tests/data/keepassxc.opvault/"
 format = "john"

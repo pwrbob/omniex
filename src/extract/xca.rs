@@ -1,8 +1,10 @@
 //! XCA database extraction.
 
+use std::str;
+
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::Xca;
-use crate::{HashType, HashValue};
+use crate::{HashType, HashValue, Parse, ParseOptions};
 
 const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
 const KEY: &[u8] = b"pwhash";
@@ -12,26 +14,12 @@ const OPTIONAL_SCAN_WINDOW: usize = 1024;
 
 pub struct XcaExtractor;
 
-fn hex_value(byte: u8) -> bool {
-    byte.is_ascii_hexdigit()
-}
-
-fn password_hash(data: &[u8], start: usize) -> Option<String> {
+fn password_hash(data: &[u8], start: usize) -> Option<Xca> {
     let value = data.get(start..start + 1 + SALT_HEX + DIGEST_HEX)?;
-    if value[0] != b'T' {
-        return None;
-    }
-    let hex = &value[1..];
-    if hex[..SALT_HEX].iter().all(|byte| hex_value(*byte))
-        && hex[SALT_HEX..].iter().all(|byte| hex_value(*byte))
-    {
-        Some(String::from_utf8_lossy(hex).into_owned())
-    } else {
-        None
-    }
+    Xca::parse(str::from_utf8(value).ok()?, &ParseOptions::default()).ok()
 }
 
-fn scan_hashes(artifact: &Artifact) -> Result<Vec<String>, ExtractError> {
+fn scan_hashes(artifact: &Artifact) -> Result<Vec<Xca>, ExtractError> {
     let source = artifact.primary();
     let len = source.len();
     if len < 512 {
@@ -62,7 +50,7 @@ fn scan_hashes(artifact: &Artifact) -> Result<Vec<String>, ExtractError> {
 
     let window = (1 << 20) as u64;
     let mut offset = 0;
-    let mut hashes: Vec<String> = Vec::new();
+    let mut hashes: Vec<Xca> = Vec::new();
     while offset < len {
         let available = (len - offset).min(window + OPTIONAL_SCAN_WINDOW as u64);
         let mut buffer = vec![0; available as usize];
@@ -108,7 +96,7 @@ impl Extractor for XcaExtractor {
         let hashes = scan_hashes(artifact)?;
         Ok(hashes
             .into_iter()
-            .map(|payload| Box::new(Xca { payload }) as Box<dyn HashValue>)
+            .map(|hash| Box::new(hash) as Box<dyn HashValue>)
             .collect())
     }
 }

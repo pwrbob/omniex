@@ -33,8 +33,8 @@ struct Metadata {
     aalgo: u16,
     keys: u8,
     iterations: i32,
-    salt: Vec<u8>,
-    mkeys: Vec<u8>,
+    salt: [u8; SALT_LEN],
+    mkeys: [u8; MKEYS_LEN],
 }
 
 fn md5(data: &[u8]) -> Result<Vec<u8>, ExtractError> {
@@ -74,6 +74,10 @@ fn decode(sector: &[u8]) -> Result<Option<Metadata>, ExtractError> {
             "GELI metadata MD5 does not match".to_owned(),
         ));
     }
+    let mut salt = [0; SALT_LEN];
+    salt.copy_from_slice(&sector[salt_at..salt_at + SALT_LEN]);
+    let mut mkeys = [0; MKEYS_LEN];
+    mkeys.copy_from_slice(&sector[salt_at + SALT_LEN..hash_at]);
     Ok(Some(Metadata {
         version,
         ealgo,
@@ -81,8 +85,8 @@ fn decode(sector: &[u8]) -> Result<Option<Metadata>, ExtractError> {
         aalgo,
         keys: sector[keys_at],
         iterations: LittleEndian::read_i32(&sector[keys_at + 1..salt_at]),
-        salt: sector[salt_at..salt_at + SALT_LEN].to_vec(),
-        mkeys: sector[salt_at + SALT_LEN..hash_at].to_vec(),
+        salt,
+        mkeys,
     }))
 }
 
@@ -111,8 +115,9 @@ fn metadata(artifact: &Artifact) -> Result<Metadata, ExtractError> {
     ))
 }
 
-/// Refuses metadata no passphrase can open, as geli2hashcat does.
-fn check(metadata: &Metadata) -> Result<(), ExtractError> {
+/// Refuses metadata no passphrase can open, as geli2hashcat does, and
+/// returns the iteration count.
+fn check(metadata: &Metadata) -> Result<u32, ExtractError> {
     let keylen = metadata.keylen;
     let valid_length = match metadata.ealgo {
         CRYPTO_AES_CBC | CRYPTO_CAMELLIA_CBC => matches!(keylen, 128 | 192 | 256),
@@ -144,29 +149,22 @@ fn check(metadata: &Metadata) -> Result<(), ExtractError> {
             "GELI provider opens with a keyfile only (initialized with -P)".to_owned(),
         ));
     }
-    if metadata.iterations < 0 {
-        return Err(ExtractError::Invalid(
-            "GELI iteration count is negative".to_owned(),
-        ));
-    }
-    Ok(())
+    u32::try_from(metadata.iterations)
+        .map_err(|_| ExtractError::Invalid("GELI iteration count is negative".to_owned()))
 }
 
 fn parse(artifact: &Artifact) -> Result<Geli, ExtractError> {
     let metadata = metadata(artifact)?;
-    check(&metadata)?;
+    let iterations = check(&metadata)?;
     Ok(Geli {
-        data: format!(
-            "0${}${}${}${}${}${}${}${}",
-            metadata.version,
-            metadata.ealgo,
-            metadata.keylen,
-            metadata.aalgo,
-            metadata.keys,
-            metadata.iterations,
-            crate::format::hex(&metadata.salt),
-            crate::format::hex(&metadata.mkeys)
-        ),
+        version: metadata.version,
+        cipher: metadata.ealgo,
+        key_length: metadata.keylen,
+        authentication: metadata.aalgo,
+        keys: metadata.keys,
+        iterations,
+        salt: metadata.salt,
+        master_keys: metadata.mkeys,
     })
 }
 

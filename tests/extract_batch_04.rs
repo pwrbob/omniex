@@ -70,7 +70,6 @@ fn modes(extractor: &dyn Extractor, artifact: &Artifact) -> Vec<Mode> {
 }
 
 static PKCS12: pfx::Pkcs12Extractor = pfx::Pkcs12Extractor;
-static PFX_JOHN: pfx::PfxJohnExtractor = pfx::PfxJohnExtractor;
 static PEM: pem_private_key::PemPrivateKeyExtractor = pem_private_key::PemPrivateKeyExtractor;
 static JKS: jks_private_key::JksPrivateKeyExtractor = jks_private_key::JksPrivateKeyExtractor;
 static SSHNG: sshng::SshngExtractor = sshng::SshngExtractor;
@@ -83,9 +82,9 @@ static DISKCRYPTOR: diskcryptor::DiskcryptorExtractor = diskcryptor::Diskcryptor
 
 #[test]
 fn select_reports_unique_ambiguous_and_unconfirmed_probes() {
-    let pfx = artifact("pfx", "bundle-sha256.p12");
+    let pkcs12 = artifact("pkcs12", "bundle.p12");
     assert!(matches!(
-        select(&[&PKCS12, &PFX_JOHN], &pfx),
+        select(&[&PKCS12, &pfx::Pkcs12Extractor], &pkcs12),
         Selection::Ambiguous(candidates) if candidates.len() == 2
     ));
     assert!(matches!(
@@ -102,47 +101,56 @@ fn select_reports_unique_ambiguous_and_unconfirmed_probes() {
     ));
 }
 
+fn render_john(extractor: &dyn Extractor, artifact: &Artifact) -> Vec<String> {
+    let john = RenderOptions {
+        tool: omniex::Tool::John,
+        ..RenderOptions::default()
+    };
+    extractor
+        .extract(artifact)
+        .unwrap()
+        .iter()
+        .map(|value| value.render(&john).unwrap())
+        .collect()
+}
+
 #[test]
-fn pfx_bundles_render_both_serializations() {
-    for (bundle, pkcs12, pfx) in [
-        ("bundle-sha1.p12", "sha1.pkcs12", "sha1.pfx"),
-        ("bundle-sha256.p12", "sha256.pkcs12", "sha256.pfx"),
+fn pkcs12_bundles_render_for_both_tools() {
+    for (bundle, hash, digest) in [
+        ("bundle-sha1.p12", "bundle-sha1.hash", "$pfxng$1$20$2048$8$"),
+        ("bundle.p12", "bundle.hash", "$pfxng$256$32$2048$8$"),
     ] {
-        let artifact = artifact("pfx", bundle);
+        let artifact = artifact("pkcs12", bundle);
         assert!(matches!(PKCS12.probe(&artifact), Probe::Yes(_)));
-        assert_eq!(render(&PKCS12, &artifact), [expected("pfx", pkcs12)]);
-        let john = RenderOptions {
-            tool: omniex::Tool::John,
-            ..RenderOptions::default()
-        };
-        let rendered: Vec<String> = PFX_JOHN
-            .extract(&artifact)
-            .unwrap()
-            .iter()
-            .map(|value| value.render(&john).unwrap())
-            .collect();
-        assert_eq!(rendered, [expected("pfx", pfx)]);
+        assert_eq!(render(&PKCS12, &artifact), [expected("pkcs12", hash)]);
+        let john = render_john(&PKCS12, &artifact);
+        assert_eq!(john.len(), 1);
+        assert!(john[0].starts_with(digest), "{}", john[0]);
     }
 }
 
 #[test]
-fn pfx_modes_follow_the_mac_digest() {
-    let sha1 = artifact("pfx", "bundle-sha1.p12");
-    let sha256 = artifact("pfx", "bundle-sha256.p12");
-    assert_eq!(modes(&PKCS12, &sha1), [Mode::Hashcat(24430)]);
-    assert_eq!(modes(&PKCS12, &sha256), [Mode::Hashcat(24440)]);
-    assert_eq!(modes(&PFX_JOHN, &sha1), [Mode::John("pfx")]);
+fn pkcs12_modes_follow_the_mac_digest() {
+    let sha1 = artifact("pkcs12", "bundle-sha1.p12");
+    let sha256 = artifact("pkcs12", "bundle.p12");
+    assert_eq!(
+        modes(&PKCS12, &sha1),
+        [Mode::Hashcat(24430), Mode::John("pfx")]
+    );
+    assert_eq!(
+        modes(&PKCS12, &sha256),
+        [Mode::Hashcat(24440), Mode::John("pfx")]
+    );
 }
 
 #[test]
 fn pfx_rejects_unrelated_and_truncated_inputs() {
     for name in ["empty.p12", "truncated.p12", "random.bin"] {
-        let artifact = artifact("pfx", name);
+        let artifact = artifact("pkcs12", name);
         assert_eq!(PKCS12.probe(&artifact), Probe::No, "{name}");
-        assert_eq!(PFX_JOHN.probe(&artifact), Probe::No, "{name}");
         assert!(PKCS12.extract(&artifact).is_err(), "{name}");
     }
-    let error = extract_error(&PKCS12, &artifact("pfx", "empty.p12"));
+    let error = extract_error(&PKCS12, &artifact("pkcs12", "empty.p12"));
     assert!(matches!(
         error,
         ExtractError::Unsupported(_) | ExtractError::Invalid(_)
@@ -169,23 +177,41 @@ fn pem_private_keys_render_the_modeled_parameters() {
     }
     let sha1 = artifact("pem-private-key", "key-sha1.pem");
     let sha256 = artifact("pem-private-key", "key-sha256.pem");
-    assert_eq!(modes(&PEM, &sha1), [Mode::Hashcat(24410)]);
+    assert_eq!(
+        modes(&PEM, &sha1),
+        [Mode::Hashcat(24410), Mode::John("PEM")]
+    );
     assert_eq!(modes(&PEM, &sha256), [Mode::Hashcat(24420)]);
 }
 
 #[test]
-fn pem_extractor_skips_plain_keys_and_rejects_unsupported_ciphers() {
+fn pem_extracts_3des_and_several_keys_for_both_tools() {
+    for (pem, hash, count) in [
+        ("key-des3-sha1.pem", "key-des3-sha1.hash", 1),
+        ("multi.pem", "multi.hash", 2),
+        ("mixed.pem", "mixed.hash", 3),
+    ] {
+        let artifact = artifact("pem-private-key", pem);
+        let lines = render_john(&PEM, &artifact);
+        assert_eq!(lines.len(), count, "{pem}");
+        assert_eq!(lines.join("\n"), expected("pem-private-key", hash), "{pem}");
+        assert_eq!(render(&PEM, &artifact), lines, "{pem}");
+    }
+
+    let truncated = artifact("pem-private-key", "truncated.pem");
+    assert_eq!(PEM.probe(&truncated), Probe::No);
+    assert!(matches!(
+        extract_error(&PEM, &truncated),
+        ExtractError::Invalid(_)
+    ));
+}
+
+#[test]
+fn pem_extractor_skips_plain_keys() {
     let plain = artifact("pem-private-key", "key-plain.pem");
     assert_eq!(PEM.probe(&plain), Probe::No);
     assert!(matches!(
         extract_error(&PEM, &plain),
-        ExtractError::Unsupported(_)
-    ));
-
-    let des3 = artifact("pem-private-key", "key-des3.pem");
-    assert_eq!(PEM.probe(&des3), Probe::No);
-    assert!(matches!(
-        extract_error(&PEM, &des3),
         ExtractError::Unsupported(_)
     ));
 

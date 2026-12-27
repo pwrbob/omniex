@@ -4,8 +4,8 @@ use std::str;
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::{
-    Mssql2000, Mssql2005, Mssql2012, Mssql2025, Mysql323, MysqlA, MysqlSha1, OracleH, OracleT,
-    ScramSha256,
+    Mssql2000, Mssql2005, Mssql2012, Mssql2025, Mysql323, MysqlA, MysqlSha1, OracleH, OracleSha1,
+    OracleT, ScramSha256,
 };
 use crate::{HashType, HashValue, Parse, ParseOptions};
 
@@ -93,4 +93,5 @@ sql_extractor!(Mssql2012Extractor, Mssql2012, None);
 sql_extractor!(Mssql2025Extractor, Mssql2025, None);
 sql_extractor!(ScramSha256Extractor, ScramSha256, None);
 sql_extractor!(OracleHExtractor, OracleH, Some("H:"));
+sql_extractor!(OracleSha1Extractor, OracleSha1, Some("S:"));
 sql_extractor!(OracleTExtractor, OracleT, Some("T:"));

@@ -1,9 +1,9 @@
-//! Traditional DES crypt, rendered as the 13-character crypt string.
+//! descrypt hashes, rendered as `<salt><digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
-/// descrypt password hash.
+/// Traditional DES crypt(3) hash.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "descrypt",
@@ -12,43 +12,34 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     john = ["descrypt", "crypt"],
 )]
 pub struct DesCrypt {
-    /// 13-character crypt string
+    /// 2-character salt
+    #[field(role = salt, encoding = ascii)]
+    pub salt: String,
+
+    /// 11-character digest
     #[field(role = digest, encoding = ascii)]
-    pub crypt: String,
+    pub digest: String,
 }
+
+const SALT_LEN: usize = 2;
+const LEN: usize = 13;
 
 impl Parse for DesCrypt {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        if input.len() != 13 {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                0,
-                "descrypt hash must be 13 characters",
-            ));
-        }
-        if !input.bytes().all(is_crypt_character) {
-            return Err(parse::error(
-                ParseErrorKind::InvalidCharacter,
-                0,
-                "descrypt hash must use the crypt alphabet",
-            ));
-        }
-
+        parse::check_crypt64(input, 0, LEN, "descrypt hash")?;
+        let (salt, digest) = input.split_at(SALT_LEN);
         Ok(Self {
-            crypt: input.to_owned(),
+            salt: salt.to_owned(),
+            digest: digest.to_owned(),
         })
     }
 }
 
 impl Render for DesCrypt {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        self.crypt.clone()
+        format!("{}{}", self.salt, self.digest)
     }
-}
-
-fn is_crypt_character(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'/')
 }
