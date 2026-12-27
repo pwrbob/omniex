@@ -7,6 +7,10 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- 7-Zip, WinZip, SecureZIP and Mozilla `key4.db` hashes hold typed fields. A
+  7-Zip IV that is not 8 or 16 bytes is written with its padding for John,
+  which refused it. 7-Zip folders with several compressors or filters are
+  reported as unsupported; their lines could not be loaded.
 - PDF: version 4 documents (128-bit AES or RC4 crypt filters) are offered to
   hashcat 10500 and 25400, which load them; they had only a John format. Key
   length and document ID size are taken into account too, so hashcat is no

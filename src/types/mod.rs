@@ -855,6 +855,7 @@ pub use scryptcrypt::Scryptcrypt;
 pub use securecrt::SecureCrt;
 pub use securezip::Securezip;
 pub use sevenzip::SevenZip;
+pub(crate) use sevenzip::TRUNCATED as SEVENZIP_TRUNCATED;
 pub use sha0::Sha0;
 pub use sha1::Sha1;
 pub use sha1_cx::Sha1Cx;

@@ -194,14 +194,15 @@ fn hash(source: &dyn ReadAt, entry: &Entry) -> Result<WinZip, ExtractError> {
     let ciphertext = read(salt_len + VERIFY_LEN, data_len)?;
     let checksum = read(salt_len + VERIFY_LEN + data_len, MAC_LEN)?;
     Ok(WinZip {
-        kind: 0,
-        mode: entry.strength,
-        magic: 0,
-        salt: crate::format::hex(&salt),
-        verify_bytes: crate::format::hex(&verify),
-        compressed_length: format!("{data_len:x}"),
-        data: crate::format::hex(&ciphertext),
-        checksum: crate::format::hex(&checksum),
+        strength: entry.strength,
+        salt,
+        verifier: verify
+            .try_into()
+            .map_err(|_| invalid("truncated WinZip AES verifier"))?,
+        data: ciphertext,
+        mac: checksum
+            .try_into()
+            .map_err(|_| invalid("truncated WinZip AES checksum"))?,
     })
 }
 

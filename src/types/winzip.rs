@@ -1,94 +1,115 @@
-//! WinZip AES hashes, rendered as
-//! `$zip2$*<type>*<mode>*<magic>*<salt>*<verify bytes>*<compressed length>*<data>*<checksum>*$/zip2$`.
+//! WinZip AES archives, rendered as
+//! `$zip2$*0*<strength>*0*<salt>*<verifier>*<length>*<data>*<MAC>*$/zip2$`.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::parse::FieldReader;
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
-/// WinZip AES hashes.
+/// WinZip AES archive entry.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "WinZip", slug = "winzip", hashcat = [13600], john = ["ZIP"])]
+#[hash(
+    name = "WinZip",
+    slug = "winzip",
+    hashcat = [13600],
+    john = ["ZIP"],
+    modes_fn = winzip_modes,
+)]
 pub struct WinZip {
-    /// Encryption type, always `0`
+    /// AES strength: 1 (128 bits), 2 (192) or 3 (256)
     #[field(role = other, encoding = decimal)]
-    pub kind: u8,
+    pub strength: u8,
 
-    /// AES strength mode
-    #[field(role = other, encoding = decimal)]
-    pub mode: u8,
-
-    /// Magic marker, always `0`
-    #[field(role = other, encoding = decimal)]
-    pub magic: u8,
-
-    /// Hexadecimal salt
-    #[field(role = salt, encoding = ascii)]
-    pub salt: String,
+    /// Salt (8, 12 or 16 bytes)
+    #[field(role = salt, encoding = hex)]
+    pub salt: Vec<u8>,
 
     /// Password verification bytes
-    #[field(role = other, encoding = ascii)]
-    pub verify_bytes: String,
+    #[field(role = other, encoding = hex)]
+    pub verifier: [u8; 2],
 
-    /// Compressed data length (hex)
-    #[field(role = other, encoding = ascii)]
-    pub compressed_length: String,
+    /// Encrypted entry
+    #[field(role = ciphertext, encoding = hex)]
+    pub data: Vec<u8>,
 
-    /// Compressed data
-    #[field(role = ciphertext, encoding = ascii)]
-    pub data: String,
+    /// First 10 bytes of the HMAC-SHA1
+    #[field(role = digest, encoding = hex)]
+    pub mac: [u8; 10],
+}
 
-    /// Authentication checksum
-    #[field(role = digest, encoding = ascii)]
-    pub checksum: String,
+const TAG: &str = "$zip2$*";
+const END: &str = "$/zip2$";
+const HASHCAT_MAX_DATA: usize = 0x7f_ffff;
+
+fn winzip_modes(value: &WinZip) -> Vec<Mode> {
+    let mut modes = Vec::new();
+    if value.data.len() <= HASHCAT_MAX_DATA {
+        modes.push(Mode::Hashcat(13600));
+    }
+    modes.extend(WinZip::DESCRIPTOR.john_modes());
+    modes
+}
+
+/// Parses a number of one to eight hexadecimal digits.
+fn hex_number(text: &str) -> Option<u32> {
+    let digits = (1..=8).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_hexdigit());
+    digits.then(|| u32::from_str_radix(text, 16).ok()).flatten()
 }
 
 impl Parse for WinZip {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$zip2$*", 0)?;
-        let rest = rest.strip_suffix("*$/zip2$").ok_or_else(|| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                input.len(),
-                "expected suffix `*$/zip2$`",
-            )
-        })?;
-        let fields = parse::split_fields(rest, '*', 8)?;
-        let number = |field: (&str, usize), name: &str| -> Result<u8, ParseError> {
-            field.0.parse::<u8>().map_err(|_| {
-                parse::error(
+        let mut fields = FieldReader::new(input, TAG, '*')?;
+        fields.expect("0", "type")?;
+        let strength: u8 = fields.decimal("AES strength")?;
+        let salt_len = match strength {
+            1 => 8,
+            2 => 12,
+            3 => 16,
+            _ => {
+                return Err(fields.error(
                     ParseErrorKind::InvalidCharacter,
-                    field.1,
-                    format!("invalid WinZip {name}"),
-                )
-            })
+                    "AES strength must be 1, 2 or 3",
+                ));
+            }
         };
-        Ok(Self {
-            kind: number(fields[0], "type")?,
-            mode: number(fields[1], "mode")?,
-            magic: number(fields[2], "magic")?,
-            salt: fields[3].0.to_owned(),
-            verify_bytes: fields[4].0.to_owned(),
-            compressed_length: fields[5].0.to_owned(),
-            data: fields[6].0.to_owned(),
-            checksum: fields[7].0.to_owned(),
-        })
+        fields.decimal_max("file magic", 11)?;
+        let salt = fields.hex_of_length("salt", salt_len, salt_len)?;
+        let verifier = hex_number(fields.text("verifier")?)
+            .and_then(|verifier| u16::try_from(verifier).ok())
+            .ok_or_else(|| {
+                fields.error(ParseErrorKind::InvalidHex, "verifier must be two bytes")
+            })?;
+        let length = hex_number(fields.text("data length")?)
+            .and_then(|length| usize::try_from(length).ok())
+            .ok_or_else(|| {
+                fields.error(
+                    ParseErrorKind::InvalidHex,
+                    "data length must be hexadecimal",
+                )
+            })?;
+        let value = Self {
+            strength,
+            salt,
+            verifier: verifier.to_be_bytes(),
+            data: fields.hex_of_length("data", length, usize::MAX)?,
+            mac: fields.hex_array("MAC")?,
+        };
+        fields.expect(END, "end marker")?;
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for WinZip {
     fn render_value(&self, _opts: &RenderOptions) -> String {
         format!(
-            "$zip2$*{}*{}*{}*{}*{}*{}*{}*{}*$/zip2$",
-            self.kind,
-            self.mode,
-            self.magic,
-            self.salt,
-            self.verify_bytes,
-            self.compressed_length,
-            self.data,
-            self.checksum
+            "{TAG}0*{}*0*{}*{}*{:x}*{}*{}*{END}",
+            self.strength,
+            crate::format::hex(&self.salt),
+            crate::format::hex(self.verifier),
+            self.data.len(),
+            crate::format::hex(&self.data),
+            crate::format::hex(self.mac)
         )
     }
 }

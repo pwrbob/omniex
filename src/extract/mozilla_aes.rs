@@ -486,15 +486,16 @@ pub(super) fn parse_key4(data: &[u8]) -> Result<Key4, ExtractError> {
     }
     let iterations = u32::try_from(iterations)
         .map_err(|_| ExtractError::Invalid("key4.db iteration count is too large".to_owned()))?;
+    // The decryption uses the DER header of the IV as its first two bytes.
     let mut iv = vec![0x04, 0x0e];
     iv.extend_from_slice(iv_value);
+    let invalid = |name: &str| ExtractError::Invalid(format!("invalid key4.db {name} length"));
     Ok(Key4::Aes(MozillaAes {
-        cipher: "AES".to_owned(),
-        salt: crate::format::hex(global_salt),
-        entry_salt: crate::format::hex(entry_salt),
+        global_salt: global_salt.to_vec(),
+        entry_salt: entry_salt.try_into().map_err(|_| invalid("entry salt"))?,
         iterations,
-        iv: crate::format::hex(iv),
-        digest: ciphertext.to_vec(),
+        iv: iv.try_into().map_err(|_| invalid("IV"))?,
+        ciphertext: ciphertext.try_into().map_err(|_| invalid("ciphertext"))?,
     }))
 }
 

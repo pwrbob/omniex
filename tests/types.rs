@@ -3963,6 +3963,10 @@ fn typed_john_formats_check_their_fields() {
         ("pdf", format!("$pdf$5*6*256*-1028*1*16*{}*48*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), vec![format!("$pdf$5*6*256*-1028*1*16*{}*47*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*257*-1028*1*16*{}*48*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*36*-1028*1*16*{}*48*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*256*4294967296*1*16*{}*48*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*256*-1028*2*16*{}*48*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*256*-1028*1*16*{}*48*{}*48*{}*32*{}*32*{}*1", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*256*-1028*1*16*{}*48*{}*48*{}*32*{}", hex(16), hex(48), hex(48), hex(32)), format!("$pdf$5*6*256*-1028*1*129*{}*48*{}*48*{}*32*{}*32*{}", hex(129), hex(48), hex(48), hex(32), hex(32))]),
         ("keepass4", format!("$keepass$*4*2*ef636ddf*65536*19*2*{}*{}*{}*{}*1*64*{}", hex(32), hex(32), hex(253), hex(32), hex(32)), vec![format!("$keepass$*4*2*00000000*65536*19*2*{}*{}*{}*{}", hex(32), hex(32), hex(253), hex(32)), format!("$keepass$*4*0*ef636ddf*65536*19*2*{}*{}*{}*{}", hex(32), hex(32), hex(253), hex(32)), format!("$keepass$*4*2*ef636ddf*65536*19*2*{}*{}*{}*{}", hex(31), hex(32), hex(253), hex(32)), format!("$keepass$*4*2*ef636ddf*65536*19*2*{}*{}*{}*{}*1*64", hex(32), hex(32), hex(253), hex(32)), format!("$keepass$*4*2*ef636ddf*65536*19*2*{}*{}*{}*{}*1*32*{}", hex(32), hex(32), hex(253), hex(32), hex(32)), format!("$keepass$*4*2*ef636ddf*65536*19*2*{}*{}*{}", hex(32), hex(32), hex(253))]),
         ("odf", format!("$odf$*1*1*100000*32*{}*16*{}*16*{}*0*{}", hex(32), hex(16), hex(16), hex(1024)), vec![format!("$odf$*1*0*100000*32*{}*16*{}*16*{}*0*{}", hex(32), hex(16), hex(16), hex(1024)), format!("$odf$*2*2*100000*32*{}*16*{}*16*{}*0*{}", hex(32), hex(16), hex(16), hex(1024)), format!("$odf$*1*1*100000*24*{}*16*{}*16*{}*0*{}", hex(32), hex(16), hex(16), hex(1024)), format!("$odf$*1*1*100000*32*{}*16*{}*16*{}*0*{}", hex(20), hex(16), hex(16), hex(1024)), format!("$odf$*1*1*100000*32*{}*17*{}*16*{}*0*{}", hex(32), hex(17), hex(16), hex(1024)), format!("$odf$*1*1*100000*32*{}*16*{}*16*{}*0*{}", hex(32), hex(16), hex(16), hex(1025)), format!("$odf$*1*1*100000*32*{}*16*{}*16*{}*1025*{}", hex(32), hex(16), hex(16), hex(1024))]),
+        ("sevenzip", format!("$7z$2$19$0$$16${}$725883103$32$30${}$20${}", hex(16), hex(32), hex(1)), vec![format!("$7z$2$0$0$$16${}$725883103$32$30${}$20${}", hex(16), hex(32), hex(1)), format!("$7z$2$25$0$$16${}$725883103$32$30${}$20${}", hex(16), hex(32), hex(1)), format!("$7z$2$19$1$$16${}$725883103$32$30${}$20${}", hex(16), hex(32), hex(1)), format!("$7z$2$19$17${}$16${}$725883103$32$30${}$20${}", hex(17), hex(16), hex(32), hex(1)), format!("$7z$2$19$0$$8${}$725883103$32$30${}$20${}", hex(16), hex(32), hex(1)), format!("$7z$2$19$0$$16${}$725883103$31$30${}$20${}", hex(16), hex(32), hex(1)), format!("$7z$2$19$0$$16${}$725883103$32$30${}$20${}", hex(16), hex(32), hex(5)), format!("$7z$2$19$0$$16${}$725883103$32$30${}", hex(16), hex(32)), format!("$7z$2$19$0$$16${}$4294967296$32$30${}$20${}", hex(16), hex(32), hex(1))]),
+        ("sevenzip", format!("$7z$128$19$0$$16${}$725883103$16$12${}", hex(16), hex(16)), vec![format!("$7z$128$19$0$$16${}$725883103$16$12${}$1", hex(16), hex(16))]),
+        ("winzip", format!("$zip2$*0*2*0*{}*0a0b*20*{}*{}*$/zip2$", hex(12), hex(32), hex(10)), vec![format!("$zip2$*1*2*0*{}*0a0b*20*{}*{}*$/zip2$", hex(12), hex(32), hex(10)), format!("$zip2$*0*4*0*{}*0a0b*20*{}*{}*$/zip2$", hex(12), hex(32), hex(10)), format!("$zip2$*0*2*0*{}*0a0b*20*{}*{}*$/zip2$", hex(8), hex(32), hex(10)), format!("$zip2$*0*2*0*{}*a0b1c*20*{}*{}*$/zip2$", hex(12), hex(32), hex(10)), format!("$zip2$*0*2*0*{}*a0b*21*{}*{}*$/zip2$", hex(12), hex(32), hex(10)), format!("$zip2$*0*2*0*{}*0a0b*20*{}*{}*$/zip2$", hex(12), hex(32), hex(9)), format!("$zip2$*0*2*0*{}*0a0b*20*{}*{}", hex(12), hex(32), hex(10))]),
+        ("securezip", format!("$zip3$*0*1*256*0*{}*{}*0*0*0*file * name.txt", hex(12), hex(144)), vec![format!("$zip3$*0*1*255*0*{}*{}*0*0*0*file * name.txt", hex(12), hex(144)), format!("$zip3$*0*1*256*0*{}*{}*0*0*0*file * name.txt", hex(17), hex(144)), format!("$zip3$*0*1*256*0*{}*{}*0*0*0*file * name.txt", hex(12), hex(256)), format!("$zip3$*0*1*256*0*{}*{}*0*1*0*file * name.txt", hex(12), hex(144)), format!("$zip3$*0*1*256*0*{}*{}*0*0*0", hex(12), hex(144))]),
     ];
     let john = RenderOptions {
         tool: Tool::John,
@@ -4055,6 +4059,46 @@ fn hashcat_only_formats_check_their_fields() {
                 format!(
                     "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozt:m{}",
                     "/0".repeat(17)
+                ),
+            ],
+        ),
+        (
+            "mozilla-aes",
+            format!(
+                "$mozilla$*AES*{}*{}*10000*{}*{}",
+                hex(48),
+                hex(32),
+                hex(16),
+                hex(16)
+            ),
+            vec![
+                format!(
+                    "$mozilla$*DES*{}*{}*10000*{}*{}",
+                    hex(48),
+                    hex(32),
+                    hex(16),
+                    hex(16)
+                ),
+                format!(
+                    "$mozilla$*AES*{}*{}*10000*{}*{}",
+                    hex(32),
+                    hex(32),
+                    hex(16),
+                    hex(16)
+                ),
+                format!(
+                    "$mozilla$*AES*{}*{}*0*{}*{}",
+                    hex(20),
+                    hex(32),
+                    hex(16),
+                    hex(16)
+                ),
+                format!(
+                    "$mozilla$*AES*{}*{}*10000*{}*{}",
+                    hex(20),
+                    hex(32),
+                    hex(14),
+                    hex(16)
                 ),
             ],
         ),
@@ -4279,4 +4323,17 @@ fn tool_limits_select_the_modes() {
             .unwrap_or_else(|error| panic!("`{slug}` rejected `{line}`: {error}"));
         assert_eq!(value.modes(), modes, "{slug}");
     }
+}
+
+#[test]
+fn sevenzip_iv_sizes_are_adapted_to_john() {
+    let iv = format!("{}{}", "0a".repeat(11), "00".repeat(5));
+    let line = |size: u8| format!("$7z$0$19$0$${size}${iv}$1$16$12${}", "0a".repeat(16));
+    let value = omniex::types::SevenZip::parse(&line(11), &ParseOptions::default()).unwrap();
+    assert_eq!(value.render(&RenderOptions::default()).unwrap(), line(11));
+    let john = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    assert_eq!(value.render(&john).unwrap(), line(16));
 }
