@@ -35,16 +35,19 @@ impl Parse for BitcoinWif {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        if bitcoin_address::kind(input, false).is_none() {
-            return Err(parse::error(
+        let kind = bitcoin_address::kind(input, false).ok_or_else(|| {
+            parse::error(
                 ParseErrorKind::InvalidCharacter,
                 0,
                 "expected a Base58Check or Bech32 Bitcoin address",
-            ));
-        }
-        Ok(Self {
-            address: input.to_owned(),
-        })
+            )
+        })?;
+        // Bech32 may be written in upper case, which hashcat does not read.
+        let address = match kind {
+            AddressKind::P2wpkh => input.to_ascii_lowercase(),
+            AddressKind::P2pkh | AddressKind::P2sh => input.to_owned(),
+        };
+        Ok(Self { address })
     }
 }
 

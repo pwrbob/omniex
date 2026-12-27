@@ -7,6 +7,23 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- Hashes that a tool loads but omniex refused are read again: PDF lines with
+  a known user password (hashcat 25400), KeePass 1 databases over 8 MiB
+  (John), `sm3crypt` salts of 17 to 20 characters (hashcat), `$7$` scrypt
+  hashes with an empty salt or one over 64 characters (John), and iClass
+  lines with a single exchange (hashcat).
+- Modes that would not load a hash are no longer offered: hashcat 10510 for
+  PDFs without a document ID, 25400 for PDFs whose permissions are over six
+  characters, 13400 and 29700 for KeePass 1 databases over 8 MiB or of
+  exactly 32 bytes, and 18400 and 18600 for OpenDocument files with fewer
+  than 1000 iterations. KeePass 2 databases encrypted with Twofish, OSPF
+  packets over 814 bytes, RC4 plaintexts that run past the ciphertext and
+  SASL DIGEST-MD5 lines with an authorization identity load in no tool and
+  are refused.
+- NetIQ SSPR and Adobe AEM: John's `sspr` is offered for every `$sspr$` type,
+  and hashcat only for the iteration count and salt length its modes read.
+- `bitcoin-wif` writes a Bech32 address given in upper case in lower case, as
+  hashcat requires.
 - The remaining types whose binary values were hex or base64 text now hold
   bytes: SSH keys, SNMPv3, SolarWinds, 1Password mobile, RC4, Terra,
   `known_hosts`, NetWitness, MySQL `$A$`, and the passlib and NetIQ SSPR
@@ -67,8 +84,8 @@ version is zero, a minor release may change the CLI or a serialization.
   Monero, the Kerberos `krb5` ticket, MEGA links, TOTP, `openssl enc`,
   OpenVMS, OSPF, Padlock, Palshop, PGP WDE, PuTTY, restic, RSVP, Siemens S7,
   `streebog256crypt`, STRIP, Sybase-PROP, Tezos, BKS, Dashlane, XCA, Fernet,
-  Juniper IVE, descrypt, BSDi crypt and the yescrypt types. John's `dmd5` is merged into `sasl-digest-md5`,
-  which gains an optional authorization identity. `lotus-notes` and John's
+  Juniper IVE, descrypt, BSDi crypt and the yescrypt types. John's `dmd5` is merged into `sasl-digest-md5`.
+  `lotus-notes` and John's
   `dominosec` and `dominosec8` become `lotus6` and `lotus8`, one per
   algorithm, with the salt, iteration count and digest decoded.
 - The EIGRP extractor could panic on a truncated record, and the Enpass

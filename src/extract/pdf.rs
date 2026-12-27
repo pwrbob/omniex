@@ -519,6 +519,7 @@ fn convert_dictionary(entries: &[(Vec<u8>, Value)], id: &[u8]) -> Result<Pdf, Ex
         user_encryption,
         owner_encryption,
         rc4_key: None,
+        user_password: None,
     };
     let too_long = [
         Some(&pdf.document_id),

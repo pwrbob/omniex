@@ -516,11 +516,12 @@ pub struct RoundsCrypt<'a> {
     pub digest: &'a str,
 }
 
-/// Parses `<tag>[rounds=<n>$]<salt>$<digest>`, with a salt of at most 16
-/// characters and a digest of exactly `digest_len`.
+/// Parses `<tag>[rounds=<n>$]<salt>$<digest>`, with a salt of at most
+/// `max_salt` characters and a digest of exactly `digest_len`.
 pub fn rounds_crypt<'a>(
     input: &'a str,
     tag: &str,
+    max_salt: usize,
     digest_len: usize,
 ) -> Result<RoundsCrypt<'a>, ParseError> {
     let mut fields = FieldReader::new(input, tag, '$')?;
@@ -530,7 +531,7 @@ pub fn rounds_crypt<'a>(
         rounds = Some(iterations(count, fields.offset() + "rounds=".len())?);
         salt = fields.text("salt")?;
     }
-    check_text_length(salt, fields.offset(), 16, "salt")?;
+    check_text_length(salt, fields.offset(), max_salt, "salt")?;
     let digest = fields.text("digest")?;
     check_crypt64(digest, fields.offset(), digest_len, "digest")?;
     fields.finish()?;

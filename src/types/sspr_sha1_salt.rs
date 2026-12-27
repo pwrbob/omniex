@@ -1,7 +1,9 @@
 //! NetIQ SSPR (SHA-1 with Salt), rendered as `$sspr$2$<iterations>$<salt>$<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
 /// NetIQ SSPR (SHA-1 with Salt) hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -9,6 +11,8 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "NetIQ SSPR (SHA-1 with Salt)",
     slug = "sspr-sha1-salt",
     hashcat = [40059],
+    john = ["sspr"],
+    modes_fn = sspr_sha1_salt_modes,
 )]
 pub struct SsprSha1Salt {
     /// Iteration count
@@ -22,6 +26,15 @@ pub struct SsprSha1Salt {
     /// 20-byte digest
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 20],
+}
+
+fn sspr_sha1_salt_modes(value: &SsprSha1Salt) -> Vec<Mode> {
+    super::sspr::modes(
+        SsprSha1Salt::DESCRIPTOR.john_modes(),
+        (40059, 100_000, 32),
+        value.iterations,
+        &value.salt,
+    )
 }
 
 impl Parse for SsprSha1Salt {

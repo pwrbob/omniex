@@ -53,20 +53,33 @@ pub struct Keepass {
 }
 
 const TAG: &str = "$keepass$*";
-const MAX_CONTENTS: usize = 0x80_0000;
+/// John's limit on the contents of a version 1 database.
+pub(crate) const MAX_CONTENTS: usize = 0x1000_0000;
+/// hashcat reads lines shorter than 16 MiB, which leaves this much for the
+/// contents next to the other fields.
+const HASHCAT_MAX_CONTENTS: usize = 0x7f_ff00;
 const HASHCAT_MAX_ROUNDS: u64 = 9_999_999_999;
 
 fn keepass_modes(value: &Keepass) -> Vec<Mode> {
     let mut modes = Vec::new();
     let supported = match value.version {
-        1 => value.contents.len().is_multiple_of(16),
+        1 => {
+            // hashcat finds a key file by its position at the end of the line
+            // and takes `1*32*<contents>` for one.
+            let ambiguous = value.contents.len() == 32 && value.key_file.is_none();
+            value.contents.len().is_multiple_of(16)
+                && value.contents.len() <= HASHCAT_MAX_CONTENTS
+                && !ambiguous
+        }
         _ => value.algorithm == 0,
     };
     if supported && value.iv.len() == 16 && value.rounds <= HASHCAT_MAX_ROUNDS {
         modes.push(Mode::Hashcat(13400));
         modes.push(Mode::Hashcat(29700));
     }
-    modes.extend(Keepass::DESCRIPTOR.john_modes());
+    if !matches!((value.version, value.algorithm), (1, 2) | (2, 1)) {
+        modes.extend(Keepass::DESCRIPTOR.john_modes());
+    }
     modes
 }
 

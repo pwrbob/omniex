@@ -16,7 +16,7 @@ pub struct Ospf {
     #[field(role = other, encoding = decimal)]
     pub algorithm: u8,
 
-    /// Authenticated packet (at most 1564 bytes)
+    /// Authenticated packet (at most 814 bytes)
     #[field(role = salt, encoding = hex)]
     pub packet: Vec<u8>,
 
@@ -26,7 +26,9 @@ pub struct Ospf {
 }
 
 const TAG: &str = "$ospf$";
-const MAX_PACKET: usize = 1564;
+/// John means to read 1564 bytes, but its `1500 + 64 * 2` allows 1628
+/// hexadecimal digits.
+const MAX_PACKET: usize = 814;
 
 impl Parse for Ospf {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {

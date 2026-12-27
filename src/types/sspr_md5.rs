@@ -1,7 +1,9 @@
 //! NetIQ SSPR (MD5), rendered as `$sspr$0$<iterations>$NONE$<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
 /// NetIQ SSPR (MD5) hashes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, HashType)]
@@ -9,6 +11,8 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "NetIQ SSPR (MD5)",
     slug = "sspr-md5",
     hashcat = [40057],
+    john = ["sspr"],
+    modes_fn = sspr_md5_modes,
 )]
 pub struct SsprMd5 {
     /// Iteration count
@@ -18,6 +22,15 @@ pub struct SsprMd5 {
     /// 16-byte digest
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 16],
+}
+
+fn sspr_md5_modes(value: &SsprMd5) -> Vec<Mode> {
+    super::sspr::modes(
+        SsprMd5::DESCRIPTOR.john_modes(),
+        (40057, 100_000, 0),
+        value.iterations,
+        "",
+    )
 }
 
 impl Parse for SsprMd5 {
