@@ -1205,7 +1205,7 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
-            "krb5db17".into(),
+            "krb5db-aes".into(),
             "$krb5db$17$user$realm$abcd".into(),
             ParseErrorKind::InvalidLength,
         ),
@@ -2281,7 +2281,7 @@ fn structured_john_formats_reject_other_serializations() {
     let office = "$office$*2007*20*128*16*18410007331073848057180885845227*944c70a5ee6e5ab2a6a86ff54b5f621a*e6650f1f2630c27fd8fc0f5e56e2e01f99784b9f";
     let cases: &[(&str, &[&str])] = &[
         (
-            "krb5db18",
+            "krb5db-aes",
             &[office, "REALM$deadbeef", "$krb18$REALM$", "REALM$zz"],
         ),
         ("leet", &[office, "salt$deadbeef", "$", "salt$"]),
@@ -2627,12 +2627,12 @@ fn kerberos_db_keys_render_for_both_tools_while_the_username_is_known() {
     };
     for (slug, hashcat, john_form) in [
         (
-            "krb5db17",
+            "krb5db-aes",
             "$krb5db$17$test$TEST.LOCAL$1c41586d6c060071e08186ee214e725e",
             "$krb17$TEST.LOCALtest$1c41586d6c060071e08186ee214e725e",
         ),
         (
-            "krb5db18",
+            "krb5db-aes",
             "$krb5db$18$test$TEST.LOCAL$266b5a53a6d663c3f69174f3309acada8e467c097c7973699f86286a6cf1a6c7",
             "$krb18$TEST.LOCALtest$266b5a53a6d663c3f69174f3309acada8e467c097c7973699f86286a6cf1a6c7",
         ),
@@ -2644,41 +2644,143 @@ fn kerberos_db_keys_render_for_both_tools_while_the_username_is_known() {
     ] {
         let descriptor = registry::by_slug(slug).expect("registered");
         let value = registry::parse(descriptor, hashcat, &ParseOptions::default()).unwrap();
-        assert_eq!(field(&*value, "salt"), "TEST.LOCALtest", "{slug}");
         assert_eq!(field(&*value, "username"), "test", "{slug}");
+        assert_eq!(field(&*value, "realm"), "TEST.LOCAL", "{slug}");
+        assert_eq!(field(&*value, "salt"), "", "{slug}");
+        assert_eq!(value.render(&RenderOptions::default()).unwrap(), hashcat);
         assert_eq!(value.render(&john).unwrap(), john_form, "{slug}");
 
         let value = registry::parse(descriptor, john_form, &ParseOptions::default()).unwrap();
         assert_eq!(field(&*value, "salt"), "TEST.LOCALtest", "{slug}");
         assert_eq!(field(&*value, "username"), "", "{slug}");
+        assert_eq!(field(&*value, "realm"), "", "{slug}");
         assert!(
             value.render(&RenderOptions::default()).is_err(),
             "`{slug}`: John's form does not say where the realm ends"
         );
         assert_eq!(value.render(&john).unwrap(), john_form, "{slug}");
+
+        let lower = hashcat.replace("TEST.LOCAL", "test.local");
+        let value = registry::parse(descriptor, &lower, &ParseOptions::default()).unwrap();
+        assert_eq!(
+            value.render(&RenderOptions::default()).unwrap(),
+            lower,
+            "{slug}"
+        );
+        assert_eq!(
+            value.render(&john).unwrap(),
+            john_form,
+            "`{slug}`: hashcat upper-cases the realm before deriving the key"
+        );
     }
 
-    let bare = "OLYMPE.OLtest$214bb89cf5b8330112d52189ab05d9d05b03b5a961fe6d06203335ad5f339b26";
+    let aes = registry::by_slug("krb5db-aes").expect("registered");
     let value = registry::parse(
-        registry::by_slug("krb5db18").expect("registered"),
-        bare,
+        aes,
+        "$krb5db$18$test$TEST.LOCAL$266b5a53a6d663c3f69174f3309acada8e467c097c7973699f86286a6cf1a6c7",
         &ParseOptions::default(),
     )
     .unwrap();
+    assert_eq!(field(&*value, "etype"), "18");
+    assert_eq!(
+        field(&*value, "key"),
+        "266b5a53a6d663c3f69174f3309acada8e467c097c7973699f86286a6cf1a6c7"
+    );
+
+    let bare = "OLYMPE.OLtest$214bb89cf5b8330112d52189ab05d9d05b03b5a961fe6d06203335ad5f339b26";
+    let value = registry::parse(aes, bare, &ParseOptions::default()).unwrap();
+    assert_eq!(field(&*value, "etype"), "18");
     assert_eq!(value.render(&john).unwrap(), format!("$krb18${bare}"));
 
-    let long = format!(
-        "$krb17${}$1c41586d6c060071e08186ee214e725e",
-        "R".repeat(122)
+    for (input, why) in [
+        (
+            format!("$krb17${}$1c41586d6c060071e08186ee214e725e", "R".repeat(122)),
+            "John reads at most 121 salt bytes after `$krb17$`",
+        ),
+        (
+            "$krb5db$17$test$TEST.LOCAL$266b5a53a6d663c3f69174f3309acada8e467c097c7973699f86286a6cf1a6c7".to_owned(),
+            "an etype 17 key is 16 bytes",
+        ),
+        (
+            "$krb5db$18$test$TEST.LOCAL$1c41586d6c060071e08186ee214e725e".to_owned(),
+            "an etype 18 key is 32 bytes",
+        ),
+        (
+            "$krb17$TEST.LOCALtest$266b5a53a6d663c3f69174f3309acada8e467c097c7973699f86286a6cf1a6c7".to_owned(),
+            "John's `$krb17$` key is 16 bytes",
+        ),
+        (
+            "OLYMPE.OLtest$1c41586d6c060071e08186ee214e725e".to_owned(),
+            "the tagless form is etype 18",
+        ),
+        (
+            "$krb5db$23$test$TEST.LOCAL$1c41586d6c060071e08186ee214e725e".to_owned(),
+            "only etypes 17 and 18",
+        ),
+        (
+            "$krb5db$017$test$TEST.LOCAL$1c41586d6c060071e08186ee214e725e".to_owned(),
+            "hashcat reads the etype as part of its signature",
+        ),
+        (
+            "$krb5db$17$$TEST.LOCAL$1c41586d6c060071e08186ee214e725e".to_owned(),
+            "hashcat needs a username",
+        ),
+    ] {
+        assert!(
+            registry::parse(aes, &input, &ParseOptions::default()).is_err(),
+            "{why}"
+        );
+    }
+}
+
+#[test]
+fn kerberos_db_keys_follow_each_tools_field_limits() {
+    let modes = |slug: &str, value: &str| {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        registry::parse(descriptor, value, &ParseOptions::default())
+            .unwrap()
+            .modes()
+    };
+    let aes_key = "1c41586d6c060071e08186ee214e725e";
+    let long = "u".repeat(512);
+    assert_eq!(
+        modes(
+            "krb5db-aes",
+            &format!("$krb5db$17${long}$TEST.LOCAL${aes_key}")
+        ),
+        [omniex::Mode::Hashcat(28800)],
+        "hashcat takes 512-byte fields; John only 121 salt bytes"
     );
-    assert!(
-        registry::parse(
-            registry::by_slug("krb5db17").expect("registered"),
-            &long,
-            &ParseOptions::default()
-        )
-        .is_err(),
-        "John reads at most 121 salt bytes after `$krb17$`"
+    assert_eq!(
+        modes(
+            "krb5db-aes",
+            &format!("$krb5db$17${long}u$TEST.LOCAL${aes_key}")
+        ),
+        Vec::<omniex::Mode>::new()
+    );
+    assert_eq!(
+        modes(
+            "krb5db-aes",
+            &format!("$krb5db$17$a*b$TEST.LOCAL${aes_key}")
+        ),
+        [omniex::Mode::John("krb5-17")],
+        "hashcat would read `*b$TEST.LOCAL$` as an SPN"
+    );
+
+    let des_key = "7f153708497ae385";
+    let user = "u".repeat(64);
+    let realm = "R".repeat(64);
+    assert_eq!(
+        modes("krb5db-old", &format!("$krb5db$1${user}${realm}${des_key}")),
+        [omniex::Mode::Hashcat(38400)],
+        "hashcat 38400 takes 128 salt bytes; John 122 after `$krb3$`"
+    );
+    assert_eq!(
+        modes(
+            "krb5db-old",
+            &format!("$krb5db$1${user}u${realm}${des_key}")
+        ),
+        Vec::<omniex::Mode>::new()
     );
 }
 

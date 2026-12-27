@@ -239,7 +239,7 @@ README badge counts checked lines in this file.
 - [x] Kerberos TGS-REP, etype 23 (`krb5tgs23`)
 - [x] Kerberos TGS-REP, etype 17/18 (`krb5tgs-aes`; the service account comes from `--opt account=`)
 - [x] Kerberos AS-REQ pre-authentication (`krb5pa23`, `krb5pa-aes`)
-- [x] Kerberos database extracts (`krb5db17`, `krb5db18`, `krb5db-old`)
+- [x] Kerberos database extracts (`krb5db-aes`, `krb5db-old`)
 - [x] Kerberos 4 exchanges (`krb4`)
 - [x] NTLMSSP NetNTLMv1 (`netntlmv1`)
 - [x] NTLMSSP NetNTLMv2 (`netntlmv2`)

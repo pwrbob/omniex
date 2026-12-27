@@ -7,6 +7,20 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- Kerberos database keys: `krb5db17` and `krb5db18` are merged into
+  `krb5db-aes`, which holds the etype and a key of the etype's length, and
+  selects hashcat 28800 or 28900 and John's `krb5-17` or `krb5-18` by
+  etype. One extractor replaces the two, so a mimikatz or DSInternals
+  export now yields its etype 17 and 18 keys together. `krb5db-aes` and
+  `krb5db-old` hold the user, realm and salt as optional values, as
+  `krb5tgs-aes` does, and name the key `key`. John was given the realm as
+  written followed by the user as the salt, while hashcat upper-cases the
+  realm; it is now given the upper-case realm, and `--opt realm=` is
+  upper-cased. An export whose salt has a realm that is not upper case is
+  kept as an explicit salt and offered only to John. hashcat is offered only
+  user and realm fields it reads back: without `$` or `*`, 1 to 512 bytes
+  each for etypes 17 and 18, and at most 128 bytes together for 38400.
+
 - The John extract-to-cracker test no longer cracks fixture passwords. CI
   does not crack, so both extract-to-cracker tests again only ask the tool
   to load each extracted hash, and the `crack` and `crack_reason` manifest

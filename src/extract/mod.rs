@@ -976,8 +976,8 @@ mod vnc;
 mod windows_hello;
 
 mod ike_psk;
-mod krb5db17;
-mod krb5db18;
+mod krb5db;
+mod krb5db_aes;
 mod krb5db_old;
 mod pem;
 
@@ -1216,8 +1216,7 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &eigrp::EigrpExtractor,
     &sntp_ms::SntpMsExtractor,
     &pem::PemExtractor,
-    &krb5db17::Krb5Db17Extractor,
-    &krb5db18::Krb5Db18Extractor,
+    &krb5db_aes::Krb5DbAesExtractor,
     &krb5db_old::Krb5DbOldExtractor,
     &ike_psk::IkePskExtractor,
     &bestcrypt_container::BestcryptContainerExtractor,

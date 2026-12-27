@@ -1,9 +1,6 @@
-//! Kerberos 5 etype 17 database extraction, plus the shared parser for
-//! Kerberos database credential exports.
+//! The shared parser for Kerberos database credential exports.
 
-use omniex::extract::{Artifact, ExtractError, Extracted, Extractor, OptionSpec, Probe};
-use omniex::types::Krb5Db17;
-use omniex::{HashType, HashValue};
+use omniex::extract::{Artifact, ExtractError, OptionSpec, Probe};
 
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -21,6 +18,25 @@ pub(crate) struct KeyRecord {
     pub username: String,
     pub realm: String,
     pub key: Vec<u8>,
+}
+
+/// The username, realm and salt to record for a key. hashcat upper-cases the
+/// realm it is given, so a salt whose realm is not upper case is kept whole
+/// and offered only to John.
+pub(crate) fn account(record: &KeyRecord) -> (Option<String>, Option<String>, Option<String>) {
+    if record.realm == record.realm.to_ascii_uppercase() {
+        (
+            Some(record.username.clone()),
+            Some(record.realm.clone()),
+            None,
+        )
+    } else {
+        (
+            Some(record.username.clone()),
+            None,
+            Some(format!("{}{}", record.realm, record.username)),
+        )
+    }
 }
 
 pub(crate) struct DbScan {
@@ -201,10 +217,10 @@ fn secretsdump_key(line: &str) -> Option<(u8, &str, &str)> {
     Some((etype_of(label)?, user, value.trim()))
 }
 
-/// The default salt, the realm followed by the account name, for a key
-/// printed without one when the caller named the realm.
+/// The default salt, the upper-case realm followed by the account name, for
+/// a key printed without one when the caller named the realm.
 fn realm_salt(realm: Option<&str>, user: &str) -> Option<String> {
-    Some(format!("{}{user}", realm?))
+    Some(format!("{}{user}", realm?.to_ascii_uppercase()))
 }
 
 /// The sAMAccountName and keys of an ntdissector JSON record.
@@ -439,36 +455,4 @@ pub(crate) fn records(artifact: &Artifact, etypes: &[u8]) -> Result<Vec<KeyRecor
         ));
     }
     Ok(records)
-}
-
-pub struct Krb5Db17Extractor;
-
-impl Extractor for Krb5Db17Extractor {
-    fn options(&self) -> &'static [omniex::extract::OptionSpec] {
-        OPTIONS
-    }
-
-    fn slug(&self) -> &'static str {
-        Krb5Db17::SLUG
-    }
-
-    fn probe(&self, artifact: &Artifact) -> Probe {
-        probe_for(artifact, &[17])
-    }
-
-    fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let records = records(artifact, &[17])?;
-        let mut extracted = Vec::with_capacity(records.len());
-        for record in records {
-            let digest: [u8; 16] = record.key.try_into().map_err(|_| {
-                ExtractError::Invalid("Kerberos etype 17 key is not 16 bytes".to_owned())
-            })?;
-            extracted.push(Box::new(Krb5Db17 {
-                salt: format!("{}{}", record.realm, record.username),
-                username: Some(record.username),
-                digest,
-            }) as Box<dyn HashValue>);
-        }
-        Ok(extracted)
-    }
 }

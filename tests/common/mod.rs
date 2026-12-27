@@ -1694,23 +1694,26 @@ pub const VECTORS: &[Vector] = &[
         ],
     },
     Vector {
-        slug: "krb5db17",
-        hashcat: &[hc!(
-            28800,
-            "$krb5db$17$test$TEST.LOCAL$1c41586d6c060071e08186ee214e725e"
-        )],
-        john: &[john!(
-            "krb5-17",
-            "$krb17$TEST.LOCALtest$1c41586d6c060071e08186ee214e725e"
-        )],
-    },
-    Vector {
-        slug: "krb5db18",
-        hashcat: &[hc!(
-            28900,
-            "$krb5db$18$test$TEST.LOCAL$266b5a53a6d663c3f69174f3309acada8e467c097c7973699f86286a6cf1a6c7"
-        )],
+        slug: "krb5db-aes",
+        hashcat: &[
+            hc!(
+                28800,
+                "$krb5db$17$test$TEST.LOCAL$1c41586d6c060071e08186ee214e725e"
+            ),
+            hc!(
+                28900,
+                "$krb5db$18$test$TEST.LOCAL$266b5a53a6d663c3f69174f3309acada8e467c097c7973699f86286a6cf1a6c7"
+            ),
+        ],
         john: &[
+            john!(
+                "krb5-17",
+                "$krb17$TEST.LOCALtest$1c41586d6c060071e08186ee214e725e"
+            ),
+            john!(
+                "krb5-17",
+                "$krb17$TEST.LOCALtest$6fb8b78e20ad3df6591cabb9cacf4594"
+            ),
             john!(
                 "krb5-18",
                 "$krb18$TEST.LOCALtest$266b5a53a6d663c3f69174f3309acada8e467c097c7973699f86286a6cf1a6c7"
