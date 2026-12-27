@@ -2,8 +2,8 @@
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::{
-    As400Des, As400Ssha1, Lotus6, Lotus8, Openvms, Oracle11, Oracle12c, OracleOtm, RacfKdfaes,
-    RacfPassphrase, SybaseProp,
+    As400Des, As400Ssha1, Lotus6, Lotus8, Openvms, OracleOtm, RacfKdfaes, RacfPassphrase,
+    SybaseProp,
 };
 use crate::{HashType, HashValue, Parse, ParseOptions};
 
@@ -407,8 +407,6 @@ lotus_extractor!(Lotus6Extractor, Lotus6, b'G', LOTUS_G_LEN);
 lotus_extractor!(Lotus8Extractor, Lotus8, b'H', LOTUS_H_LEN);
 
 dump_extractor!(OpenvmsExtractor, Openvms);
-dump_extractor!(Oracle11Extractor, Oracle11);
-dump_extractor!(Oracle12cExtractor, Oracle12c);
 dump_extractor!(OracleOtmExtractor, OracleOtm);
 dump_extractor!(RacfKdfaesExtractor, RacfKdfaes);
 dump_extractor!(RacfPassphraseExtractor, RacfPassphrase);

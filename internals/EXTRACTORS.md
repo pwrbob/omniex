@@ -81,12 +81,12 @@ This file documents the extractors currently registered in
 - `racf` - RACF DES records from CRACF.TXT.
 - `mssql-2000`, `mssql-2005`, `mssql-2012`, `mssql-2025` - database user hashes in SQL dumps.
 - `mysql323`, `mysql-sha1`, `mysql-a` - MySQL user-table hashes in SQL dumps.
-- `oracle-h`, `oracle-t` - Oracle password hashes in SQL dumps.
+- `oracle-h`, `oracle-sha1`, `oracle-t` - Oracle password hashes in SQL dumps and hash exports.
 - `scram-sha256` - PostgreSQL SCRAM verifiers in SQL dumps.
 - `as400-des`, `as400-ssha1` - AS/400 hash exports.
 - `lotus6`, `lotus8` - Lotus Notes/Domino 6 and 8 hash exports and user ID files.
 - `openvms` - OpenVMS hash exports.
-- `oracle11`, `oracle12c`, `oracle-otm` - Oracle hash exports.
+- `oracle-otm` - Oracle hash exports.
 - `racf-kdfaes`, `racf-passphrase` - RACF KDFAES and passphrase exports.
 - `sybase-prop` - Sybase hash exports.
 - `pkzip` - ZIP archives with ZipCrypto entry encryption. Reads the central
@@ -107,7 +107,7 @@ This file documents the extractors currently registered in
 - `pst` - PST mail stores.
 - `sappse` - SAP PSE files.
 - `openssl-enc` - OpenSSL `enc` files. The `Salted__` envelope is detected directly; the cipher and digest are not stored, so extraction requires `--opt cipher=aes-256|aes-128` and `--opt digest=md5|sha1|sha256`. Ciphertexts that are not a multiple of the AES block size are refused because John's format only serializes AES. Base64 inputs are buffered up to 16 MiB; decode larger files first.
-- `pkcs12`, `pfx` - PKCS#12 and PFX bundle MAC records.
+- `pkcs12` - PKCS#12 and PFX bundle MAC records.
 - `pem-private-key` - PEM private keys.
 - `jks-private-key` - JKS and JCEKS private keys.
 - `sshng` - OpenSSH private keys.
@@ -182,7 +182,6 @@ This file documents the extractors currently registered in
 - `hsrp` - HSRP authentication.
 - `eigrp` - EIGRP authentication.
 - `sntp-ms` - MS SNTP authenticated packets.
-- `pkcs8-pbes2` - PKCS#8 PBES2 private keys in the John serialization.
 - `krb5db-aes`, `krb5db-old` - Kerberos database extracts from mimikatz, DSInternals, secretsdump/gosecretsdump and ntdissector. Keys printed without a salt need `--opt realm=`, as krb5db2hashcat's `--realm`; machine accounts and password history are left out.
 - `ike-psk` - IKEv1 aggressive-mode pre-shared-key exchanges, MD5 and SHA-1.
 - `ntlm` - SAM registry hives and plain NTLM hash lists.

@@ -149,25 +149,22 @@ fn parse(artifact: &Artifact) -> Result<OpensslEnc, ExtractError> {
     }
     let (cipher, digest) = parameters(artifact)?;
     let salt = &payload.head[8..16];
-    let (last_chunk, inlined) = if ciphertext <= 16 {
-        (&payload.head[16..16 + ciphertext as usize], true)
+    let (last_blocks, data) = if ciphertext <= 16 {
+        (&payload.head[16..16 + ciphertext as usize], None)
     } else {
-        (&payload.tail[..], false)
+        let end = payload.head.len().min(16 + INLINE_DATA as usize);
+        (&payload.tail[..], Some(payload.head[16..end].to_vec()))
     };
 
-    let mut fields = format!(
-        "{cipher}${digest}$8${}${}${}",
-        crate::format::hex(salt),
-        crate::format::hex(last_chunk),
-        if inlined { "1" } else { "0" }
-    );
-    if !inlined {
-        let inline = &payload.head[16..payload.head.len().min(16 + INLINE_DATA as usize)];
-        fields.push_str(&format!("${}${}", inline.len(), crate::format::hex(inline)));
-    }
-    fields.push_str("$0");
-
-    Ok(OpensslEnc { fields })
+    Ok(OpensslEnc {
+        cipher,
+        digest,
+        salt: salt.to_vec(),
+        last_blocks: last_blocks.to_vec(),
+        data,
+        known_plaintext: None,
+        ascii_percent: None,
+    })
 }
 
 impl Extractor for OpensslEncExtractor {

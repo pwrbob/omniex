@@ -60,7 +60,7 @@ fn every_type_describes_every_field() {
         ("cisco-asa", &["crypt", "salt"]),
         ("phps", &["salt", "digest"]),
         ("lm", &["digest"]),
-        ("oracle-h", &["digest", "salt"]),
+        ("oracle-h", &["digest", "username"]),
         ("bcrypt", &["prefix", "cost", "salt", "digest"]),
         ("sunmd5", &["rounds", "salt", "digest"]),
         ("mediawiki-b", &["salt", "digest"]),
@@ -2182,11 +2182,6 @@ fn fernet_rejects_invalid_binary_structure() {
 #[test]
 fn john_only_serialized_types_require_their_prefix() {
     let cases = [
-        ("ospf", "$ospf$"),
-        ("padlock", "$padlock$"),
-        ("palshop", "$palshop$"),
-        ("pkcs8-pbes2", "$PEM$"),
-        ("pfx", "$pfxng$"),
         ("racf-kdfaes-legacy", "$racf$"),
         ("restic", "$restic$"),
         ("rsvp", "$rsvp$"),
@@ -3786,6 +3781,158 @@ fn typed_john_formats_check_their_fields() {
                 format!("$geli$0$7$22$128$0$1$256${}${}", hex(63), hex(384)),
                 format!("$geli$0$7$22$128$0$1$256${}${}", hex(64), hex(383)),
             ],
+        ),
+        (
+            "pkcs12",
+            format!("$pfxng$224$28$2048$8${}${}${}", hex(8), hex(40), hex(28)),
+            vec![
+                format!("$pfxng$2$20$2048$8${}${}${}", hex(8), hex(40), hex(20)),
+                format!("$pfxng$1$32$2048$8${}${}${}", hex(8), hex(40), hex(20)),
+                format!("$pfxng$1$20$0$8${}${}${}", hex(8), hex(40), hex(20)),
+                format!("$pfxng$1$20$2048$9${}${}${}", hex(8), hex(40), hex(20)),
+                format!("$pfxng$1$20$2048$8${}${}${}", hex(8), hex(40), hex(32)),
+                format!("$pkcs12$1$2048$8${}$39${}${}", hex(8), hex(40), hex(20)),
+            ],
+        ),
+        (
+            "pem-private-key",
+            format!("$PEM$1$1${}$2048${}$40${}", hex(8), hex(8), hex(40)),
+            vec![
+                format!("$PEM$3$1${}$2048${}$40${}", hex(8), hex(8), hex(40)),
+                format!("$PEM$1$5${}$2048${}$48${}", hex(8), hex(16), hex(48)),
+                format!("$PEM$1$1${}$2048${}$40${}", hex(8), hex(16), hex(40)),
+                format!("$PEM$1$2${}$2048${}$40${}", hex(8), hex(16), hex(40)),
+                format!("$PEM$1$1${}$2048${}$40${}", hex(7), hex(8), hex(40)),
+                format!("$PEM$1$1${}$2048${}$41${}", hex(8), hex(8), hex(40)),
+                format!("$PEM$1$1${}$2048${}$24${}", hex(8), hex(8), hex(24)),
+                format!(
+                    "$PEM$2$pbkdf2$sha512$des_ede3$1${}$2048${}$40${}",
+                    hex(8),
+                    hex(8),
+                    hex(40)
+                ),
+            ],
+        ),
+        (
+            "openssl-enc",
+            format!(
+                "$openssl$1$2$8${}${}$0$48${}$1$known $ text",
+                hex(8),
+                hex(16),
+                hex(48)
+            ),
+            vec![
+                format!("$openssl$2$0$8${}${}$1$0", hex(8), hex(16)),
+                format!("$openssl$0$3$8${}${}$1$0", hex(8), hex(16)),
+                format!("$openssl$0$0$17${}${}$1$0", hex(17), hex(16)),
+                format!("$openssl$0$0$8${}${}$1$0", hex(8), hex(33)),
+                format!("$openssl$0$0$8${}${}$2$0", hex(8), hex(16)),
+                format!("$openssl$0$0$8${}${}$0$47${}$0", hex(8), hex(16), hex(48)),
+                format!("$openssl$0$0$8${}${}$1$3$x", hex(8), hex(16)),
+                format!("$openssl$0$0$8${}${}$1", hex(8), hex(16)),
+            ],
+        ),
+        (
+            "openssl-enc",
+            format!("$openssl$0$0$8${}${}$1$2$90", hex(8), hex(16)),
+            vec![],
+        ),
+        (
+            "openvms",
+            "$V$p1UQjRZKulr-Z25g5lJ-------".to_owned(),
+            vec![
+                "$V$p1UQjRZKulr-Z25g5lJ------".to_owned(),
+                "$V$p1UQjRZKulr*Z25g5lJ-------".to_owned(),
+                "$V$p1UQjRZKul----------------".to_owned(),
+            ],
+        ),
+        (
+            "ospf",
+            format!("$ospf$2${}${}", hex(44), hex(32)),
+            vec![
+                format!("$ospf$5${}${}", hex(44), hex(32)),
+                format!("$ospf$1${}${}", hex(44), hex(32)),
+                format!("$ospf$2${}${}", hex(1565), hex(32)),
+                format!("$ospf$2${}", hex(44)),
+            ],
+        ),
+        (
+            "padlock",
+            format!(
+                "$padlock$1$10000$64$16${}${}$16${}$10${}",
+                hex(16),
+                hex(16),
+                hex(16),
+                hex(10)
+            ),
+            vec![
+                format!(
+                    "$padlock$1$10000$72$16${}${}$16${}$10${}",
+                    hex(16),
+                    hex(16),
+                    hex(16),
+                    hex(10)
+                ),
+                format!(
+                    "$padlock$1$10000$64$65${}${}$16${}$10${}",
+                    hex(65),
+                    hex(16),
+                    hex(16),
+                    hex(10)
+                ),
+                format!(
+                    "$padlock$1$10000$64$16${}${}$16${}$10${}",
+                    hex(16),
+                    hex(15),
+                    hex(16),
+                    hex(10)
+                ),
+                format!(
+                    "$padlock$1$10000$64$16${}${}$129${}$10${}",
+                    hex(16),
+                    hex(16),
+                    hex(129),
+                    hex(10)
+                ),
+                format!(
+                    "$padlock$1$10000$64$16${}${}$16${}$11${}",
+                    hex(16),
+                    hex(16),
+                    hex(16),
+                    hex(10)
+                ),
+            ],
+        ),
+        (
+            "palshop",
+            "$palshop$68b11ee90ed17ef14aa0f51af494c2c63ad7d281a9888cb593e".to_owned(),
+            vec![
+                "$palshop$68b11ee90ed17ef14aa0f51af494c2c63ad7d281a9888cb593".to_owned(),
+                "68B11ee90ed17ef14aa0f51af494c2c63ad7d281a9888cb593e".to_owned(),
+            ],
+        ),
+        (
+            "oracle-h",
+            "O$SYSTEM#9EEDFA0AD26C6D52".to_owned(),
+            vec![
+                "O$SYSTEM#9EEDFA0AD26C6D5".to_owned(),
+                "O$#9EEDFA0AD26C6D52".to_owned(),
+                "O$SYSTEM".to_owned(),
+                "9EEDFA0AD26C6D52:UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU".to_owned(),
+            ],
+        ),
+        (
+            "oracle-sha1",
+            "5FDAB69F543563582BA57894FE1C1361FB8ED57B903603F2C52ED1B4D642".to_owned(),
+            vec![
+                "5FDAB69F543563582BA57894FE1C1361FB8ED57B903603F2C52ED1B4D6".to_owned(),
+                "$oracle11$5FDAB69F".to_owned(),
+            ],
+        ),
+        (
+            "oracle-t",
+            format!("$oracle12c${}", hex(80)),
+            vec![format!("$oracle12c${}", hex(79)), hex(81)],
         ),
     ];
     let john = RenderOptions {

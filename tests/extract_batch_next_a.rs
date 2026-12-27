@@ -1,4 +1,4 @@
-//! Extraction tests for PEM John serialization and Kerberos database exports.
+//! Extraction tests for Kerberos database exports.
 
 #[path = "../src/extract/krb5db.rs"]
 mod krb5db;
@@ -6,19 +6,15 @@ mod krb5db;
 mod krb5db_aes;
 #[path = "../src/extract/krb5db_old.rs"]
 mod krb5db_old;
-#[path = "../src/extract/pem.rs"]
-mod pem;
 
 use std::path::{Path, PathBuf};
 
-use omniex::extract::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use omniex::extract::{Artifact, ExtractError, Extractor, Probe};
 use omniex::{RenderOptions, Tool};
 
 use krb5db_aes::Krb5DbAesExtractor;
 use krb5db_old::Krb5DbOldExtractor;
-use pem::PemExtractor;
 
-static PEM: PemExtractor = PemExtractor;
 static KRB5DB_AES: Krb5DbAesExtractor = Krb5DbAesExtractor;
 static KRB5DB_OLD: Krb5DbOldExtractor = Krb5DbOldExtractor;
 
@@ -66,82 +62,6 @@ fn extract_error(extractor: &dyn Extractor, artifact: &Artifact) -> ExtractError
         Ok(_) => panic!("extraction unexpectedly succeeded"),
         Err(error) => error,
     }
-}
-
-fn extracted(extractor: &dyn Extractor, artifact: &Artifact) -> Extracted {
-    extractor.extract(artifact).expect("extract")
-}
-
-#[test]
-fn pem_renders_the_john_serialization_for_3des_sha1_keys() {
-    let single = artifact("pem", "key-des3-sha1.pem");
-    assert!(matches!(
-        PEM.probe(&single),
-        Probe::Yes(reason) if reason.contains("3DES")
-    ));
-    assert_eq!(
-        render_with(&PEM, &single, Tool::John),
-        expected("pem", "key-des3-sha1.hash")
-    );
-
-    let multi = artifact("pem", "multi.pem");
-    assert!(matches!(PEM.probe(&multi), Probe::Yes(_)));
-    assert_eq!(
-        render_with(&PEM, &multi, Tool::John),
-        expected("pem", "multi.hash")
-    );
-    assert_eq!(extracted(&PEM, &multi).len(), 2);
-
-    let mixed = artifact("pem", "mixed.pem");
-    assert!(matches!(PEM.probe(&mixed), Probe::Yes(_)));
-    assert_eq!(
-        render_with(&PEM, &mixed, Tool::John),
-        expected("pem", "mixed.hash")
-    );
-}
-
-#[test]
-fn pem_renders_pbkdf2_aes_keys() {
-    for (name, hash) in [
-        ("key-aes-sha1.pem", "key-aes-sha1.john.hash"),
-        ("key-aes-sha256.pem", "key-aes-sha256.john.hash"),
-    ] {
-        let key = artifact("pem", name);
-        assert!(matches!(PEM.probe(&key), Probe::Yes(_)), "{name}");
-        assert_eq!(
-            render_with(&PEM, &key, Tool::John),
-            expected("pem", hash),
-            "{name}"
-        );
-    }
-}
-
-#[test]
-fn pem_probe_requires_structural_armor_evidence() {
-    assert_eq!(
-        PEM.probe(&Artifact::from_bytes("text", b"not a key".to_vec())),
-        Probe::No
-    );
-    assert_eq!(
-        PEM.probe(&Artifact::from_bytes("empty", Vec::new())),
-        Probe::No
-    );
-
-    let truncated = artifact("pem", "truncated.pem");
-    assert!(matches!(PEM.probe(&truncated), Probe::Maybe(_)));
-    assert!(matches!(
-        extract_error(&PEM, &truncated),
-        ExtractError::Invalid(_)
-    ));
-
-    assert_eq!(
-        PEM.probe(&artifact("krb5db-aes", "mimikatz-17.txt")),
-        Probe::No
-    );
-    assert!(
-        PEM.extract(&artifact("krb5db-aes", "mimikatz-17.txt"))
-            .is_err()
-    );
 }
 
 #[test]

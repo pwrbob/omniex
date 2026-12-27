@@ -98,7 +98,7 @@ README badge counts checked lines in this file.
 ## Keys and certificate containers
 
 - [x] Hashed SSH known_hosts entries (`known-hosts`)
-- [x] PKCS#12 and PFX bundles (`pkcs12`, `pfx`)
+- [x] PKCS#12 and PFX bundles (`pkcs12`)
 - [x] PKCS#8 and PEM private keys (`pem-private-key`)
 - [x] PEM private keys in the John serialization (`pem`)
 - [x] JKS and JCEKS private keys (`jks-private-key`)
@@ -111,7 +111,7 @@ README badge counts checked lines in this file.
 - [x] MySQL user-table hash dumps (`mysql323`, `mysql-sha1`, `mysql-a`)
 - [x] MSSQL database user hashes (`mssql-2000`, `mssql-2005`, `mssql-2012`, `mssql-2025`)
 - [x] PostgreSQL SCRAM verifier dumps (`scram-sha256`)
-- [x] Oracle H and T password hashes (`oracle-h`, `oracle-t`)
+- [x] Oracle H, S and T password hashes (`oracle-h`, `oracle-sha1`, `oracle-t`)
 - [x] KeePass KDBX v2/v3 (`keepass`)
 - [x] KeePass KDBX v4 (`keepass4`)
 - [x] 1Password agilekeychain (`onepassword-agile`)
@@ -224,7 +224,7 @@ README badge counts checked lines in this file.
 - [x] AS/400 password hash exports (`as400-des`, `as400-ssha1`)
 - [x] Lotus Notes/Domino 6/8 hash exports (`lotus6`, `lotus8`)
 - [x] OpenVMS password hash exports (`openvms`)
-- [x] Oracle 11g, 12c, and OTM hash exports (`oracle11`, `oracle12c`, `oracle-otm`)
+- [x] Oracle OTM hash exports (`oracle-otm`)
 - [x] RACF KDFAES and passphrase exports (`racf-kdfaes`, `racf-passphrase`)
 - [x] Sybase password hash exports (`sybase-prop`)
 

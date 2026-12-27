@@ -17,8 +17,8 @@ that understands both hashcat and John the Ripper serializations.
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-208%2F208-8957e5)
-![exact extractors](https://img.shields.io/badge/exact_extractors-183%2F234-8957e5)
-![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
+![exact extractors](https://img.shields.io/badge/exact_extractors-180%2F231-8957e5)
+![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_619_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
 that describes a hash is implemented, and every artifact format on the
@@ -26,10 +26,10 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 [`EXTRACTION.md`](EXTRACTION.md); hash type and mode coverage is enforced by the
 registry and its conformance vectors.
 
-- Over 480 hash types covering 720 hashcat modes and 293 John labels.
-- 234 extractors for 208 artifact formats, 183 of which recognise their input
+- Over 470 hash types covering 720 hashcat modes and 293 John labels.
+- 231 extractors for 208 artifact formats, 180 of which recognise their input
   without being told the type.
-- 623 pinned external files across 65 formats extracted in CI from 23 upstream
+- 619 pinned external files across 65 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
 - One struct per logical hash type, so parsing, rendering, describing, and
   extracting agree by construction.
@@ -558,7 +558,7 @@ checked against that command in CI.
 | `salted-md5` | Salted MD5 | 10, 11, 12, 20, 21, 23, 24, 30, 40, 2611, 2630, 2711, 2811, 3610, 3710, 3800, 3910, 4010, 4110, 4410, 4420, 4430 | - |
 | `sha1` | SHA1 | 100, 170, 300, 4500, 4700 | `Raw-SHA1, Raw-SHA1-Linkedin` |
 | `salted-sha1` | Salted SHA1 | 110, 120, 121, 130, 140, 4510, 4520, 4521, 4522, 4710, 4711, 4900, 5000 | - |
-| `oracle-sha1` | Oracle 11g SHA1 | 112 | - |
+| `oracle-sha1` | Oracle 11g SHA1 | 112 | `oracle11` |
 | `ldap-sha1` | LDAP SHA1 (Base64) | 101 | - |
 | `ldap-ssha1` | LDAP SSHA1 (Base64) | 111 | `Salted-SHA1` |
 | `macos-sha1` | macOS SHA1 | 122 | `xsha` |
@@ -596,7 +596,7 @@ checked against that command in CI.
 | `cisco-asa` | Cisco-ASA MD5 | 2410 | `asa-md5` |
 | `phps` | PHPS | 2612 | `PHPS, PHPS2` |
 | `lm` | LM | 3000 | `LM` |
-| `oracle-h` | Oracle H | 3100 | - |
+| `oracle-h` | Oracle H | 3100 | `oracle` |
 | `bcrypt` | bcrypt | 3200, 33800, 30600, 75000, 79000 | `bcrypt` |
 | `sunmd5` | SunMD5 | 3300 | `SunMD5` |
 | `racf` | RACF | 8500 | `RACF` |
@@ -637,8 +637,8 @@ checked against that command in CI.
 | `jks-private-key` | JKS Java Key Store Private Keys (SHA1) | 15500 | - |
 | `ethereum-presale` | Ethereum Pre-Sale Wallet, PBKDF2-HMAC-SHA256 | 16300 | `ethereum-presale-opencl` |
 | `multibit-wallet` | MultiBit Classic .wallet (scrypt) | 27700 | - |
-| `pem-private-key` | PKCS#8 Private Keys | 24410, 24420 | - |
-| `pkcs12` | PKCS#12 | 24430, 24440 | - |
+| `pem-private-key` | PKCS#8 Private Keys | 24410, 24420 | `PEM` |
+| `pkcs12` | PKCS#12 | 24430, 24440 | `pfx` |
 | `onepassword-agile` | 1Password, agilekeychain | 6600 | `agilekeychain` |
 | `onepassword-cloud` | 1Password, cloudkeychain | 8200 | `cloudkeychain` |
 | `lastpass` | LastPass | 6800 | - |
@@ -681,7 +681,7 @@ checked against that command in CI.
 | `dane-sha256` | DANE RFC7929/RFC8162 SHA2-256 | 30420 | - |
 | `md5-sha1-md5-nested` | md5(sha1(md5($pass))) | 32800 | - |
 | `grub2` | GRUB 2 | 40019 | - |
-| `oracle-t` | Oracle T: Type | 40036 | - |
+| `oracle-t` | Oracle T: Type | 40036 | `Oracle12C` |
 | `azure-sync` | MS-AzureSync | 40037 | `AzureAD` |
 | `shiro-sha512` | Apache Shiro 1 SHA-512 | 40035 | - |
 | `huawei-h6` | Huawei Comware $h$6$ | 40002 | `h3c` |
@@ -749,9 +749,6 @@ checked against that command in CI.
 | `lpcli` | LastPass CLI | - | `lpcli` |
 | `mongodb-legacy` | MongoDB legacy | - | `MongoDB` |
 | `money` | Money | - | `money` |
-| `oracle-legacy` | Oracle legacy | - | `oracle` |
-| `oracle11` | Oracle 11 | - | `oracle11` |
-| `oracle12c` | Oracle 12c | - | `Oracle12C` |
 | `osc` | OSC | - | `osc` |
 | `pwsafe` | Password Safe | - | `pwsafe` |
 | `radius` | RADIUS | - | `radius` |
@@ -822,11 +819,9 @@ checked against that command in CI.
 | `apple-dmg-v1` | Apple DMG (header v1) | - | `dmg` |
 | `apple-dmg-v2-3des` | Apple DMG (header v2, 3DES key blob) | - | `dmg` |
 | `mschapv2` | MSCHAPv2 | - | `mschapv2-naive, MSCHAPv2` |
-| `ospf` | ospf | - | `ospf` |
+| `ospf` | OSPF HMAC-SHA authentication | - | `ospf` |
 | `padlock` | Padlock | - | `Padlock` |
 | `palshop` | Palshop | - | `Palshop` |
-| `pkcs8-pbes2` | PKCS#8 PBES2 | - | `PEM` |
-| `pfx` | pfx | - | `pfx` |
 | `racf-kdfaes-legacy` | RACF-KDFAES legacy | - | `RACF-KDFAES` |
 | `restic` | restic | - | `restic` |
 | `rsvp` | rsvp | - | `rsvp` |

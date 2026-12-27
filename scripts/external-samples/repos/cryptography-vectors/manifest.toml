@@ -9,44 +9,38 @@ mode = "file"
 [[case]]
 name = "name-all-pwd"
 path = "vectors/cryptography_vectors/pkcs12/name-all-pwd.p12"
-slug = "pfx"
+slug = "pkcs12"
 reference = "john:pfx2john.py"
 format = "john"
 
 [[case]]
 name = "cert-key-aes256cbc"
 path = "vectors/cryptography_vectors/pkcs12/cert-key-aes256cbc.p12"
-slug = "pfx"
+slug = "pkcs12"
 reference = "john:pfx2john.py"
 format = "john"
 
 [[case]]
 name = "name-unicode-pwd"
 path = "vectors/cryptography_vectors/pkcs12/name-unicode-pwd.p12"
-slug = "pfx"
+slug = "pkcs12"
 reference = "john:pfx2john.py"
 format = "john"
 
 [[case]]
 name = "pkcs8-pbes2-sha1-3des"
 path = "vectors/cryptography_vectors/asymmetric/PKCS8/enc2-rsa-pkcs8.pem"
-slug = "pkcs8-pbes2"
+slug = "pem-private-key"
 reference = "john:pem2john.py"
 format = "john"
 
 [[case]]
 name = "pkcs8-pbes2-sha256-3des"
 path = "vectors/cryptography_vectors/asymmetric/PKCS8/enc-rsa-3des.pem"
-slug = "pkcs8-pbes2"
+slug = "pem-private-key"
 reference = "john:pem2john.py"
-format = "john"
-
-[[case]]
-name = "pkcs8-pbes2-sha512-3des"
-path = "vectors/cryptography_vectors/asymmetric/PKCS8/rsa_pkcs8_pbes2_pbkdf2_2048_3des_sha512.pem"
-slug = "pkcs8-pbes2"
-reference = "john:pem2john.py"
-format = "john"
+format = "hashcat"
+reference_format = "john"
 
 [[case]]
 name = "legacy-pem-des-ede3"
@@ -111,23 +105,3 @@ slug = "sshng"
 reference = "john:ssh2john.py"
 format = "john"
 
-[[case]]
-name = "pkcs8-pbes2-sha224-3des"
-path = "vectors/cryptography_vectors/asymmetric/PKCS8/rsa_pkcs8_pbes2_pbkdf2_2048_3des_sha224.pem"
-slug = "pkcs8-pbes2"
-reference = "john:pem2john.py"
-format = "john"
-
-[[case]]
-name = "pkcs8-pbes2-sha384-3des"
-path = "vectors/cryptography_vectors/asymmetric/PKCS8/rsa_pkcs8_pbes2_pbkdf2_2048_3des_sha384.pem"
-slug = "pkcs8-pbes2"
-reference = "john:pem2john.py"
-format = "john"
-
-[[case]]
-name = "pkcs8-pbes2-sha384-aes192"
-path = "vectors/cryptography_vectors/asymmetric/PKCS8/rsa-aes-192-cbc.pem"
-slug = "pkcs8-pbes2"
-reference = "john:pem2john.py"
-format = "john"

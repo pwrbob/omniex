@@ -12,8 +12,6 @@ const CASES: &[(&str, Tool)] = &[
     ("lotus6", Tool::Hashcat),
     ("lotus8", Tool::Hashcat),
     ("openvms", Tool::John),
-    ("oracle11", Tool::John),
-    ("oracle12c", Tool::John),
     ("oracle-otm", Tool::Hashcat),
     ("racf-kdfaes", Tool::Hashcat),
     ("racf-passphrase", Tool::Hashcat),
@@ -72,7 +70,7 @@ fn dump_is_ambiguous_and_requires_type() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("ambiguous artifact"));
 
     for (slug, format) in [
-        ("oracle11", "john"),
+        ("openvms", "john"),
         ("as400-des", "hashcat"),
         ("sybase-prop", "john"),
     ] {

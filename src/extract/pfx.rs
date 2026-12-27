@@ -1,7 +1,7 @@
 //! PKCS#12 / PFX bundle extraction.
 
 use omniex::extract::{Artifact, ExtractError, Extracted, Extractor, Probe};
-use omniex::types::{PfxJohn, Pkcs12};
+use omniex::types::Pkcs12;
 use omniex::{HashType, HashValue};
 
 const PKCS12_MAX_BYTES: u64 = 8 * 1024 * 1024;
@@ -43,31 +43,13 @@ impl DigestAlgorithm {
         }
     }
 
-    const fn numeric(self) -> u32 {
+    const fn numeric(self) -> u16 {
         match self {
             Self::Sha1 => 1,
             Self::Sha224 => 224,
             Self::Sha256 => 256,
             Self::Sha384 => 384,
             Self::Sha512 => 512,
-        }
-    }
-
-    const fn key_length(self) -> u32 {
-        match self {
-            Self::Sha1 => 20,
-            Self::Sha224 => 28,
-            Self::Sha256 => 32,
-            Self::Sha384 => 48,
-            Self::Sha512 => 64,
-        }
-    }
-
-    const fn pkcs12_version(self) -> u32 {
-        match self {
-            Self::Sha1 => 1,
-            Self::Sha256 => 256,
-            _ => 0,
         }
     }
 }
@@ -287,7 +269,6 @@ fn bundle(artifact: &Artifact) -> Result<Pkcs12Bundle, ExtractError> {
 }
 
 pub struct Pkcs12Extractor;
-pub struct PfxJohnExtractor;
 
 impl Extractor for Pkcs12Extractor {
     fn slug(&self) -> &'static str {
@@ -303,50 +284,18 @@ impl Extractor for Pkcs12Extractor {
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
         let bundle = bundle(artifact)?;
-        let version = bundle.algorithm.pkcs12_version();
-        if version == 0 {
-            return Err(ExtractError::Unsupported(
-                "hashcat does not support this PKCS#12 MAC digest".to_owned(),
-            ));
-        }
-        Ok(vec![Box::new(Pkcs12 {
-            version,
+        let value = Pkcs12 {
+            digest_id: bundle.algorithm.numeric(),
             iterations: bundle.iterations,
-            salt_length: u32::try_from(bundle.salt.len())
-                .map_err(|_| ExtractError::Invalid("PKCS#12 salt is too long".to_owned()))?,
             salt: bundle.salt,
-            length: u32::try_from(bundle.data.len())
-                .map_err(|_| ExtractError::Invalid("PKCS#12 data is too long".to_owned()))?,
             data: bundle.data,
             mac: bundle.mac,
-        }) as Box<dyn HashValue>])
-    }
-}
-
-impl Extractor for PfxJohnExtractor {
-    fn slug(&self) -> &'static str {
-        PfxJohn::SLUG
-    }
-
-    fn probe(&self, artifact: &Artifact) -> Probe {
-        match bundle(artifact) {
-            Ok(_) => Probe::yes("PKCS#12 PFX MAC structure"),
-            Err(_) => Probe::No,
+        };
+        if !value.is_valid() {
+            return Err(ExtractError::Unsupported(
+                "the PKCS#12 salt or data is too long, or the MAC is malformed".to_owned(),
+            ));
         }
-    }
-
-    fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let bundle = bundle(artifact)?;
-        let data = format!(
-            "{}${}${}${}${}${}${}",
-            bundle.algorithm.numeric(),
-            bundle.algorithm.key_length(),
-            bundle.iterations,
-            bundle.salt.len(),
-            omniex::format::hex(&bundle.salt),
-            omniex::format::hex(&bundle.data),
-            omniex::format::hex(&bundle.mac)
-        );
-        Ok(vec![Box::new(PfxJohn { data }) as Box<dyn HashValue>])
+        Ok(vec![Box::new(value) as Box<dyn HashValue>])
     }
 }

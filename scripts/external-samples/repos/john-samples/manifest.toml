@@ -1054,7 +1054,7 @@ exclude = ["PuTTY/open.ppk"]
 [[case]]
 name = "pfx-{base}"
 glob = "PKCS#12/*.pfx"
-slug = "pfx"
+slug = "pkcs12"
 reference = "john:pfx2john.py"
 format = "john"
 requires = ["python:asn1crypto"]
@@ -1062,7 +1062,7 @@ requires = ["python:asn1crypto"]
 [[case]]
 name = "pfx-{base}"
 glob = "PKCS#12/*.p12"
-slug = "pfx"
+slug = "pkcs12"
 reference = "john:pfx2john.py"
 format = "john"
 requires = ["python:asn1crypto"]

@@ -978,7 +978,6 @@ mod ike_psk;
 mod krb5db;
 mod krb5db_aes;
 mod krb5db_old;
-mod pem;
 
 mod bestcrypt_container;
 mod encdv;
@@ -1022,8 +1021,6 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &hashdump::Lotus6Extractor,
     &hashdump::Lotus8Extractor,
     &hashdump::OpenvmsExtractor,
-    &hashdump::Oracle11Extractor,
-    &hashdump::Oracle12cExtractor,
     &hashdump::OracleOtmExtractor,
     &hashdump::RacfKdfaesExtractor,
     &hashdump::RacfPassphraseExtractor,
@@ -1111,6 +1108,7 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &sql::MysqlAExtractor,
     &sql::MysqlSha1Extractor,
     &sql::OracleHExtractor,
+    &sql::OracleSha1Extractor,
     &sql::OracleTExtractor,
     &sql::ScramSha256Extractor,
     &pkzip::PkzipExtractor,
@@ -1129,7 +1127,6 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &sappse::SappseExtractor,
     &openssl_enc::OpensslEncExtractor,
     &pfx::Pkcs12Extractor,
-    &pfx::PfxJohnExtractor,
     &pem_private_key::PemPrivateKeyExtractor,
     &jks_private_key::JksPrivateKeyExtractor,
     &sshng::SshngExtractor,
@@ -1213,7 +1210,6 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &hsrp::HsrpExtractor,
     &eigrp::EigrpExtractor,
     &sntp_ms::SntpMsExtractor,
-    &pem::PemExtractor,
     &krb5db_aes::Krb5DbAesExtractor,
     &krb5db_old::Krb5DbOldExtractor,
     &ike_psk::IkePskExtractor,

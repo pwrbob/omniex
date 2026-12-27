@@ -36,8 +36,6 @@ const TOLERATED: &[&str] = &[
     "onepassword-agile/encryptionKeys.js",
     "onepassword-cloud/profile.js",
     "openssl-enc/secret-b64.enc",
-    "pfx/bundle-sha1.p12",
-    "pfx/bundle-sha256.p12",
     "pkcs12/bundle-sha1.p12",
     "pkcs12/bundle.p12",
     "pem-private-key/key-sha256.pem",

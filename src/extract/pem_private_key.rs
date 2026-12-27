@@ -13,6 +13,7 @@ const OID_PBES2: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0d]
 const OID_PBKDF2: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0c];
 const OID_HMAC_SHA1: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x07];
 const OID_HMAC_SHA256: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x09];
+const OID_DES_EDE3_CBC: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x03, 0x07];
 const OID_AES128_CBC: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x02];
 const OID_AES192_CBC: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x16];
 const OID_AES256_CBC: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x2a];
@@ -123,16 +124,7 @@ fn decode_armor(text: &str) -> Result<Vec<u8>, ExtractError> {
         .map_err(|error| ExtractError::Invalid(format!("invalid PEM base64: {error}")))
 }
 
-struct KeyParts {
-    version: u8,
-    cipher: u8,
-    salt: [u8; 8],
-    iterations: u32,
-    iv: [u8; 16],
-    data: Vec<u8>,
-}
-
-fn parse_encrypted_private_key(der: &[u8]) -> Result<KeyParts, ExtractError> {
+fn parse_encrypted_private_key(der: &[u8]) -> Result<PemPrivateKey, ExtractError> {
     let mut outer = Der::new(der);
     let mut info = outer.sequence()?;
 
@@ -154,12 +146,9 @@ fn parse_encrypted_private_key(der: &[u8]) -> Result<KeyParts, ExtractError> {
     }
     let mut kdf_parameters = kdf.sequence()?;
     let salt = kdf_parameters.value(0x04, "PBKDF2 salt")?;
-    let salt: [u8; 8] = salt.try_into().map_err(|_| {
-        ExtractError::Unsupported("PBKDF2 salt is not the modeled eight bytes".to_owned())
-    })?;
     let iterations = kdf_parameters.integer("PBKDF2 iteration count")?;
 
-    let mut version = 1u8;
+    let mut prf_id = 1u8;
     if !kdf_parameters.is_empty() {
         if kdf_parameters.peek_tag() == Some(0x02) {
             kdf_parameters.integer("PBKDF2 key length")?;
@@ -167,12 +156,13 @@ fn parse_encrypted_private_key(der: &[u8]) -> Result<KeyParts, ExtractError> {
         if !kdf_parameters.is_empty() {
             let mut prf = kdf_parameters.sequence()?;
             let oid = prf.oid("PBKDF2 PRF")?;
-            version = match oid {
+            prf_id = match oid {
                 OID_HMAC_SHA1 => 1,
                 OID_HMAC_SHA256 => 2,
                 _ => {
                     return Err(ExtractError::Unsupported(
-                        "unsupported PBKDF2 PRF".to_owned(),
+                        "hashcat and John read only PBKDF2 with HMAC-SHA1 or HMAC-SHA256"
+                            .to_owned(),
                     ));
                 }
             };
@@ -182,6 +172,7 @@ fn parse_encrypted_private_key(der: &[u8]) -> Result<KeyParts, ExtractError> {
     let mut scheme = parameters.sequence()?;
     let cipher_oid = scheme.oid("cipher")?;
     let cipher = match cipher_oid {
+        OID_DES_EDE3_CBC => 1,
         OID_AES128_CBC => 2,
         OID_AES192_CBC => 3,
         OID_AES256_CBC => 4,
@@ -192,26 +183,25 @@ fn parse_encrypted_private_key(der: &[u8]) -> Result<KeyParts, ExtractError> {
         }
     };
     let iv = scheme.value(0x04, "cipher initialization vector")?;
-    let iv: [u8; 16] = iv
-        .try_into()
-        .map_err(|_| ExtractError::Invalid("AES IV must be 16 bytes".to_owned()))?;
-
     let data = info.value(0x04, "encrypted key")?.to_vec();
     if data.is_empty() {
         return Err(ExtractError::Invalid("empty encrypted key".to_owned()));
     }
 
-    Ok(KeyParts {
-        version,
+    let key = PemPrivateKey {
+        prf: prf_id,
         cipher,
-        salt,
+        salt: salt.to_vec(),
         iterations,
-        iv,
+        iv: iv.to_vec(),
         data,
-    })
+    };
+    key.check()
+        .map_err(|reason| ExtractError::Unsupported(reason.to_owned()))?;
+    Ok(key)
 }
 
-fn parts_from_artifact(artifact: &Artifact) -> Result<Vec<KeyParts>, ExtractError> {
+fn parts_from_artifact(artifact: &Artifact) -> Result<Vec<PemPrivateKey>, ExtractError> {
     if artifact.primary().len() > PEM_MAX_BYTES {
         return Err(ExtractError::Unsupported(format!(
             "{} is larger than the PEM limit",
@@ -261,21 +251,9 @@ impl Extractor for PemPrivateKeyExtractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let parts = parts_from_artifact(artifact)?;
-        let mut extracted = Vec::with_capacity(parts.len());
-        for part in parts {
-            let length = u32::try_from(part.data.len())
-                .map_err(|_| ExtractError::Invalid("private key is too long".to_owned()))?;
-            extracted.push(Box::new(PemPrivateKey {
-                version: part.version,
-                cipher: part.cipher,
-                salt: part.salt,
-                iterations: part.iterations,
-                iv: part.iv,
-                length,
-                data: part.data,
-            }) as Box<dyn HashValue>);
-        }
-        Ok(extracted)
+        Ok(parts_from_artifact(artifact)?
+            .into_iter()
+            .map(|key| Box::new(key) as Box<dyn HashValue>)
+            .collect())
     }
 }
