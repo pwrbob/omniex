@@ -2,7 +2,7 @@
 //! `<mnemonic>:<address>:<derivation path>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
 /// BIP39 passphrase recovery hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -31,6 +31,13 @@ impl Parse for Bip39 {
             return Err(parse::empty());
         }
         let fields = parse::split_fields(input, ':', 3)?;
+        if fields[2].0 != "m" && !fields[2].0.starts_with("m/") {
+            return Err(parse::error(
+                ParseErrorKind::InvalidCharacter,
+                fields[2].1,
+                "derivation path must start with `m`",
+            ));
+        }
         Ok(Self {
             mnemonic: fields[0].0.to_owned(),
             address: fields[1].0.to_owned(),

@@ -3190,7 +3190,10 @@ pub const VECTORS: &[Vector] = &[
             24100,
             "$mongodb-scram$*0*dXNlcg==*10000*4p+f1tKpK18hQqrVr0UGOw==*Jv9lrpUQ2bVg2ZkXvRm2rppsqNw="
         )],
-        john: &[],
+        john: &[john!(
+            "SCRAM-PBKDF2-SHA1-MongoDB",
+            "$scram$someadmin$10000$wf42AF7JaU1NSeBaSmkKzw==$H6A5RF0qz6DrcWNNX4xe+wIeVEw="
+        )],
     },
     Vector {
         slug: "stellar",
@@ -4060,14 +4063,6 @@ pub const VECTORS: &[Vector] = &[
         )],
     },
     Vector {
-        slug: "mongodb-scram-sha256",
-        hashcat: &[hc!(
-            40053,
-            "$mongodb-scram$*1*dXNlcg==*15000*qYaA1K1ZZSSpWfY+yqShlcTn0XVcrNipxiYCLQ==*QWVry9aTS/JW+y5CWCBr8lcEH9Kr/D4je60ncooPer8="
-        )],
-        john: &[],
-    },
-    Vector {
         slug: "oracle-otm",
         hashcat: &[hc!(
             40045,
@@ -4380,12 +4375,21 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "postgres-scram-sha256",
-        hashcat: &[hc!(
-            40055,
-            "SCRAM-SHA-256$4096:IKfxzJ8Nq4PkLJCfgKcPmA==$iRw3qwTp18uaBnsTOEExbtgWdKeBMbSSnZvqD4sdqLQ=:hPciC1CcnBna3szR8Mf3MVc8t0W7QPbIHoMMrh4zRV0="
+        slug: "scram-sha256",
+        hashcat: &[
+            hc!(
+                40053,
+                "$mongodb-scram$*1*dXNlcg==*15000*qYaA1K1ZZSSpWfY+yqShlcTn0XVcrNipxiYCLQ==*QWVry9aTS/JW+y5CWCBr8lcEH9Kr/D4je60ncooPer8="
+            ),
+            hc!(
+                40055,
+                "SCRAM-SHA-256$4096:IKfxzJ8Nq4PkLJCfgKcPmA==$iRw3qwTp18uaBnsTOEExbtgWdKeBMbSSnZvqD4sdqLQ=:hPciC1CcnBna3szR8Mf3MVc8t0W7QPbIHoMMrh4zRV0="
+            ),
+        ],
+        john: &[john!(
+            "SCRAM-PBKDF2-SHA256",
+            "$scram-pbkdf2-sha256$15000$OxAPvANwV/ZQXqgiW6s6o2+wPM+gfZNthjpUjw==$MenSdE9VmSij4sIKMKfRs+bHy9vkareAopWM8MB+364="
         )],
-        john: &[],
     },
     Vector {
         slug: "flask-session",
@@ -5379,22 +5383,6 @@ pub const VECTORS: &[Vector] = &[
         john: &[john!(
             "rsvp",
             "$rsvp$1$10010000ff0000ac002404010100000000000001d7e95bfa0000003a00000000000000000000000000000000000c0101c0a8011406000017000c0301c0a8010a020004020008050100007530000c0b01c0a8010a0000000000240c0200000007010000067f00000545fa000046fa000045fa0000000000007fffffff00300d020000000a010000080400000100000001060000014998968008000001000000000a000001000005dc05000000$636d8e6db5351fbc9dad620c5ec16c0b"
-        )],
-    },
-    Vector {
-        slug: "scram-pbkdf2-sha1-mongodb",
-        hashcat: &[],
-        john: &[john!(
-            "SCRAM-PBKDF2-SHA1-MongoDB",
-            "$scram$someadmin$10000$wf42AF7JaU1NSeBaSmkKzw==$H6A5RF0qz6DrcWNNX4xe+wIeVEw="
-        )],
-    },
-    Vector {
-        slug: "scram-pbkdf2-sha256",
-        hashcat: &[],
-        john: &[john!(
-            "SCRAM-PBKDF2-SHA256",
-            "$scram-pbkdf2-sha256$15000$OxAPvANwV/ZQXqgiW6s6o2+wPM+gfZNthjpUjw==$MenSdE9VmSij4sIKMKfRs+bHy9vkareAopWM8MB+364="
         )],
     },
     Vector {

@@ -1114,7 +1114,7 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &sql::MysqlSha1Extractor,
     &sql::OracleHExtractor,
     &sql::OracleTExtractor,
-    &sql::PostgresScramSha256Extractor,
+    &sql::ScramSha256Extractor,
     &pkzip::PkzipExtractor,
     &securezip::SecurezipExtractor,
     &rar3p::Rar3pExtractor,

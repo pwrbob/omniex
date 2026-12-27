@@ -1,21 +1,23 @@
-//! MongoDB ServerKey SCRAM, rendered as a `$mongodb-scram$` field sequence.
+//! MongoDB SCRAM-SHA-1 credentials, rendered as
+//! `$mongodb-scram$*0*<user>*<iterations>*<salt>*<server key>` for hashcat and
+//! `$scram$<user>$<iterations>$<salt>$<stored key>` for John.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions, Tool,
+};
 
-/// MongoDB SCRAM server-key hashes.
+/// MongoDB SCRAM-SHA-1 credential.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
-    name = "MongoDB ServerKey SCRAM-SHA-1",
+    name = "MongoDB SCRAM-SHA-1",
     slug = "mongodb-scram",
     hashcat = [24100],
+    john = ["SCRAM-PBKDF2-SHA1-MongoDB"],
+    modes_fn = mongodb_scram_modes,
 )]
 pub struct MongodbScram {
-    /// Format version
-    #[field(role = other, encoding = decimal)]
-    pub version: u8,
-
-    /// Base64 username
+    /// User name
     #[field(role = username, encoding = ascii)]
     pub username: String,
 
@@ -23,13 +25,45 @@ pub struct MongodbScram {
     #[field(role = iterations, encoding = decimal)]
     pub iterations: u32,
 
-    /// Salt
+    /// 16-byte salt
     #[field(role = salt, encoding = base64)]
-    pub salt: Vec<u8>,
+    pub salt: [u8; 16],
 
-    /// Digest
+    /// StoredKey, the hashed client key (unknown in hashcat's form)
     #[field(role = digest, encoding = base64)]
-    pub digest: Vec<u8>,
+    pub stored_key: Option<[u8; 20]>,
+
+    /// ServerKey (unknown in John's form)
+    #[field(role = digest, encoding = base64)]
+    pub server_key: Option<[u8; 20]>,
+}
+
+const HASHCAT_TAG: &str = "$mongodb-scram$*0*";
+const JOHN_TAG: &str = "$scram$";
+
+const HASHCAT_MAX_USERNAME: usize = 57;
+const HASHCAT_MAX_ITERATIONS: u32 = 9_999_999;
+const JOHN_MAX_USERNAME: usize = 127;
+const JOHN_MAX_ITERATIONS: u32 = i32::MAX as u32;
+
+fn mongodb_scram_modes(value: &MongodbScram) -> Vec<Mode> {
+    let mut modes = Vec::new();
+    if value.server_key.is_some()
+        && value.username.len() <= HASHCAT_MAX_USERNAME
+        && value.iterations <= HASHCAT_MAX_ITERATIONS
+    {
+        modes.push(Mode::Hashcat(24100));
+    }
+    if value.stored_key.is_some()
+        && value.username.len() <= JOHN_MAX_USERNAME
+        && !value
+            .username
+            .contains(|c: char| matches!(c, '$' | ':') || c.is_control())
+        && value.iterations <= JOHN_MAX_ITERATIONS
+    {
+        modes.extend(MongodbScram::DESCRIPTOR.john_modes());
+    }
+    modes
 }
 
 impl Parse for MongodbScram {
@@ -37,44 +71,70 @@ impl Parse for MongodbScram {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        let rest = parse::strip_prefix(input, "$mongodb-scram$*", 0)?;
-        let fields = parse::split_fields(rest, '*', 5)?;
+        if let Some(rest) = input.strip_prefix(JOHN_TAG) {
+            let base = JOHN_TAG.len();
+            let fields = parse::split_fields(rest, '$', 4)?;
+            return Ok(Self {
+                username: fields[0].0.to_owned(),
+                iterations: parse::iterations(fields[1].0, base + fields[1].1)?,
+                salt: parse::decode_base64_field(fields[2].0, base + fields[2].1, "salt")?,
+                stored_key: Some(parse::decode_base64_field(
+                    fields[3].0,
+                    base + fields[3].1,
+                    "stored key",
+                )?),
+                server_key: None,
+            });
+        }
+
+        let rest = parse::strip_prefix(input, HASHCAT_TAG, 0)?;
+        let base = HASHCAT_TAG.len();
+        let fields = parse::split_fields(rest, '*', 4)?;
         Ok(Self {
-            version: parse_version(fields[0].0, fields[0].1)?,
-            username: fields[1].0.to_owned(),
-            iterations: fields[2].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[2].1,
-                    "invalid MongoDB iteration count",
-                )
-            })?,
-            salt: parse::decode_base64(fields[3].0, fields[3].1)?,
-            digest: parse::decode_base64(fields[4].0, fields[4].1)?,
+            username: parse_username(fields[0].0, base + fields[0].1)?,
+            iterations: parse::iterations(fields[1].0, base + fields[1].1)?,
+            salt: parse::decode_base64_field(fields[2].0, base + fields[2].1, "salt")?,
+            stored_key: None,
+            server_key: Some(parse::decode_base64_field(
+                fields[3].0,
+                base + fields[3].1,
+                "server key",
+            )?),
         })
     }
 }
 
 impl Render for MongodbScram {
-    fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!(
-            "$mongodb-scram$*{}*{}*{}*{}*{}",
-            self.version,
-            self.username,
-            self.iterations,
-            crate::format::base64(&self.salt),
-            crate::format::base64(&self.digest)
-        )
+    fn render_value(&self, opts: &RenderOptions) -> String {
+        let salt = crate::format::base64(self.salt);
+        match opts.tool {
+            Tool::John => format!(
+                "{JOHN_TAG}{}${}${salt}${}",
+                self.username,
+                self.iterations,
+                crate::format::base64(self.stored_key.unwrap_or_default())
+            ),
+            _ => format!(
+                "{HASHCAT_TAG}{}*{}*{salt}*{}",
+                crate::format::base64(&self.username),
+                self.iterations,
+                crate::format::base64(self.server_key.unwrap_or_default())
+            ),
+        }
     }
 }
 
-fn parse_version(value: &str, offset: usize) -> Result<u8, ParseError> {
-    if value != "0" {
-        return Err(parse::error(
-            ParseErrorKind::InvalidCharacter,
-            offset,
-            "unexpected MongoDB SCRAM version",
-        ));
+/// Decodes the base64 user name of a `$mongodb-scram$` line. MongoDB user
+/// names are BSON strings, which are UTF-8.
+pub(super) fn parse_username(text: &str, base: usize) -> Result<String, ParseError> {
+    if text.is_empty() {
+        return Ok(String::new());
     }
-    Ok(0)
+    String::from_utf8(parse::decode_base64(text, base)?).map_err(|_| {
+        parse::error(
+            ParseErrorKind::InvalidCharacter,
+            base,
+            "user name must be UTF-8",
+        )
+    })
 }

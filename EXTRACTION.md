@@ -110,7 +110,7 @@ README badge counts checked lines in this file.
 
 - [x] MySQL user-table hash dumps (`mysql323`, `mysql-sha1`, `mysql-a`)
 - [x] MSSQL database user hashes (`mssql-2000`, `mssql-2005`, `mssql-2012`, `mssql-2025`)
-- [x] PostgreSQL SCRAM verifier dumps (`postgres-scram-sha256`)
+- [x] PostgreSQL SCRAM verifier dumps (`scram-sha256`)
 - [x] Oracle H and T password hashes (`oracle-h`, `oracle-t`)
 - [x] KeePass KDBX v2/v3 (`keepass`)
 - [x] KeePass KDBX v4 (`keepass4`)

@@ -5,7 +5,8 @@ mod common;
 use common::{VECTORS, vector_for};
 use omniex::types::{
     ArubaSha1, Blake2b512, DjangoSha1, Episerver, Hmac, JuniperScreenos, LdapSha1, LdapSsha1,
-    MacosSha1, Md4, Md5Crypt, Mschapv2, Mssql2000, OracleSha1, Phpass, SaltedMd5, WpaPmkid,
+    MacosSha1, Md4, Md5Crypt, MongodbScram, Mschapv2, Mssql2000, OracleSha1, Phpass, SaltedMd5,
+    ScramSha256, WpaPmkid, XmppScram,
 };
 use omniex::{
     Describe, Mode, ModeCompat, Parse, ParseErrorKind, ParseOptions, Render, RenderOptions, Tool,
@@ -2194,8 +2195,6 @@ fn john_only_serialized_types_require_their_prefix() {
         ("racf-kdfaes-legacy", "$racf$"),
         ("restic", "$restic$"),
         ("rsvp", "$rsvp$"),
-        ("scram-pbkdf2-sha1-mongodb", "$scram$"),
-        ("scram-pbkdf2-sha256", "$scram-pbkdf2-sha256$"),
         ("siemens-s7", "$siemens-s7$"),
         ("streebog256crypt", "$gost12256hash$"),
         ("vmx-keysafe", "$vmx$"),
@@ -2302,12 +2301,41 @@ fn structured_john_formats_reject_other_serializations() {
             "mongodb-scram",
             &[
                 "$mongodb-scram$*1*dXNlcg==*10000*4p+f1tKpK18hQqrVr0UGOw==*Jv9lrpUQ2bVg2ZkXvRm2rppsqNw=",
-                "$mongodb-scram$*0*dXNlcg==*notanumber*salt*digest",
+                "$mongodb-scram$*0*dXNlcg==*notanumber*4p+f1tKpK18hQqrVr0UGOw==*Jv9lrpUQ2bVg2ZkXvRm2rppsqNw=",
+                "$mongodb-scram$*0*dXNlcg==*0*4p+f1tKpK18hQqrVr0UGOw==*Jv9lrpUQ2bVg2ZkXvRm2rppsqNw=",
+                "$mongodb-scram$*0*dXNlcg==*+1*4p+f1tKpK18hQqrVr0UGOw==*Jv9lrpUQ2bVg2ZkXvRm2rppsqNw=",
+                "$mongodb-scram$*0*/w==*10000*4p+f1tKpK18hQqrVr0UGOw==*Jv9lrpUQ2bVg2ZkXvRm2rppsqNw=",
+                "$mongodb-scram$*0*dXNlcg==*10000*c2FsdA==*Jv9lrpUQ2bVg2ZkXvRm2rppsqNw=",
+                "$mongodb-scram$*0*dXNlcg==*10000*4p+f1tKpK18hQqrVr0UGOw==*QWVry9aTS/JW+y5CWCBr8lcEH9Kr/D4je60ncooPer8=",
+                "$scram$user$10000$4p+f1tKpK18hQqrVr0UGOw==",
+                "$scram$user$10000$4p+f1tKpK18hQqrVr0UGOw==$QWVry9aTS/JW+y5CWCBr8lcEH9Kr/D4je60ncooPer8=",
+                "$scram$us$er$10000$4p+f1tKpK18hQqrVr0UGOw==$Jv9lrpUQ2bVg2ZkXvRm2rppsqNw=",
+                "$scram$payload",
             ],
         ),
         (
-            "mongodb-scram-sha256",
-            &["$mongodb-scram$*0*dXNlcg==*15000*c2FsdA==*ZGlnZXN0"],
+            "scram-sha256",
+            &[
+                "$mongodb-scram$*0*dXNlcg==*15000*4p+f1tKpK18hQqrVr0UGOw==*QWVry9aTS/JW+y5CWCBr8lcEH9Kr/D4je60ncooPer8=",
+                "$mongodb-scram$*1*dXNlcg==*15000*4p+f1tKpK18hQqrVr0UGOw==*Jv9lrpUQ2bVg2ZkXvRm2rppsqNw=",
+                "SCRAM-SHA-256$4096:4p+f1tKpK18hQqrVr0UGOw==$QWVry9aTS/JW+y5CWCBr8lcEH9Kr/D4je60ncooPer8=",
+                "SCRAM-SHA-256$4096:4p+f1tKpK18hQqrVr0UGOw==$Jv9lrpUQ2bVg2ZkXvRm2rppsqNw=:QWVry9aTS/JW+y5CWCBr8lcEH9Kr/D4je60ncooPer8=",
+                "SCRAM-SHA-256$0:4p+f1tKpK18hQqrVr0UGOw==$QWVry9aTS/JW+y5CWCBr8lcEH9Kr/D4je60ncooPer8=:QWVry9aTS/JW+y5CWCBr8lcEH9Kr/D4je60ncooPer8=",
+                "SCRAM-SHA-256$4096:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA$QWVry9aTS/JW+y5CWCBr8lcEH9Kr/D4je60ncooPer8=:QWVry9aTS/JW+y5CWCBr8lcEH9Kr/D4je60ncooPer8=",
+                "$scram-pbkdf2-sha256$x$4p+f1tKpK18hQqrVr0UGOw==$QWVry9aTS/JW+y5CWCBr8lcEH9Kr/D4je60ncooPer8=",
+                "$scram-pbkdf2-sha256$4096$$QWVry9aTS/JW+y5CWCBr8lcEH9Kr/D4je60ncooPer8=",
+                "$scram-pbkdf2-sha256$payload",
+            ],
+        ),
+        (
+            "xmpp-scram",
+            &[
+                "$xmpp-scram$1$4096$2$abcd$0000000000000000000000000000000000000000",
+                "$xmpp-scram$0$4096$3$abcd$0000000000000000000000000000000000000000",
+                "$xmpp-scram$0$4096$2$abcg$0000000000000000000000000000000000000000",
+                "$xmpp-scram$0$4096$2$abcd$00000000000000000000000000000000000000",
+                "$xmpp-scram$0$0$2$abcd$0000000000000000000000000000000000000000",
+            ],
         ),
         (
             "krb5pa23",
@@ -3494,4 +3522,88 @@ fn wpa_rejects_what_the_loaders_reject() {
     let position = version.len() - 27;
     version[position] = b'z';
     assert!(wpa(std::str::from_utf8(&version).unwrap()).is_err());
+}
+
+#[test]
+fn scram_verifiers_convert_between_the_tools() {
+    let render = |value: &dyn omniex::HashValue, tool| {
+        value.render(&RenderOptions {
+            tool,
+            ..RenderOptions::default()
+        })
+    };
+    let opts = ParseOptions::default();
+
+    let mongodb = "$mongodb-scram$*1*dXNlcg==*15000*qYaA1K1ZZSSpWfY+yqShlcTn0XVcrNipxiYCLQ==*QWVry9aTS/JW+y5CWCBr8lcEH9Kr/D4je60ncooPer8=";
+    let value = ScramSha256::parse(mongodb, &opts).unwrap();
+    assert_eq!(value.username.as_deref(), Some("user"));
+    assert_eq!(value.modes()[0], Mode::Hashcat(40053));
+    let john = render(&value, Tool::John).unwrap();
+    assert_eq!(
+        john,
+        "$scram-pbkdf2-sha256$15000$qYaA1K1ZZSSpWfY+yqShlcTn0XVcrNipxiYCLQ==$QWVry9aTS/JW+y5CWCBr8lcEH9Kr/D4je60ncooPer8="
+    );
+    let value = ScramSha256::parse(&john, &opts).unwrap();
+    assert_eq!(
+        render(&value, Tool::Hashcat).unwrap(),
+        mongodb.replace("dXNlcg==", "")
+    );
+
+    let postgres = "SCRAM-SHA-256$4096:IKfxzJ8Nq4PkLJCfgKcPmA==$iRw3qwTp18uaBnsTOEExbtgWdKeBMbSSnZvqD4sdqLQ=:hPciC1CcnBna3szR8Mf3MVc8t0W7QPbIHoMMrh4zRV0=";
+    let value = ScramSha256::parse(postgres, &opts).unwrap();
+    assert_eq!(value.modes()[0], Mode::Hashcat(40055));
+    let john = render(&value, Tool::John).unwrap();
+    assert_eq!(
+        john,
+        "$scram-pbkdf2-sha256$4096$IKfxzJ8Nq4PkLJCfgKcPmA==$hPciC1CcnBna3szR8Mf3MVc8t0W7QPbIHoMMrh4zRV0="
+    );
+    // Without the stored key, only MongoDB's 28-byte salts have a hashcat line.
+    let value = ScramSha256::parse(&john, &opts).unwrap();
+    assert!(render(&value, Tool::Hashcat).is_err());
+
+    let value = ScramSha256 {
+        salt: vec![0; 15],
+        ..value
+    };
+    assert!(value.modes().is_empty());
+}
+
+#[test]
+fn mongodb_scram_tools_store_different_keys() {
+    let opts = ParseOptions::default();
+    let john = "$scram$someadmin$10000$wf42AF7JaU1NSeBaSmkKzw==$H6A5RF0qz6DrcWNNX4xe+wIeVEw=";
+    let value = MongodbScram::parse(john, &opts).unwrap();
+    assert!(value.server_key.is_none());
+    assert!(value.stored_key.is_some());
+    assert!(
+        value
+            .modes()
+            .iter()
+            .all(|mode| !matches!(mode, Mode::Hashcat(_)))
+    );
+    let both = MongodbScram {
+        server_key: Some([1; 20]),
+        ..value
+    };
+    assert_eq!(both.modes().len(), 2);
+    let colon = MongodbScram {
+        username: "a:b".to_owned(),
+        ..both
+    };
+    assert_eq!(colon.modes(), vec![Mode::Hashcat(24100)]);
+}
+
+#[test]
+fn xmpp_scram_is_offered_only_where_the_salt_fits() {
+    let line = |salt: usize| {
+        format!(
+            "$xmpp-scram$0$4096${salt}${}${}",
+            "ab".repeat(salt),
+            "0".repeat(40)
+        )
+    };
+    let parse = |salt| XmppScram::parse(&line(salt), &ParseOptions::default());
+    assert_eq!(parse(64).unwrap().modes().len(), 2);
+    assert_eq!(parse(65).unwrap().modes(), vec![Mode::Hashcat(40052)]);
+    assert!(parse(257).is_err());
 }

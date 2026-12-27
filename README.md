@@ -627,7 +627,7 @@ checked against that command in CI.
 | `veracrypt-legacy` | VeraCrypt (legacy) | 13711, 13712, 13713, 13721, 13722, 13723, 13731, 13732, 13733, 13741, 13742, 13743, 13751, 13752, 13753, 13761, 13762, 13763, 13771, 13772, 13773, 13781, 13782, 13783 | - |
 | `diskcryptor` | DiskCryptor | 20011, 20012, 20013 | `diskcryptor, diskcryptor-aes-opencl` |
 | `bitwarden-master-hash` | Bitwarden master password hash | 23400 | - |
-| `mongodb-scram` | MongoDB ServerKey SCRAM-SHA-1 | 24100 | - |
+| `mongodb-scram` | MongoDB SCRAM-SHA-1 | 24100 | `SCRAM-PBKDF2-SHA1-MongoDB` |
 | `stellar` | Stargazer Stellar Wallet XLM | 25500 | - |
 | `exodus` | Exodus Desktop Wallet (scrypt) | 28200 | - |
 | `axcrypt2` | AxCrypt 2 | 23500, 23600 | `axcrypt2-opencl` |
@@ -685,8 +685,7 @@ checked against that command in CI.
 | `shiro-sha512` | Apache Shiro 1 SHA-512 | 40035 | - |
 | `huawei-h6` | Huawei Comware $h$6$ | 40002 | `h3c` |
 | `redhat-389ds` | RedHat 389-DS LDAP | 40025 | - |
-| `xmpp-scram` | XMPP SCRAM | 40052 | `SCRAM-PBKDF2-SHA1` |
-| `mongodb-scram-sha256` | MongoDB SCRAM-SHA-256 | 40053 | - |
+| `xmpp-scram` | XMPP SCRAM-SHA-1 | 40052 | `SCRAM-PBKDF2-SHA1` |
 | `oracle-otm` | Oracle Transportation Management | 40045 | - |
 | `sap-codvn-h` | SAP CODVN H | 40023, 40078, 40081, 40082 | `saph` |
 | `krb5asrep-aes` | Kerberos 5, etype 17/18, AS-REP | 32100, 32200 | `krb5asrep, krb5asrep-aes-opencl` |
@@ -715,7 +714,7 @@ checked against that command in CI.
 | `argon2` | Argon2 | 34000, 70000 | `Argon2` |
 | `encdv` | ENCsecurity DataVault | 29910, 29920, 29930, 29940 | - |
 | `securecrt` | SecureCRT MasterPassphrase v2 | 31400 | - |
-| `postgres-scram-sha256` | PostgreSQL SCRAM-SHA-256 | 40055 | - |
+| `scram-sha256` | SCRAM-SHA-256 (PostgreSQL, MongoDB) | 40053, 40055 | `SCRAM-PBKDF2-SHA256` |
 | `flask-session` | Flask Session Cookie | 40056 | - |
 | `blockchain-second` | Blockchain, My Wallet, Second Password | 40040 | - |
 | `krb5pa23` | Kerberos 5, etype 23, AS-REQ Pre-Auth | 7500 | `krb5pa-md5` |
@@ -835,8 +834,6 @@ checked against that command in CI.
 | `racf-kdfaes-legacy` | RACF-KDFAES legacy | - | `RACF-KDFAES` |
 | `restic` | restic | - | `restic` |
 | `rsvp` | rsvp | - | `rsvp` |
-| `scram-pbkdf2-sha1-mongodb` | SCRAM-PBKDF2-SHA1-MongoDB legacy | - | `SCRAM-PBKDF2-SHA1-MongoDB` |
-| `scram-pbkdf2-sha256` | SCRAM-PBKDF2-SHA256 | - | `SCRAM-PBKDF2-SHA256` |
 | `siemens-s7` | Siemens-S7 | - | `Siemens-S7` |
 | `streebog256crypt` | streebog256crypt | - | `streebog256crypt` |
 | `vmx-keysafe` | VMX keySafe | - | `vmx` |

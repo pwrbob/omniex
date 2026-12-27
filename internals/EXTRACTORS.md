@@ -84,7 +84,7 @@ This file documents the extractors currently registered in
 - `mssql-2000`, `mssql-2005`, `mssql-2012`, `mssql-2025` - database user hashes in SQL dumps.
 - `mysql323`, `mysql-sha1`, `mysql-a` - MySQL user-table hashes in SQL dumps.
 - `oracle-h`, `oracle-t` - Oracle password hashes in SQL dumps.
-- `postgres-scram-sha256` - PostgreSQL SCRAM verifiers in SQL dumps.
+- `scram-sha256` - PostgreSQL SCRAM verifiers in SQL dumps.
 - `as400-des`, `as400-ssha1` - AS/400 hash exports.
 - `lotus-notes` - Lotus Notes/Domino 6/8 hash exports.
 - `openvms` - OpenVMS hash exports.
