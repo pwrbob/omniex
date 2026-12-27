@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 
 use super::ospf_md5::packet;
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, report_too_long};
+use crate::types::TCP_MD5_MAX_PACKET as MAX_PACKET;
 use crate::types::TcpMd5;
 use crate::{HashType, HashValue};
 
@@ -33,9 +34,6 @@ fn tcp_option_md5(header: &[u8]) -> Option<[u8; 16]> {
     None
 }
 
-/// John's limit on the hashed segment.
-const MAX_PACKET: usize = 1500;
-
 fn scan_records(artifact: &Artifact) -> Result<Vec<TcpMd5>, ExtractError> {
     let mut seen = BTreeSet::new();
     let mut values = Vec::new();
@@ -62,7 +60,7 @@ fn scan_records(artifact: &Artifact) -> Result<Vec<TcpMd5>, ExtractError> {
         salt.extend_from_slice(&tcp.header[..16]);
         salt.extend_from_slice(&[0u8; 4]);
         salt.extend_from_slice(tcp.payload);
-        if salt.len() <= MAX_PACKET && seen.insert((salt.clone(), digest)) {
+        if seen.insert((salt.clone(), digest)) {
             values.push(TcpMd5 {
                 packet: salt,
                 digest,
@@ -70,6 +68,18 @@ fn scan_records(artifact: &Artifact) -> Result<Vec<TcpMd5>, ExtractError> {
         }
     })?;
     Ok(values)
+}
+
+/// Separates the records the tools read from the number that are too long.
+fn split_too_long(values: Vec<TcpMd5>) -> (Vec<TcpMd5>, usize) {
+    let found = values.len();
+    let too_long = |value: &TcpMd5| value.packet.len() > MAX_PACKET;
+    let values: Vec<_> = values
+        .into_iter()
+        .filter(|value| !too_long(value))
+        .collect();
+    let skipped = found - values.len();
+    (values, skipped)
 }
 
 fn probe_records(artifact: &Artifact) -> Probe {
@@ -97,7 +107,14 @@ impl Extractor for TcpMd5Extractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let values = scan_records(artifact)?;
+        let (values, too_long) = split_too_long(scan_records(artifact)?);
+        report_too_long(
+            artifact,
+            !values.is_empty(),
+            too_long,
+            "TCP segments",
+            MAX_PACKET,
+        )?;
         if values.is_empty() {
             return Err(ExtractError::Unsupported(
                 "no TCP MD5 signature records".to_owned(),

@@ -71,6 +71,20 @@ version is zero, a minor release may change the CLI or a serialization.
   which gains an optional authorization identity. `lotus-notes` and John's
   `dominosec` and `dominosec8` become `lotus6` and `lotus8`, one per
   algorithm, with the salt, iteration count and digest decoded.
+- `extract` warns on stderr about records it recognizes but leaves out, and
+  extracts the ones next to them: EIGRP, OSPF, RIP, TCP MD5, HSRP and SNMPv3
+  packets longer than the tools read, Oracle logins with another verifier,
+  encrypted private keys with an unsupported algorithm, 7-Zip folders with an
+  unsupported coder, and any hash outside the limits of both tools. An
+  unsupported key used to hide every other key of a PEM file, and an Oracle
+  login was lost when John could not read the client's answer; its server part
+  is extracted now.
+- 7-Zip: the hash of an encrypted folder of 4 GiB or more held a wrong size,
+  so that John checked one byte of padding and could report wrong passwords.
+  John is offered only the compression methods and filters it reads, which
+  excludes PPMd and Zstandard, and Delta over bzip2 or Deflate is written as
+  it reads it.
+- `sip-digest` offers each tool only the field lengths it reads.
 - The EIGRP extractor could panic on a truncated record, and the Enpass
   extractor accepted files too short to be a database.
 - 1Password: `agilekeychain` is merged into `onepassword-agile` and

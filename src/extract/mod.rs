@@ -355,6 +355,7 @@ pub struct Artifact {
     label: String,
     members: Vec<ArtifactMember>,
     options: ExtractOptions,
+    skipped: Mutex<Vec<String>>,
 }
 
 impl Artifact {
@@ -368,6 +369,7 @@ impl Artifact {
                 source: Arc::new(source),
             }],
             options: ExtractOptions::new(),
+            skipped: Mutex::default(),
         }
     }
 
@@ -497,6 +499,26 @@ impl Artifact {
         })
     }
 
+    /// Records why an extractor left out a record it recognized, so that the
+    /// caller can report it. Values that were extracted are still returned.
+    pub fn note_skipped(&self, reason: impl Into<String>) {
+        self.skipped
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(reason.into());
+    }
+
+    /// Takes the reasons recorded since the last call.
+    #[must_use]
+    pub fn take_skipped(&self) -> Vec<String> {
+        std::mem::take(
+            &mut *self
+                .skipped
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
+
     /// All members in declaration order.
     #[must_use]
     pub fn members(&self) -> &[ArtifactMember] {
@@ -536,6 +558,7 @@ impl Artifact {
             label: self.label.clone(),
             members,
             options: self.options.clone(),
+            skipped: Mutex::default(),
         })
     }
 
@@ -551,6 +574,7 @@ impl Artifact {
                 })
                 .collect(),
             options: self.options.clone(),
+            skipped: Mutex::default(),
         }
     }
 }
@@ -1228,8 +1252,30 @@ pub fn by_slug(slug: &str) -> Option<&'static dyn Extractor> {
         .find(|extractor| extractor.slug() == slug)
 }
 
-/// Runs an extractor and rejects values whose serialization contains a
-/// control character.
+/// Fails if an extractor found only records longer than the tools read, and
+/// notes them on the artifact if it found others too.
+pub(crate) fn report_too_long(
+    artifact: &Artifact,
+    found: bool,
+    too_long: usize,
+    what: &str,
+    limit: usize,
+) -> Result<(), ExtractError> {
+    if too_long == 0 {
+        return Ok(());
+    }
+    let reason = format!("{too_long} {what} longer than the {limit} bytes the tools read");
+    if !found {
+        return Err(ExtractError::Unsupported(format!("found only {reason}")));
+    }
+    artifact.note_skipped(reason);
+    Ok(())
+}
+
+/// Runs an extractor, leaves out values that no tool loads, and rejects
+/// values whose serialization contains a control character.
+///
+/// Values left out are noted on the artifact; see [`Artifact::take_skipped`].
 ///
 /// Usernames, comments, aliases, and similar text come from the artifact and
 /// reach hash files and terminals. A newline there would inject extra hash
@@ -1237,7 +1283,17 @@ pub fn by_slug(slug: &str) -> Option<&'static dyn Extractor> {
 /// fails extraction instead of being emitted. Streamed values are skipped
 /// because their payload is hex-encoded while it is written.
 pub fn run(extractor: &dyn Extractor, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-    let values = extractor.extract(artifact)?;
+    let mut values = extractor.extract(artifact)?;
+    let found = values.len();
+    values.retain(|value| !value.modes().is_empty());
+    let unusable = found - values.len();
+    if unusable > 0 {
+        let reason = format!("{unusable} hashes outside the limits of hashcat and John");
+        if values.is_empty() {
+            return Err(ExtractError::Unsupported(format!("found only {reason}")));
+        }
+        artifact.note_skipped(reason);
+    }
     for value in values.iter().filter(|value| !value.streams()) {
         for tool in [Tool::Hashcat, Tool::John] {
             let options = RenderOptions {

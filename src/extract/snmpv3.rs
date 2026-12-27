@@ -245,14 +245,18 @@ impl Extractor for Snmpv3Extractor {
                 "no authenticated SNMPv3 messages".to_owned(),
             ));
         }
-        let readable: BTreeSet<_> = messages
+        let (readable, too_long): (BTreeSet<_>, BTreeSet<_>) = messages
             .into_iter()
-            .filter(|message| message.message.len() <= MAX_MESSAGE)
-            .collect();
-        if readable.is_empty() {
-            return Err(ExtractError::Unsupported(format!(
-                "every authenticated SNMPv3 message is longer than the {MAX_MESSAGE} bytes the tools read"
-            )));
+            .partition(|message| message.message.len() <= MAX_MESSAGE);
+        if !too_long.is_empty() {
+            let reason = format!(
+                "{} SNMPv3 messages longer than the {MAX_MESSAGE} bytes the tools read",
+                too_long.len()
+            );
+            if readable.is_empty() {
+                return Err(ExtractError::Unsupported(format!("found only {reason}")));
+            }
+            artifact.note_skipped(reason);
         }
         Ok(readable
             .into_iter()

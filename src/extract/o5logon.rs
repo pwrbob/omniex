@@ -275,6 +275,7 @@ impl Extractor for O5logonExtractor {
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
         let parsed = scan(artifact)?;
         let mut hashes: Vec<Box<dyn HashValue>> = Vec::new();
+        let (mut other_verifiers, mut long_passwords) = (0usize, 0usize);
         for connection in parsed.connections.into_values() {
             for exchange in connection.exchanges {
                 let Some(server_key) = exchange.server_key else {
@@ -283,16 +284,36 @@ impl Extractor for O5logonExtractor {
                 let Some(vfr_data) = exchange.vfr_data else {
                     continue;
                 };
-                let mut line = format!("$o5logon${server_key}*{vfr_data}");
+                let line = format!("$o5logon${server_key}*{vfr_data}");
+                // Other verifier types have keys and salts of other sizes.
+                let Ok(mut hash) = O5logon::parse(&line, &ParseOptions::default()) else {
+                    other_verifiers += 1;
+                    continue;
+                };
                 if let (Some(password), Some(client_key)) = (exchange.password, exchange.client_key)
                 {
-                    line.push_str(&format!("*{password}*{client_key}"));
+                    let line = format!("{line}*{password}*{client_key}");
+                    match O5logon::parse(&line, &ParseOptions::default()) {
+                        Ok(full) => hash = full,
+                        Err(_) => long_passwords += 1,
+                    }
                 }
-                // Other verifier types have keys and salts of other sizes.
-                if let Ok(hash) = O5logon::parse(&line, &ParseOptions::default()) {
-                    hashes.push(Box::new(hash));
-                }
+                hashes.push(Box::new(hash));
             }
+        }
+        if long_passwords > 0 {
+            artifact.note_skipped(format!(
+                "the client's answer of {long_passwords} logins, whose size John does not read; \
+                 their hashes hold the server's part only"
+            ));
+        }
+        if other_verifiers > 0 {
+            let reason =
+                format!("{other_verifiers} logins with a verifier other than Oracle 11g's");
+            if hashes.is_empty() {
+                return Err(ExtractError::Unsupported(format!("found only {reason}")));
+            }
+            artifact.note_skipped(reason);
         }
         if hashes.is_empty() {
             return Err(ExtractError::Unsupported(
