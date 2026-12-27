@@ -1,10 +1,12 @@
-//! RC4 with key dropping, rendered as
-//! `$rc4$<key bits>$<drop count>$<salt>$<pad>$<plaintext>`.
+//! RC4 with a known plaintext, rendered as
+//! `$rc4$<key bits>$<drop>$<ciphertext>$<offset>$<plaintext>`.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::parse::FieldReader;
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
-/// RC4 known-plaintext hashes with key dropping.
+/// RC4 ciphertext with a known plaintext, after dropping key stream bytes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "RC4 DropN",
@@ -13,67 +15,78 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     modes_fn = rc4_dropn_modes,
 )]
 pub struct Rc4Dropn {
-    /// Key size in bits
+    /// Key size in bits (40, 72 or 104)
     #[field(role = other, encoding = decimal)]
     pub key_bits: u8,
 
-    /// Key stream bytes to drop
+    /// Key stream bytes to drop (at most 999)
     #[field(role = other, encoding = decimal)]
-    pub drop_count: u8,
+    pub drop_count: u16,
 
-    /// Hexadecimal salt
-    #[field(role = salt, encoding = ascii)]
-    pub salt: String,
+    /// Ciphertext (at most 64 bytes)
+    #[field(role = ciphertext, encoding = hex)]
+    pub ciphertext: Vec<u8>,
 
-    /// Padding marker, always `0`
+    /// Position of the plaintext (0 to 9)
     #[field(role = other, encoding = decimal)]
-    pub pad: u8,
+    pub offset: u8,
 
-    /// Hexadecimal plaintext
-    #[field(role = digest, encoding = ascii)]
-    pub plaintext: String,
+    /// Known plaintext (at most 8 bytes)
+    #[field(role = digest, encoding = hex)]
+    pub plaintext: Vec<u8>,
 }
 
-pub fn rc4_dropn_modes(value: &Rc4Dropn) -> Vec<crate::Mode> {
-    match value.key_bits {
-        40 => vec![crate::Mode::Hashcat(33500)],
-        72 => vec![crate::Mode::Hashcat(33501)],
-        104 => vec![crate::Mode::Hashcat(33502)],
-        _ => Vec::new(),
-    }
+const TAG: &str = "$rc4$";
+const MAX_DROP: u32 = 999;
+const MAX_OFFSET: u32 = 9;
+const MAX_CIPHERTEXT: usize = 64;
+const MAX_PLAINTEXT: usize = 8;
+
+fn rc4_dropn_modes(value: &Rc4Dropn) -> Vec<Mode> {
+    vec![match value.key_bits {
+        40 => Mode::Hashcat(33500),
+        72 => Mode::Hashcat(33501),
+        _ => Mode::Hashcat(33502),
+    }]
 }
 
 impl Parse for Rc4Dropn {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
+        let mut fields = FieldReader::new(input, TAG, '$')?;
+        let key_bits = fields.decimal("key size")?;
+        if !matches!(key_bits, 40 | 72 | 104) {
+            return Err(fields.error(
+                ParseErrorKind::InvalidLength,
+                "key size must be 40, 72 or 104 bits",
+            ));
         }
-        let rest = parse::strip_prefix(input, "$rc4$", 0)?;
-        let fields = parse::split_fields(rest, '$', 5)?;
-        fn number(value: &str, offset: usize, name: &str) -> Result<u8, ParseError> {
-            value.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    offset,
-                    format!("invalid RC4 {name}"),
-                )
-            })
+        let value = Self {
+            key_bits,
+            drop_count: fields.decimal_max("drop count", MAX_DROP)? as u16,
+            ciphertext: fields.hex("ciphertext", MAX_CIPHERTEXT)?,
+            offset: fields.decimal_max("plaintext offset", MAX_OFFSET)? as u8,
+            plaintext: fields.hex("plaintext", MAX_PLAINTEXT)?,
+        };
+        if value.ciphertext.is_empty() || value.plaintext.is_empty() {
+            return Err(fields.error(
+                ParseErrorKind::InvalidLength,
+                "ciphertext and plaintext must not be empty",
+            ));
         }
-        Ok(Self {
-            key_bits: number(fields[0].0, fields[0].1, "key bits")?,
-            drop_count: number(fields[1].0, fields[1].1, "drop count")?,
-            salt: fields[2].0.to_owned(),
-            pad: number(fields[3].0, fields[3].1, "padding")?,
-            plaintext: fields[4].0.to_owned(),
-        })
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for Rc4Dropn {
     fn render_value(&self, _opts: &RenderOptions) -> String {
         format!(
-            "$rc4${}${}${}${}${}",
-            self.key_bits, self.drop_count, self.salt, self.pad, self.plaintext
+            "{TAG}{}${}${}${}${}",
+            self.key_bits,
+            self.drop_count,
+            crate::format::hex(&self.ciphertext),
+            self.offset,
+            crate::format::hex(&self.plaintext)
         )
     }
 }

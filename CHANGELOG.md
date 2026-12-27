@@ -7,6 +7,12 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- The remaining types whose binary values were hex or base64 text now hold
+  bytes: SSH keys, SNMPv3, SolarWinds, 1Password mobile, RC4, Terra,
+  `known_hosts`, NetWitness, MySQL `$A$`, and the passlib and NetIQ SSPR
+  PBKDF2 types. `scryptcrypt` shows its cost parameters and converts to
+  John's `scrypt`. SNMPv3 digests longer than 12 bytes and SolarWinds v2,
+  which John does not load, are no longer offered to it.
 - 7-Zip, WinZip, SecureZIP and Mozilla `key4.db` hashes hold typed fields. A
   7-Zip IV that is not 8 or 16 bytes is written with its padding for John,
   which refused it. 7-Zip folders with several compressors or filters are

@@ -4184,7 +4184,10 @@ pub const VECTORS: &[Vector] = &[
             36300,
             "$7$C6..../....nRiFmykMMn62$SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb/"
         )],
-        john: &[],
+        john: &[john!(
+            "scrypt",
+            "$7$C6..../....SodiumChloride$kBGj9fHznVYFQMEn/qDCfrDevf9YDtcDdKvEqHJLV8D"
+        )],
     },
     Vector {
         slug: "pbkdf2-sha512-utf16",

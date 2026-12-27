@@ -692,7 +692,7 @@ checked against that command in CI.
 | `krb5asrep-aes` | Kerberos 5, etype 17/18, AS-REP | 32100, 32200 | `krb5asrep, krb5asrep-aes-opencl` |
 | `murmurhash64a-zero` | MurmurHash64A (zero seed) | 34201, 34211 | - |
 | `sm3crypt` | sm3crypt | 35100 | `sm3crypt` |
-| `scryptcrypt` | scryptcrypt | 36300 | - |
+| `scryptcrypt` | scryptcrypt | 36300 | `scrypt` |
 | `pbkdf2-sha512-utf16` | PBKDF2-HMAC-SHA512 (UTF-16LE) | 36600 | - |
 | `mssql-2025` | MSSQL (2025) | 36601 | - |
 | `bisq` | Bisq .wallet (scrypt) | 29800 | - |

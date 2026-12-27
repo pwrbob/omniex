@@ -1,9 +1,9 @@
-//! Terra Station wallet, rendered as `<salt><iv><ciphertext>`.
+//! Terra Station wallets, rendered as `<salt><IV><ciphertext>`.
 
 use crate::parse;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
-/// Terra Station wallet hashes.
+/// Terra Station wallet key.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "Terra Station Wallet",
@@ -19,9 +19,22 @@ pub struct Terra {
     #[field(role = iv, encoding = hex)]
     pub iv: [u8; 16],
 
-    /// Base64 ciphertext
-    #[field(role = ciphertext, encoding = ascii)]
-    pub ciphertext: String,
+    /// Encrypted wallet key
+    #[field(role = ciphertext, encoding = base64)]
+    pub ciphertext: [u8; 80],
+}
+
+const HEX_LEN: usize = 32;
+
+/// Takes the digits of one 16-byte value.
+fn split(text: &str, base: usize) -> Result<(&str, &str), ParseError> {
+    text.split_at_checked(HEX_LEN).ok_or_else(|| {
+        parse::error(
+            ParseErrorKind::InvalidLength,
+            base + text.len(),
+            "truncated Terra wallet key",
+        )
+    })
 }
 
 impl Parse for Terra {
@@ -29,25 +42,12 @@ impl Parse for Terra {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        let Some(salt) = input.get(..32) else {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                input.len(),
-                "Terra values contain a salt and IV",
-            ));
-        };
-        let Some(iv) = input.get(32..64) else {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                input.len(),
-                "Terra values contain a salt and IV",
-            ));
-        };
-        let ciphertext = input.get(64..).unwrap_or_default();
+        let (salt, rest) = split(input, 0)?;
+        let (iv, ciphertext) = split(rest, HEX_LEN)?;
         Ok(Self {
-            salt: parse::decode_hex_field::<16>(salt, 0, "salt")?,
-            iv: parse::decode_hex_field::<16>(iv, 32, "iv")?,
-            ciphertext: ciphertext.to_owned(),
+            salt: parse::decode_hex_field(salt, 0, "salt")?,
+            iv: parse::decode_hex_field(iv, HEX_LEN, "IV")?,
+            ciphertext: parse::decode_base64_field(ciphertext, 2 * HEX_LEN, "ciphertext")?,
         })
     }
 }
@@ -58,7 +58,7 @@ impl Render for Terra {
             "{}{}{}",
             crate::format::hex(self.salt),
             crate::format::hex(self.iv),
-            self.ciphertext
+            crate::format::base64(self.ciphertext)
         )
     }
 }

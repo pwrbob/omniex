@@ -66,15 +66,13 @@ fn parse_message(text: &str) -> Result<Terra, ExtractError> {
     let decoded = STANDARD
         .decode(ciphertext)
         .map_err(|_| ExtractError::Invalid("invalid Terra ciphertext base64".to_owned()))?;
-    if decoded.len() != 80 {
-        return Err(ExtractError::Invalid(
-            "Terra ciphertext must decode to 80 bytes".to_owned(),
-        ));
-    }
+    let ciphertext = decoded.try_into().map_err(|_| {
+        ExtractError::Invalid("Terra ciphertext must decode to 80 bytes".to_owned())
+    })?;
     Ok(Terra {
         salt,
         iv,
-        ciphertext: ciphertext.to_owned(),
+        ciphertext,
     })
 }
 

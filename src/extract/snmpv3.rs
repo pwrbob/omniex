@@ -6,7 +6,7 @@
 use super::iscsi_chap::capture::{self, Protocol};
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::Snmpv3;
-use crate::{HashType, HashValue};
+use omniex::{HashType, HashValue, Parse, ParseOptions};
 use std::collections::BTreeSet;
 
 const SNMP_PORTS: [u16; 2] = [161, 162];
@@ -264,15 +264,13 @@ impl Extractor for Snmpv3Extractor {
             .collect();
         Ok(unique
             .into_iter()
-            .map(|(version, packet_number, message, engine_id, digest)| {
-                Box::new(Snmpv3 {
-                    version,
-                    packet_number,
-                    message,
-                    engine_id,
-                    digest,
-                }) as Box<dyn HashValue>
+            .filter_map(|(version, packet_number, message, engine_id, digest)| {
+                let digest = crate::format::hex(digest);
+                let line =
+                    format!("$SNMPv3${version}${packet_number}${message}${engine_id}${digest}");
+                Snmpv3::parse(&line, &ParseOptions::default()).ok()
             })
+            .map(|hash| Box::new(hash) as Box<dyn HashValue>)
             .collect())
     }
 }

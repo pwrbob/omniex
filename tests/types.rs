@@ -1395,7 +1395,7 @@ fn invalid_inputs_return_stable_error_kinds() {
         (
             "teamspeak3".into(),
             "$teamspeak$3$short$short".into(),
-            ParseErrorKind::InvalidLength,
+            ParseErrorKind::InvalidBase64,
         ),
         (
             "aes-crypt-sha256".into(),
@@ -3967,6 +3967,11 @@ fn typed_john_formats_check_their_fields() {
         ("sevenzip", format!("$7z$128$19$0$$16${}$725883103$16$12${}", hex(16), hex(16)), vec![format!("$7z$128$19$0$$16${}$725883103$16$12${}$1", hex(16), hex(16))]),
         ("winzip", format!("$zip2$*0*2*0*{}*0a0b*20*{}*{}*$/zip2$", hex(12), hex(32), hex(10)), vec![format!("$zip2$*1*2*0*{}*0a0b*20*{}*{}*$/zip2$", hex(12), hex(32), hex(10)), format!("$zip2$*0*4*0*{}*0a0b*20*{}*{}*$/zip2$", hex(12), hex(32), hex(10)), format!("$zip2$*0*2*0*{}*0a0b*20*{}*{}*$/zip2$", hex(8), hex(32), hex(10)), format!("$zip2$*0*2*0*{}*a0b1c*20*{}*{}*$/zip2$", hex(12), hex(32), hex(10)), format!("$zip2$*0*2*0*{}*a0b*21*{}*{}*$/zip2$", hex(12), hex(32), hex(10)), format!("$zip2$*0*2*0*{}*0a0b*20*{}*{}*$/zip2$", hex(12), hex(32), hex(9)), format!("$zip2$*0*2*0*{}*0a0b*20*{}*{}", hex(12), hex(32), hex(10))]),
         ("securezip", format!("$zip3$*0*1*256*0*{}*{}*0*0*0*file * name.txt", hex(12), hex(144)), vec![format!("$zip3$*0*1*255*0*{}*{}*0*0*0*file * name.txt", hex(12), hex(144)), format!("$zip3$*0*1*256*0*{}*{}*0*0*0*file * name.txt", hex(17), hex(144)), format!("$zip3$*0*1*256*0*{}*{}*0*0*0*file * name.txt", hex(12), hex(256)), format!("$zip3$*0*1*256*0*{}*{}*0*1*0*file * name.txt", hex(12), hex(144)), format!("$zip3$*0*1*256*0*{}*{}*0*0*0", hex(12), hex(144))]),
+        ("sshng", format!("$sshng$6$16${}$128${}$16$112", hex(16), hex(128)), vec![format!("$sshng$7$16${}$128${}$16$112", hex(16), hex(128)), format!("$sshng$6$16${}$128${}$16$112", hex(15), hex(128)), format!("$sshng$6$7${}$128${}", hex(7), hex(128)), format!("$sshng$6$16${}$127${}$16$100", hex(16), hex(128)), format!("$sshng$6$16${}$128${}$0$100", hex(16), hex(128)), format!("$sshng$6$16${}$128${}$16$113", hex(16), hex(128)), format!("$sshng$6$16${}$128${}", hex(16), hex(128)), format!("$sshng$2$16${}$128${}", hex(16), hex(128)), format!("$sshng$1$16${}$128${}$16$100", hex(16), hex(128)), format!("$sshng$6$16${}$128${}$16", hex(16), hex(128))]),
+        ("sshng", format!("$sshng$0$8${}$128${}", hex(8), hex(128)), vec![]),
+        ("snmpv3", format!("$SNMPv3$1$3${}${}${}", hex(100), hex(17), hex(12)), vec![format!("$SNMPv3$7$3${}${}${}", hex(100), hex(17), hex(12)), format!("$SNMPv3$1$x${}${}${}", hex(100), hex(17), hex(12)), format!("$SNMPv3$1$3${}${}${}", hex(1501), hex(17), hex(12)), format!("$SNMPv3$1$3${}${}${}", hex(100), hex(4), hex(12)), format!("$SNMPv3$1$3${}${}${}", hex(100), hex(33), hex(12)), format!("$SNMPv3$3$3${}${}${}", hex(100), hex(17), hex(12))]),
+        ("solarwinds", "$solarwinds$0$admin$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==".to_owned(), vec!["$solarwinds$2$admin$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==".to_owned(), "$solarwinds$0$admin$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".to_owned(), "$solarwinds$1$admin$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==".to_owned(), "$solarwinds$0$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==".to_owned()]),
+        ("known-hosts", "$known_hosts$|1|yivSFSAv9mhGu/GPc14KpaPMSjE=|I9L3FH6RGefWIFb0Po74BVN3Fto=".to_owned(), vec!["$known_hosts$|2|yivSFSAv9mhGu/GPc14KpaPMSjE=|I9L3FH6RGefWIFb0Po74BVN3Fto=".to_owned(), "$known_hosts$|1|yivSFSAv9mhGu/GPc14K|I9L3FH6RGefWIFb0Po74BVN3Fto=".to_owned(), "$known_hosts$|1|yivSFSAv9mhGu/GPc14KpaPMSjE=".to_owned()]),
     ];
     let john = RenderOptions {
         tool: Tool::John,
@@ -4176,6 +4181,121 @@ fn hashcat_only_formats_check_their_fields() {
                     hex(12),
                     hex(4)
                 ),
+            ],
+        ),
+        (
+            "onepassword-mobile",
+            format!(
+                "$mobilekeychain$a@example.org${}${}$1000${}${}${}",
+                hex(32),
+                hex(32),
+                hex(12),
+                hex(40),
+                hex(16)
+            ),
+            vec![
+                format!(
+                    "$mobilekeychain$a@example.org${}${}$1000${}${}${}",
+                    hex(32),
+                    hex(32),
+                    hex(8),
+                    hex(40),
+                    hex(16)
+                ),
+                format!(
+                    "$mobilekeychain$a@example.org${}${}$0${}${}${}",
+                    hex(32),
+                    hex(32),
+                    hex(12),
+                    hex(40),
+                    hex(16)
+                ),
+            ],
+        ),
+        (
+            "rc4-dropn",
+            "$rc4$40$0$e9a41693b759cf88929ca31203694f$0$48656c6c6f".to_owned(),
+            vec![
+                "$rc4$48$0$e9a41693b759cf88929ca31203694f$0$48656c6c6f".to_owned(),
+                "$rc4$40$1000$e9a41693b759cf88929ca31203694f$0$48656c6c6f".to_owned(),
+                "$rc4$40$0$$0$48656c6c6f".to_owned(),
+                format!("$rc4$40$0$e9a4$0${}", hex(9)),
+            ],
+        ),
+        (
+            "scryptcrypt",
+            "$7$C6..../....nRiFmykMMn62$SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb/".to_owned(),
+            vec![
+                "$7$.6..../....nRiFmykMMn62$SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb/".to_owned(),
+                "$7$C...../....nRiFmykMMn62$SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb/".to_owned(),
+                "$7$C6..../....$SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb/".to_owned(),
+                "$7$C6..../....nRiFmykMMn62$SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb".to_owned(),
+            ],
+        ),
+        (
+            "terra",
+            format!("{}{}{}=", hex(16), hex(16), "A".repeat(107)),
+            vec![
+                format!("{}{}{}", hex(16), hex(16), "A".repeat(104)),
+                hex(20),
+                format!("{}zz{}{}=", hex(16), hex(15), "A".repeat(107)),
+            ],
+        ),
+        (
+            "teamspeak3",
+            format!("$teamspeak$3${}=${}", "A".repeat(27), "A".repeat(152)),
+            vec![
+                format!("$teamspeak$2${}=${}", "A".repeat(27), "A".repeat(152)),
+                format!("$teamspeak$3${}=${}", "A".repeat(27), "A".repeat(148)),
+            ],
+        ),
+        (
+            "mysql-a",
+            format!(
+                "$mysql$A$005*{}*{}",
+                hex(20).to_uppercase(),
+                "41".repeat(43)
+            ),
+            vec![
+                format!("$mysql$A$05*{}*{}", hex(20), "41".repeat(43)),
+                format!("$mysql$A$000*{}*{}", hex(20), "41".repeat(43)),
+                format!("$mysql$A$005*{}*{}", hex(19), "41".repeat(43)),
+                format!("$mysql$A$005*{}*{}", hex(20), "2a".repeat(43)),
+            ],
+        ),
+        (
+            "cisco-ios14",
+            format!("$14$ZeF0$Yh3cTZvrtSWBcT${}", "a".repeat(43)),
+            vec![
+                format!("$14$ZeF0ZeF$Yh3cTZvrtSWBcT${}", "a".repeat(43)),
+                format!("$14$ZeF0$Yh3cTZvrtSWBc${}", "a".repeat(43)),
+                format!("$14$ZeF0$Yh3cTZvrtSWBcT${}", "a".repeat(42)),
+            ],
+        ),
+        (
+            "passlib-pbkdf2-sha1",
+            "$pbkdf2$131000$r5WythYixPgfQ2jt3buXcg$8Kdr.QQEOaZIXNOrrru36I/.6Po".to_owned(),
+            vec![
+                "$pbkdf2$0$r5WythYixPgfQ2jt3buXcg$8Kdr.QQEOaZIXNOrrru36I/.6Po".to_owned(),
+                "$pbkdf2$131000$r5WythYixPgfQ2jt3buXcg$8Kdr.QQEOaZIXNOrrru36I/.".to_owned(),
+                "$pbkdf2$131000$*$8Kdr.QQEOaZIXNOrrru36I/.6Po".to_owned(),
+            ],
+        ),
+        (
+            "sspr-pbkdf2-sha1",
+            format!("$pbkdf2-hmac-sha1$100000${}${}", hex(32), hex(20)),
+            vec![
+                format!("$pbkdf2-hmac-sha1$100000${}${}", hex(31), hex(20)),
+                format!("$pbkdf2-hmac-sha1$0${}${}", hex(32), hex(20)),
+            ],
+        ),
+        (
+            "netwitness-sha256",
+            format!("{}:MDAwMzY1NzYwODI4MQ==", hex(32).to_uppercase()),
+            vec![
+                format!("{}:MDAwMzY1*", hex(32)),
+                format!("{}:", hex(32)),
+                format!("{}:MDAw", hex(31)),
             ],
         ),
         (

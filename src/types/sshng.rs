@@ -1,137 +1,124 @@
-//! OpenSSH private keys, rendered as
-//! `$sshng$<cipher>$8$<iv>$<data length>$<data>`.
+//! Encrypted SSH private keys, rendered as
+//! `$sshng$<cipher>$<salt length>$<salt>$<length>$<data>`, followed by
+//! `$<rounds>$<offset>` for keys that use bcrypt-pbkdf.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::parse::FieldReader;
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
-/// Encrypted OpenSSH and PEM private keys.
+/// Encrypted SSH private key.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "OpenSSH private keys",
     slug = "sshng",
-    hashcat = [22911, 22921, 22931, 22941, 22951, 36800], john = ["SSH"],
+    hashcat = [22911, 22921, 22931, 22941, 22951, 36800],
+    john = ["SSH"],
     modes_fn = sshng_modes,
 )]
 pub struct Sshng {
-    /// Cipher identifier
+    /// Cipher: 0 (3DES), 1, 3 or 5 (AES-128, 192 or 256), 2 or 6 (AES-256 with bcrypt-pbkdf)
     #[field(role = other, encoding = decimal)]
     pub cipher: u8,
 
-    /// 8-byte IV
+    /// IV and salt (8 or 16 bytes)
     #[field(role = salt, encoding = hex)]
-    pub iv: Vec<u8>,
+    pub salt: Vec<u8>,
 
     /// Encrypted key data
     #[field(role = ciphertext, encoding = hex)]
     pub data: Vec<u8>,
 
-    /// Optional bcrypt-pbkdf trailer
-    #[field(role = other, encoding = ascii)]
-    pub extra: String,
+    /// bcrypt-pbkdf rounds (new format only)
+    #[field(role = iterations, encoding = decimal)]
+    pub rounds: Option<u32>,
+
+    /// Start of the ciphertext in the data (new format only)
+    #[field(role = other, encoding = decimal)]
+    pub ciphertext_offset: Option<u32>,
 }
 
-pub fn sshng_modes(value: &Sshng) -> Vec<crate::Mode> {
-    let mut modes = match value.cipher {
-        0 => vec![crate::Mode::Hashcat(22911)],
-        6 if value.extra.is_empty() => vec![crate::Mode::Hashcat(22921)],
-        2 | 6 => vec![crate::Mode::Hashcat(36800)],
-        1 | 3 => vec![crate::Mode::Hashcat(22931)],
-        4 => vec![crate::Mode::Hashcat(22941)],
-        5 => vec![crate::Mode::Hashcat(22951)],
-        _ => Vec::new(),
+const TAG: &str = "$sshng$";
+const MAX_CIPHER: u32 = 6;
+const MAX_DATA: usize = 65_536;
+const HASHCAT_DATA: std::ops::RangeInclusive<usize> = 32..=32_768;
+const JOHN_DATA: std::ops::RangeInclusive<usize> = 128..=8192;
+
+fn sshng_modes(value: &Sshng) -> Vec<Mode> {
+    let mut modes = Vec::new();
+    let (mode, salt) = match (value.cipher, value.rounds) {
+        (2 | 6, Some(_)) => (36800, 16),
+        (0, _) => (22911, 8),
+        (6, None) => (22921, 8),
+        (1 | 3, _) => (22931, 16),
+        (4, _) => (22941, 16),
+        _ => (22951, 16),
     };
-    modes.extend(Sshng::DESCRIPTOR.john_modes());
+    let blocks = value.rounds.is_some() || value.data.len().is_multiple_of(salt);
+    if value.salt.len() == salt && blocks && HASHCAT_DATA.contains(&value.data.len()) {
+        modes.push(Mode::Hashcat(mode));
+    }
+    if JOHN_DATA.contains(&value.data.len()) {
+        modes.extend(Sshng::DESCRIPTOR.john_modes());
+    }
     modes
 }
 
 impl Parse for Sshng {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$sshng$", 0)?;
-        let mut parts = rest.splitn(6, '$');
-        let fields: Vec<(&str, usize)> = {
-            let mut collected = Vec::new();
-            let mut offset = 0;
-            for part in &mut parts {
-                collected.push((part, offset));
-                offset += part.len() + 1;
-            }
-            collected
-        };
-        if fields.len() < 5 {
-            return Err(parse::error(
+        let mut fields = FieldReader::new(input, TAG, '$')?;
+        let cipher = fields.decimal_max("cipher", MAX_CIPHER)? as u8;
+        let salt = fields.sized_hex("salt", 16)?;
+        if salt.len() < 8 {
+            return Err(fields.error(
                 ParseErrorKind::InvalidLength,
-                rest.len(),
-                "SSH keys have at least five fields",
+                "salt must be at least 8 bytes",
             ));
         }
-        let extra = fields
-            .get(5)
-            .map(|field| field.0.to_owned())
-            .unwrap_or_default();
-        let cipher = fields[0].0.parse::<u8>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[0].1,
-                "invalid SSH cipher identifier",
-            )
-        })?;
-        let iv_size = fields[1].0.parse::<usize>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[1].1,
-                "invalid SSH initialization vector size",
-            )
-        })?;
-        let iv = parse::decode_hex(fields[2].0, fields[2].1)?;
-        if iv.len() != iv_size {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                fields[2].1,
-                "SSH initialization vector length does not match its header",
-            ));
-        }
-        let data = parse::decode_hex(fields[4].0, fields[4].1)?;
-        let expected = fields[3].0.parse::<usize>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[3].1,
-                "invalid SSH data length",
-            )
-        })?;
-        if data.len() != expected {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                fields[4].1,
-                "SSH data length does not match its header",
-            ));
-        }
-        Ok(Self {
+        let mut value = Self {
             cipher,
-            iv,
-            data,
-            extra,
-        })
+            salt,
+            data: fields.sized_hex("data", MAX_DATA)?,
+            rounds: None,
+            ciphertext_offset: None,
+        };
+        if !fields.is_done() {
+            if !matches!(cipher, 2 | 6) {
+                return Err(fields.error(
+                    ParseErrorKind::InvalidCharacter,
+                    "only ciphers 2 and 6 use bcrypt-pbkdf",
+                ));
+            }
+            value.rounds = Some(fields.iterations()?);
+            let offset: u32 = fields.decimal("ciphertext offset")?;
+            if offset as usize + 16 > value.data.len() {
+                return Err(fields.error(
+                    ParseErrorKind::InvalidLength,
+                    "ciphertext offset is past the last block",
+                ));
+            }
+            value.ciphertext_offset = Some(offset);
+        } else if cipher == 2 || (cipher == 6 && value.salt.len() != 8) {
+            return Err(fields.error(ParseErrorKind::InvalidLength, "missing bcrypt-pbkdf rounds"));
+        }
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for Sshng {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        let data = crate::format::hex(&self.data);
-        let mut value = format!(
-            "$sshng${}${}${}${}${}",
+        let mut line = format!(
+            "{TAG}{}${}${}${}${}",
             self.cipher,
-            self.iv.len(),
-            crate::format::hex(&self.iv),
-            data.len() / 2,
-            data
+            self.salt.len(),
+            crate::format::hex(&self.salt),
+            self.data.len(),
+            crate::format::hex(&self.data)
         );
-        if !self.extra.is_empty() {
-            value.push('$');
-            value.push_str(&self.extra);
+        if let (Some(rounds), Some(offset)) = (self.rounds, self.ciphertext_offset) {
+            line.push_str(&format!("${rounds}${offset}"));
         }
-        value
+        line
     }
 }
