@@ -2181,14 +2181,7 @@ fn fernet_rejects_invalid_binary_structure() {
 
 #[test]
 fn john_only_serialized_types_require_their_prefix() {
-    let cases = [
-        ("racf-kdfaes-legacy", "$racf$"),
-        ("restic", "$restic$"),
-        ("rsvp", "$rsvp$"),
-        ("siemens-s7", "$siemens-s7$"),
-        ("streebog256crypt", "$gost12256hash$"),
-        ("vmx-keysafe", "$vmx$"),
-    ];
+    let cases = [("vmx-keysafe", "$vmx$")];
 
     for (slug, prefix) in cases {
         let descriptor = registry::by_slug(slug).expect("registered");
@@ -3934,6 +3927,17 @@ fn typed_john_formats_check_their_fields() {
             format!("$oracle12c${}", hex(80)),
             vec![format!("$oracle12c${}", hex(79)), hex(81)],
         ),
+        ("pgpwde", format!("$pgpwde$0*9*100*17*{}*{}", hex(16), hex(128)), vec![format!("$pgpwde$0*8*100*17*{}*{}", hex(16), hex(128)), format!("$pgpwde$0*9*101*17*{}*{}", hex(16), hex(128)), format!("$pgpwde$0*9*100*17*{}*{}", hex(15), hex(128)), format!("$pgpwde$0*9*100*17*{}*{}", hex(16), hex(127))]),
+        ("putty", format!("$putty$1*16*1*0*{}*40*{}*32*{}*ssh-rsa*aes256-cbc*a comment", hex(20), hex(40), hex(32)), vec![format!("$putty$2*16*1*0*{}*40*{}*32*{}*a*b*c", hex(20), hex(40), hex(32)), format!("$putty$1*8*1*0*{}*40*{}*32*{}*a*b*c", hex(20), hex(40), hex(32)), format!("$putty$1*16*2*0*{}*40*{}*32*{}*a*b*c", hex(20), hex(40), hex(32)), format!("$putty$1*16*1*0*{}*40*{}*32*{}*a*b*c", hex(19), hex(40), hex(32)), format!("$putty$1*16*1*0*{}*41*{}*32*{}*a*b*c", hex(20), hex(40), hex(32)), format!("$putty$1*16*1*0*{}*40*{}*31*{}*a*b*c", hex(20), hex(40), hex(31)), format!("$putty$1*16*1*0*{}*40*{}*32*{}", hex(20), hex(40), hex(32)), format!("$putty$1*16*1*0*{}*40*{}*32*{}*aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa*b*c", hex(20), hex(40), hex(32))]),
+        ("putty", format!("$putty$1*16*0*1*{}*40*{}*32*{}", hex(20), hex(40), hex(32)), vec![format!("$putty$1*16*0*1*{}*40*{}*32*{}*ssh-rsa", hex(20), hex(40), hex(32))]),
+        ("racf-kdfaes", "$racf$*USER1*E7D7E66D0001800000090032001000100000000000000000000000000000000000000000000000000000000000000000".to_owned(), vec!["$racf$*USER1*E7D7E66D00018000000900320010001000000000000000000000000000000000000000000000000000000000000000".to_owned(), "$racf$*LONGUSER1*E7D7E66D0001800000090032001000100000000000000000000000000000000000000000000000000000000000000000".to_owned(), "$racf$*USER1*E7D7E66D0001400000090032001000100000000000000000000000000000000000000000000000000000000000000000".to_owned(), "$racf$*USER1*E7D7E66D0001800000000032001000100000000000000000000000000000000000000000000000000000000000000000".to_owned()]),
+        ("restic", format!("$restic$scrypt*8192*8*1*{}*{}", hex(64), hex(160)), vec![format!("$restic$pbkdf2*8192*8*1*{}*{}", hex(64), hex(160)), format!("$restic$scrypt*8191*8*1*{}*{}", hex(64), hex(160)), format!("$restic$scrypt*8192*0*1*{}*{}", hex(64), hex(160)), format!("$restic$scrypt*8192*8*1*{}*{}", hex(63), hex(160)), format!("$restic$scrypt*8192*8*1*{}*{}", hex(64), hex(159))]),
+        ("rsvp", format!("$rsvp$2${}${}", hex(60), hex(20)), vec![format!("$rsvp$7${}${}", hex(60), hex(20)), format!("$rsvp$1${}${}", hex(60), hex(20)), format!("$rsvp$2${}${}", hex(8192), hex(20)), format!("$rsvp$2${}", hex(60))]),
+        ("siemens-s7", format!("$siemens-s7$1${}${}", hex(20), hex(20)), vec![format!("$siemens-s7$2${}${}", hex(20), hex(20)), format!("$siemens-s7$1${}${}", hex(19), hex(20)), format!("$siemens-s7$1${}${}", hex(20), hex(21))]),
+        ("gost94crypt", "$gost94hash$rounds=1000$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), vec!["$gost94hash$rounds=x$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost94hash$rounds=0$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost94hash$sssssssssssssssss$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost94hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost94hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-".to_owned(), "$gost94hash$salt".to_owned()]),
+        ("streebog256crypt", "$gost12256hash$rounds=1000$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), vec!["$gost12256hash$rounds=x$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12256hash$rounds=0$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12256hash$sssssssssssssssss$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12256hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12256hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-".to_owned(), "$gost12256hash$salt".to_owned()]),
+        ("gost12512crypt", "$gost12512hash$rounds=1000$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), vec!["$gost12512hash$rounds=x$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12512hash$rounds=0$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12512hash$sssssssssssssssss$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12512hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12512hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-".to_owned(), "$gost12512hash$salt".to_owned()]),
+        ("sm3crypt", "$sm3$rounds=1000$salt$...........................................".to_owned(), vec!["$sm3$rounds=x$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$sm3$sssssssssssssssss$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$sm3$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa+".to_owned()]),
     ];
     let john = RenderOptions {
         tool: Tool::John,

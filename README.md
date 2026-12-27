@@ -602,7 +602,7 @@ checked against that command in CI.
 | `racf` | RACF | 8500 | `RACF` |
 | `as400-des` | AS/400 DES | 8501 | `as400-des` |
 | `scrypt` | scrypt | 8900, 70100, 70200 | `scrypt` |
-| `racf-kdfaes` | RACF KDFAES | 14200 | - |
+| `racf-kdfaes` | RACF KDFAES | 14200 | `RACF-KDFAES` |
 | `linux-cryptoapi` | Linux Kernel Crypto API (2.4) | 14500 | - |
 | `apple-secure-notes` | Apple Secure Notes | 16200 | `notes` |
 | `electrum` | Electrum Wallet | 16600, 21700, 21800 | `electrum, electrum-modern-opencl` |
@@ -822,10 +822,9 @@ checked against that command in CI.
 | `ospf` | OSPF HMAC-SHA authentication | - | `ospf` |
 | `padlock` | Padlock | - | `Padlock` |
 | `palshop` | Palshop | - | `Palshop` |
-| `racf-kdfaes-legacy` | RACF-KDFAES legacy | - | `RACF-KDFAES` |
 | `restic` | restic | - | `restic` |
-| `rsvp` | rsvp | - | `rsvp` |
-| `siemens-s7` | Siemens-S7 | - | `Siemens-S7` |
+| `rsvp` | RSVP | - | `rsvp` |
+| `siemens-s7` | Siemens S7 | - | `Siemens-S7` |
 | `streebog256crypt` | streebog256crypt | - | `streebog256crypt` |
 | `vmx-keysafe` | VMX keySafe | - | `vmx` |
 | `signal` | Signal | - | `Signal` |

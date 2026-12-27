@@ -1,48 +1,47 @@
-//! gost12512crypt hashes, rendered as `$gost12512hash$<salt>$<digest>`.
+//! gost12512crypt hashes, rendered as
+//! `$gost12512hash$[rounds=<n>$]<salt>$<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
-/// gost12512crypt (Unix GOST) hashes.
+/// gost12512crypt hash (512-bit Streebog in the SHA-crypt scheme).
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "gost12512crypt",
     slug = "gost12512crypt",
-    hashcat = [35600], john = ["streebog512crypt"]
+    hashcat = [35600],
+    john = ["streebog512crypt"],
 )]
 pub struct Gost12512crypt {
-    /// Salt
+    /// Round count (default 5000)
+    #[field(role = iterations, encoding = decimal)]
+    pub rounds: Option<u32>,
+
+    /// Salt (at most 16 characters)
     #[field(role = salt, encoding = ascii)]
     pub salt: String,
 
-    /// Crypt base64 digest
+    /// 86-character digest
     #[field(role = digest, encoding = ascii)]
     pub digest: String,
 }
 
+const TAG: &str = "$gost12512hash$";
+const DIGEST_LEN: usize = 86;
+
 impl Parse for Gost12512crypt {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$gost12512hash$", 0)?;
-        let (salt, digest, digest_offset) = parse::split_once(rest, '$', 15)?;
-        if digest.is_empty() {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                digest_offset,
-                "missing GOST digest",
-            ));
-        }
+        let line = parse::rounds_crypt(input, TAG, DIGEST_LEN)?;
         Ok(Self {
-            salt: salt.to_owned(),
-            digest: digest.to_owned(),
+            rounds: line.rounds,
+            salt: line.salt.to_owned(),
+            digest: line.digest.to_owned(),
         })
     }
 }
 
 impl Render for Gost12512crypt {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!("$gost12512hash${}${}", self.salt, self.digest)
+        crate::format::rounds_crypt(TAG, self.rounds, &self.salt, &self.digest)
     }
 }

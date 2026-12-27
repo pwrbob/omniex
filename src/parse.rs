@@ -469,6 +469,64 @@ pub fn check_hex_length(
     check_hex(value, base, field)
 }
 
+/// Validates that a field is exactly `len` characters of crypt(3) base64
+/// (`./0-9A-Za-z`).
+pub fn check_crypt64(value: &str, base: usize, len: usize, field: &str) -> Result<(), ParseError> {
+    if value.len() != len {
+        return Err(error(
+            ParseErrorKind::InvalidLength,
+            base,
+            format!("{field} must be {len} characters"),
+        ));
+    }
+    match value
+        .bytes()
+        .position(|byte| !(byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'/')))
+    {
+        Some(index) => Err(error(
+            ParseErrorKind::InvalidCharacter,
+            base + index,
+            format!("{field} contains a character outside `./0-9A-Za-z`"),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Fields of a crypt(3) line in the format of SHA-crypt.
+pub struct RoundsCrypt<'a> {
+    /// Explicit round count, if any
+    pub rounds: Option<u32>,
+    /// Salt
+    pub salt: &'a str,
+    /// Digest in crypt(3) base64
+    pub digest: &'a str,
+}
+
+/// Parses `<tag>[rounds=<n>$]<salt>$<digest>`, with a salt of at most 16
+/// characters and a digest of exactly `digest_len`.
+pub fn rounds_crypt<'a>(
+    input: &'a str,
+    tag: &str,
+    digest_len: usize,
+) -> Result<RoundsCrypt<'a>, ParseError> {
+    let mut fields = FieldReader::new(input, tag, '$')?;
+    let mut salt = fields.text("salt")?;
+    let mut rounds = None;
+    if let Some(count) = salt.strip_prefix("rounds=") {
+        rounds = Some(iterations(count, fields.offset() + "rounds=".len())?);
+        salt = fields.text("salt")?;
+    }
+    check_text_length(salt, fields.offset(), 16, "salt")?;
+    let digest = fields.text("digest")?;
+    check_crypt64(digest, fields.offset(), digest_len, "digest")?;
+    fields.finish()?;
+    Ok(RoundsCrypt {
+        rounds,
+        salt,
+        digest,
+    })
+}
+
 /// Validates a canonical `8-4-4-4-12` UUID and, when given, its version.
 pub fn check_uuid(
     value: &str,

@@ -3,7 +3,7 @@
 use byteorder::{ByteOrder, LittleEndian};
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, bounded};
-use crate::types::Pgpwde;
+use crate::types::{PGPWDE_CIPHER_AES256, PGPWDE_S2K_TYPE, Pgpwde};
 use crate::{HashType, HashValue};
 
 pub struct PgpwdeExtractor;
@@ -28,21 +28,20 @@ fn records(source: &dyn ReadAt) -> Result<Vec<Pgpwde>, ExtractError> {
         let algorithm = record[28];
         let s2k = record[162];
         let iterations = LittleEndian::read_u32(&record[163..167]);
-        let salt = &record[170..186];
-        let esk = &record[186..314]
-            .iter()
-            .take(128)
-            .copied()
-            .collect::<Vec<_>>();
+        if algorithm != PGPWDE_CIPHER_AES256 || s2k != PGPWDE_S2K_TYPE {
+            continue;
+        }
+        let mut salt = [0; 16];
+        salt.copy_from_slice(&record[170..186]);
+        let mut session_key = [0; 128];
+        session_key.copy_from_slice(&record[186..314]);
         hashes.push(Pgpwde {
-            fields: format!(
-                "0*{}*{}*{}*{}*{}",
-                algorithm,
-                s2k,
-                iterations,
-                crate::format::hex(salt),
-                crate::format::hex(esk)
-            ),
+            version: 0,
+            cipher: algorithm,
+            s2k_type: s2k,
+            iterations,
+            salt,
+            session_key,
         });
     }
     Ok(hashes)

@@ -77,6 +77,9 @@ impl Parse for OnepasswordAgile {
             let first = key()?;
             if keys == 2 {
                 key()?;
+            } else if !fields.is_done() {
+                // Old versions of 1password2john append a digest.
+                fields.hex_array::<16>("trailing digest")?;
             }
             fields.finish()?;
             return Ok(first);

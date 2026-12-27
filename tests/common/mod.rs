@@ -2712,7 +2712,10 @@ pub const VECTORS: &[Vector] = &[
             14200,
             "$racf-kdfaes$*USER*E7D7E66D000180000008003200100010*00112233445566778899AABBCCDDEEFF*5390653DEC0316FB5AD56053208056A6"
         )],
-        john: &[],
+        john: &[john!(
+            "RACF-KDFAES",
+            "$racf$*USER1*E7D7E66D00018000000900320010001054FDAABCDEF012345674A0F58EE6137D203D3CD649E9E52F80A1F1B7CD263EE2"
+        )],
     },
     Vector {
         slug: "linux-cryptoapi",
@@ -5314,14 +5317,6 @@ pub const VECTORS: &[Vector] = &[
         john: &[john!(
             "Palshop",
             "$palshop$68b11ee90ed17ef14aa0f51af494c2c63ad7d281a9888cb593e"
-        )],
-    },
-    Vector {
-        slug: "racf-kdfaes-legacy",
-        hashcat: &[],
-        john: &[john!(
-            "RACF-KDFAES",
-            "$racf$*USER1*E7D7E66D00018000000900320010001054FDAABCDEF012345674A0F58EE6137D203D3CD649E9E52F80A1F1B7CD263EE2"
         )],
     },
     Vector {
