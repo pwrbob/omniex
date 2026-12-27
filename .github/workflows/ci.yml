@@ -476,11 +476,16 @@ jobs:
           chmod -R +x "$JOHN_DIR/run"
           chmod +x "$HASHCAT_DIR/hashcat" bin/omniex
 
+      # Any manifest or lock change makes a new key. Falling back to the last
+      # cache keeps that from downloading every sample again; files are stored
+      # by upstream commit and checked against the locks.
       - name: Cache external samples
         uses: actions/cache@v5
         with:
           path: tmp/external-samples
           key: ${{ runner.os }}-external-samples-${{ matrix.shard }}-${{ hashFiles('scripts/external-samples/repos/**/manifest.toml', 'scripts/external-samples/locks/*.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-external-samples-${{ matrix.shard }}-
 
       - name: Run external samples
         env:
