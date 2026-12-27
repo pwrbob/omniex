@@ -55,8 +55,8 @@ fn structured_hashes_are_recognized_by_one_type_only() {
     let opts = ParseOptions::default();
     let structured = [
         "mongodb-scram",
-        "mongodb-scram-sha256",
         "mschapv2",
+        "scram-sha256",
         "uuid-v3",
         "uuid-v5",
     ];

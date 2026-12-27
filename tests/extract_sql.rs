@@ -32,7 +32,7 @@ fn sql_extractors_find_their_hash_types() {
         ("mssql-2005", Tool::Hashcat),
         ("mssql-2012", Tool::Hashcat),
         ("mssql-2025", Tool::Hashcat),
-        ("postgres-scram-sha256", Tool::Hashcat),
+        ("scram-sha256", Tool::Hashcat),
         ("oracle-h", Tool::Hashcat),
         ("oracle-t", Tool::Hashcat),
     ] {
@@ -89,7 +89,7 @@ fn sql_extractors_reject_unrelated_text() {
         "mssql-2005",
         "mssql-2012",
         "mssql-2025",
-        "postgres-scram-sha256",
+        "scram-sha256",
         "oracle-h",
         "oracle-t",
     ] {

@@ -118,6 +118,57 @@ pub fn decode_base64(input: &str, base: usize) -> Result<Vec<u8>, ParseError> {
         })
 }
 
+/// Decodes a base64 field of exactly `N` bytes, with a field name in the error
+/// message.
+pub fn decode_base64_field<const N: usize>(
+    input: &str,
+    base: usize,
+    field: &str,
+) -> Result<[u8; N], ParseError> {
+    let bytes = decode_base64(input, base)?;
+    bytes.try_into().map_err(|bytes: Vec<u8>| {
+        error(
+            ParseErrorKind::InvalidLength,
+            base,
+            format!("{field} must be {N} bytes, found {}", bytes.len()),
+        )
+    })
+}
+
+/// Parses an unsigned decimal field: digits only, without a sign.
+pub fn decimal<T: std::str::FromStr>(
+    input: &str,
+    base: usize,
+    field: &str,
+) -> Result<T, ParseError> {
+    if input.is_empty() || !input.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(error(
+            ParseErrorKind::InvalidCharacter,
+            base,
+            format!("{field} must be a decimal number"),
+        ));
+    }
+    input.parse().map_err(|_| {
+        error(
+            ParseErrorKind::InvalidLength,
+            base,
+            format!("{field} is out of range"),
+        )
+    })
+}
+
+/// Parses an iteration count, which must be at least 1.
+pub fn iterations(input: &str, base: usize) -> Result<u32, ParseError> {
+    match decimal(input, base, "iteration count")? {
+        0 => Err(error(
+            ParseErrorKind::InvalidLength,
+            base,
+            "iteration count must be at least 1",
+        )),
+        count => Ok(count),
+    }
+}
+
 /// Decodes passlib's adapted base64, which writes `.` for `+` and drops the
 /// padding. Standard base64 is accepted too.
 ///

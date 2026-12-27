@@ -7,6 +7,15 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- SCRAM: `postgres-scram-sha256`, `mongodb-scram-sha256` and John's
+  `scram-pbkdf2-sha256`, which kept its line as one string, are merged into
+  `scram-sha256`, and `scram-pbkdf2-sha1-mongodb` into `mongodb-scram`. A
+  PostgreSQL or MongoDB SCRAM-SHA-256 verifier now converts to John's line,
+  and John's converts back to hashcat 40053. The two tools attack different
+  keys of a MongoDB SCRAM-SHA-1 credential, so `mongodb-scram` has separate
+  `stored_key` and `server_key` fields and is offered only to the tool whose
+  key it has. `xmpp-scram` holds its salt and stored key as bytes. Key and
+  salt lengths and iteration counts are checked as the tools check them.
 - WPA: John's `wpapsk` and `wpapsk-pmk` types, which kept the handshake as
   one string, are merged into `wpa-pmkid`. The type holds the PMKID or MIC,
   both nonces, the EAPOL frame, the message pair and hashcat's three
