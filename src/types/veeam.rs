@@ -1,54 +1,51 @@
-//! Veeam backup hashes, rendered as `$vbk$*<data>*<iterations>*<digest>`.
+//! Veeam backups, rendered as `$vbk$*<salt>*<iterations>*<ciphertext>`.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::parse::FieldReader;
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
-/// Veeam VBK backup hashes.
+/// Veeam backup (VBK) password.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "Veeam VBK", slug = "veeam", hashcat = [31200])]
+#[hash(
+    name = "Veeam VBK",
+    slug = "veeam",
+    hashcat = [31200],
+)]
 pub struct Veeam {
-    /// Encrypted data (decimal)
-    #[field(role = ciphertext, encoding = ascii)]
-    pub data: String,
+    /// 64-byte salt
+    #[field(role = salt, encoding = hex)]
+    pub salt: [u8; 64],
 
     /// Iteration count
     #[field(role = iterations, encoding = decimal)]
     pub iterations: u32,
 
-    /// 16-byte digest
-    #[field(role = digest, encoding = hex)]
-    pub digest: [u8; 16],
+    /// Encrypted check block
+    #[field(role = ciphertext, encoding = hex)]
+    pub ciphertext: [u8; 16],
 }
+
+const TAG: &str = "$vbk$*";
 
 impl Parse for Veeam {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$vbk$*", 0)?;
-        let fields = parse::split_fields(rest, '*', 3)?;
-        let iterations = fields[1].0.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[1].1,
-                "invalid Veeam iteration count",
-            )
-        })?;
-        Ok(Self {
-            data: fields[0].0.to_owned(),
-            iterations,
-            digest: parse::decode_hex_field::<16>(fields[2].0, fields[2].1, "digest")?,
-        })
+        let mut fields = FieldReader::new(input, TAG, '*')?;
+        let value = Self {
+            salt: fields.hex_array("salt")?,
+            iterations: fields.iterations()?,
+            ciphertext: fields.hex_array("ciphertext")?,
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for Veeam {
     fn render_value(&self, _opts: &RenderOptions) -> String {
         format!(
-            "$vbk$*{}*{}*{}",
-            self.data,
+            "{TAG}{}*{}*{}",
+            crate::format::hex(self.salt),
             self.iterations,
-            crate::format::hex(self.digest)
+            crate::format::hex(self.ciphertext)
         )
     }
 }

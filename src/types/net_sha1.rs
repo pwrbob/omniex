@@ -1,40 +1,46 @@
-//! NetSHA1 hashes, rendered as `$netsha1$<packet>$<digest>`.
+//! Keyed SHA1 packet authentication (BFD, OSPF), rendered as `$netsha1$<packet>$<digest>`.
 
-use crate::parse;
+use crate::parse::FieldReader;
 use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
-/// NetSHA1 hashes.
+/// Keyed SHA1 packet authentication (BFD, OSPF).
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "NetSHA1", slug = "net-sha1", hashcat = [], john = ["net-sha1"])]
+#[hash(
+    name = "Keyed SHA1 packet authentication",
+    slug = "net-sha1",
+    hashcat = [],
+    john = ["net-sha1"],
+)]
 pub struct NetSha1 {
-    /// Packet data
-    #[field(role = salt, encoding = ascii)]
-    pub packet: String,
+    /// Authenticated packet (at most 1500 bytes)
+    #[field(role = salt, encoding = hex)]
+    pub packet: Vec<u8>,
 
-    /// 20-byte digest
+    /// 20-byte SHA1 digest
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 20],
 }
 
+const TAG: &str = "$netsha1$";
+const MAX_PACKET: usize = 1500;
+
 impl Parse for NetSha1 {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$netsha1$", 0)?;
-        let (packet, digest, digest_offset) = parse::split_once(rest, '$', 9)?;
-        Ok(Self {
-            packet: packet.to_owned(),
-            digest: parse::decode_hex_field::<20>(digest, digest_offset, "digest")?,
-        })
+        let mut fields = FieldReader::new(input, TAG, '$')?;
+        let value = Self {
+            packet: fields.hex("packet", MAX_PACKET)?,
+            digest: fields.hex_array("digest")?,
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for NetSha1 {
     fn render_value(&self, _opts: &RenderOptions) -> String {
         format!(
-            "$netsha1${}${}",
-            self.packet,
+            "{TAG}{}${}",
+            crate::format::hex(&self.packet),
             crate::format::hex(self.digest)
         )
     }

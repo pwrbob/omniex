@@ -503,7 +503,10 @@ fn show_lists_extractor_options() {
     assert!(human.status.success());
     assert!(String::from_utf8_lossy(&human.stdout).contains("deep"));
 
-    let encdv = omniex().args(["show", "encdv", "--json"]).output().unwrap();
+    let encdv = omniex()
+        .args(["show", "encdatavault-md5", "--json"])
+        .output()
+        .unwrap();
     assert!(encdv.status.success());
     let value: serde_json::Value = serde_json::from_slice(&encdv.stdout).unwrap();
     let companions = value["companions"].as_array().unwrap();
@@ -513,7 +516,10 @@ fn show_lists_extractor_options() {
     assert_eq!(companions[1]["name"], "keychain");
     assert_eq!(companions[1]["required"], false);
 
-    let human = omniex().args(["show", "encdv"]).output().unwrap();
+    let human = omniex()
+        .args(["show", "encdatavault-md5"])
+        .output()
+        .unwrap();
     assert!(human.status.success());
     let text = String::from_utf8_lossy(&human.stdout);
     assert!(text.contains("Companion"), "{text}");

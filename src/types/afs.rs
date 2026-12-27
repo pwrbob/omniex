@@ -1,44 +1,52 @@
-//! AFS hashes, rendered as `$K4$<salt>,<data>`.
+//! AFS (Kerberos 4) keys, rendered as `$K4$<key>,<cell>`.
 
 use crate::parse;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
-/// AFS hashes.
+/// AFS password key.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "AFS", slug = "afs", hashcat = [], john = ["AFS"])]
+#[hash(
+    name = "AFS",
+    slug = "afs",
+    hashcat = [],
+    john = ["AFS"],
+)]
 pub struct Afs {
-    /// 8-byte salt as hexadecimal
-    #[field(role = salt, encoding = ascii)]
-    pub salt: String,
+    /// 8-byte DES key (odd parity)
+    #[field(role = digest, encoding = hex)]
+    pub key: [u8; 8],
 
-    /// Encoded data
-    #[field(role = digest, encoding = ascii)]
-    pub data: String,
+    /// Cell name
+    #[field(role = salt, encoding = ascii)]
+    pub cell: String,
 }
+
+const TAG: &str = "$K4$";
 
 impl Parse for Afs {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        let rest = parse::strip_prefix(input, "$K4$", 0)?;
-        let (salt, data, data_offset) = parse::split_once(rest, ',', 4)?;
-        if data.is_empty() {
+        let text = parse::strip_prefix(input, TAG, 0)?;
+        let (key, cell, _) = parse::split_once(text, ',', TAG.len())?;
+        let key: [u8; 8] = parse::decode_hex_field(key, TAG.len(), "key")?;
+        if key.iter().any(|byte| byte.count_ones() % 2 == 0) {
             return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                data_offset,
-                "missing AFS data",
+                ParseErrorKind::InvalidCharacter,
+                TAG.len(),
+                "a DES key must have odd parity",
             ));
         }
         Ok(Self {
-            salt: salt.to_owned(),
-            data: data.to_owned(),
+            key,
+            cell: cell.to_owned(),
         })
     }
 }
 
 impl Render for Afs {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!("$K4${},{}", self.salt, self.data)
+        format!("{TAG}{},{}", crate::format::hex(self.key), self.cell)
     }
 }

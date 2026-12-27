@@ -9,7 +9,7 @@ use crate::{HashType, HashValue};
 
 pub struct CryptosafeExtractor;
 
-fn payload(artifact: &Artifact) -> Result<String, ExtractError> {
+fn payload(artifact: &Artifact) -> Result<Vec<u8>, ExtractError> {
     let data = artifact.primary().read_all().map_err(|error| {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
     })?;
@@ -29,7 +29,7 @@ fn payload(artifact: &Artifact) -> Result<String, ExtractError> {
             "not a cryptoSafe vault".to_owned(),
         ));
     }
-    Ok(payload)
+    Ok(decoded)
 }
 
 impl Extractor for CryptosafeExtractor {
@@ -50,8 +50,7 @@ impl Extractor for CryptosafeExtractor {
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
         Ok(vec![Box::new(Cryptosafe {
-            version: 1,
-            payload: payload(artifact)?,
+            data: payload(artifact)?,
         }) as Box<dyn HashValue>])
     }
 }

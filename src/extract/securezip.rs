@@ -60,10 +60,9 @@ fn parse_entry(data: &[u8], start: usize) -> Option<Securezip> {
     }
     let algorithm = read_u16(data, position)?;
     position += 2;
-    let kind = match algorithm {
-        0x660e..=0x6610 => 1,
-        _ => return None,
-    };
+    if !matches!(algorithm, 0x660e..=0x6610) {
+        return None;
+    }
     let key_bits = read_u16(data, position)?;
     position += 2;
     if !matches!(key_bits, 128 | 192 | 256) {
@@ -92,14 +91,14 @@ fn parse_entry(data: &[u8], start: usize) -> Option<Securezip> {
         iv.extend_from_slice(&(decomp_len as u64).to_le_bytes());
     }
 
+    if iv.len() > 16 || random.len() > 255 {
+        return None;
+    }
     Some(Securezip {
-        version: 0,
-        kind,
         key_bits,
-        unused: "0".to_owned(),
-        iv: crate::format::hex(iv),
-        data: crate::format::hex(random),
-        rest: format!("0*0*0*{}", String::from_utf8_lossy(name)),
+        iv: iv.to_vec(),
+        random_data: random.to_vec(),
+        file_name: String::from_utf8_lossy(name).into_owned(),
     })
 }
 

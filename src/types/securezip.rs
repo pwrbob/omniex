@@ -1,97 +1,80 @@
-//! SecureZIP AES hashes, rendered as a `$zip3$` field sequence.
+//! SecureZIP AES archives, rendered as
+//! `$zip3$*0*1*<key bits>*0*<IV>*<random data>*0*0*0*<file name>`.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::parse::{self, FieldReader};
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
-/// SecureZIP AES hashes.
+/// SecureZIP AES archive entry.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "SecureZIP AES",
     slug = "securezip",
-    hashcat = [23001, 23002, 23003], john = ["securezip"],
+    hashcat = [23001, 23002, 23003],
+    john = ["securezip"],
     modes_fn = securezip_modes,
 )]
 pub struct Securezip {
-    /// Archive version
-    #[field(role = other, encoding = decimal)]
-    pub version: u8,
-
-    /// Entry type
-    #[field(role = other, encoding = decimal)]
-    pub kind: u8,
-
-    /// AES key size in bits
+    /// AES key size in bits (128, 192 or 256)
     #[field(role = other, encoding = decimal)]
     pub key_bits: u16,
 
-    /// Unused field
+    /// IV (at most 16 bytes)
+    #[field(role = iv, encoding = hex)]
+    pub iv: Vec<u8>,
+
+    /// Encrypted random data (at most 255 bytes)
+    #[field(role = ciphertext, encoding = hex)]
+    pub random_data: Vec<u8>,
+
+    /// Name of the entry
     #[field(role = other, encoding = ascii)]
-    pub unused: String,
-
-    /// Initialization vector
-    #[field(role = salt, encoding = ascii)]
-    pub iv: String,
-
-    /// Encrypted data
-    #[field(role = ciphertext, encoding = ascii)]
-    pub data: String,
-
-    /// Flags and file name
-    #[field(role = other, encoding = ascii)]
-    pub rest: String,
+    pub file_name: String,
 }
 
-pub fn securezip_modes(value: &Securezip) -> Vec<crate::Mode> {
-    let mut modes = match value.key_bits {
-        128 => vec![crate::Mode::Hashcat(23001)],
-        192 => vec![crate::Mode::Hashcat(23002)],
-        256 => vec![crate::Mode::Hashcat(23003)],
-        _ => Vec::new(),
-    };
+const TAG: &str = "$zip3$*0*1*";
+const MAX_IV: usize = 16;
+const MAX_RANDOM_DATA: usize = 255;
+const HASHCAT_RANDOM_DATA: usize = 144;
+const HASHCAT_MAX_NAME: usize = 64;
+
+fn securezip_modes(value: &Securezip) -> Vec<Mode> {
+    let mut modes = Vec::new();
+    if value.random_data.len() == HASHCAT_RANDOM_DATA && value.file_name.len() <= HASHCAT_MAX_NAME {
+        modes.push(match value.key_bits {
+            128 => Mode::Hashcat(23001),
+            192 => Mode::Hashcat(23002),
+            _ => Mode::Hashcat(23003),
+        });
+    }
     modes.extend(Securezip::DESCRIPTOR.john_modes());
     modes
 }
 
 impl Parse for Securezip {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$zip3$*", 0)?;
-        let parts = rest.split('*').collect::<Vec<_>>();
-        if parts.len() < 10 {
-            return Err(parse::error(
+        let mut fields = FieldReader::new(input, TAG, '*')?;
+        let key_bits = fields.decimal("key size")?;
+        if !matches!(key_bits, 128 | 192 | 256) {
+            return Err(fields.error(
                 ParseErrorKind::InvalidLength,
-                rest.len(),
-                "SecureZIP hashes have at least ten fields",
+                "key size must be 128, 192 or 256 bits",
             ));
         }
+        fields.expect("0", "reserved field")?;
+        let iv = fields.hex("IV", MAX_IV)?;
+        let random_data = fields.hex("random data", MAX_RANDOM_DATA)?;
+        for _ in 0..3 {
+            fields.expect("0", "reserved field")?;
+        }
+        let file_name = fields.remainder("file name")?;
+        parse::check_text_length(file_name, fields.offset(), 65_535, "file name")?;
         Ok(Self {
-            version: parts[0].parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    7,
-                    "invalid SecureZIP version",
-                )
-            })?,
-            kind: parts[1].parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    9,
-                    "invalid SecureZIP type",
-                )
-            })?,
-            key_bits: parts[2].parse::<u16>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    11,
-                    "invalid SecureZIP key size",
-                )
-            })?,
-            unused: parts[3].to_owned(),
-            iv: parts[4].to_owned(),
-            data: parts[5].to_owned(),
-            rest: parts[6..].join("*"),
+            key_bits,
+            iv,
+            random_data,
+            file_name: file_name.to_owned(),
         })
     }
 }
@@ -99,8 +82,11 @@ impl Parse for Securezip {
 impl Render for Securezip {
     fn render_value(&self, _opts: &RenderOptions) -> String {
         format!(
-            "$zip3$*{}*{}*{}*{}*{}*{}*{}",
-            self.version, self.kind, self.key_bits, self.unused, self.iv, self.data, self.rest
+            "{TAG}{}*0*{}*{}*0*0*0*{}",
+            self.key_bits,
+            crate::format::hex(&self.iv),
+            crate::format::hex(&self.random_data),
+            self.file_name
         )
     }
 }

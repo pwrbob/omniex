@@ -3,7 +3,7 @@
 use lzma_rs::decompress::raw::LzmaProperties;
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, bounded};
-use crate::types::SevenZip;
+use crate::types::{SEVENZIP_TRUNCATED, SevenZip};
 use crate::{HashType, HashValue};
 
 pub struct SevenZipExtractor;
@@ -38,7 +38,6 @@ const SIGNATURE_WINDOW: u64 = 1 << 20;
 /// Encrypted folders larger than this are emitted in 7z2john's truncated
 /// form when AES padding allows John's padding check.
 const MAX_INLINE: u64 = 64 * 1024 * 1024;
-const TRUNCATED: u8 = 128;
 
 fn read(
     source: &dyn ReadAt,
@@ -740,7 +739,6 @@ fn archive_streams(source: &dyn ReadAt) -> Result<(StreamsInfo, usize), ExtractE
 
 struct AesAttributes {
     cycles: u8,
-    salt_size: u8,
     salt: Vec<u8>,
     iv_size: u8,
     iv: [u8; 16],
@@ -754,7 +752,6 @@ fn aes_attributes(attributes: &[u8]) -> Result<AesAttributes, ExtractError> {
     if first & 0xc0 == 0 {
         return Ok(AesAttributes {
             cycles,
-            salt_size: 0,
             salt: Vec::new(),
             iv_size: 16,
             iv: [0; 16],
@@ -778,7 +775,6 @@ fn aes_attributes(attributes: &[u8]) -> Result<AesAttributes, ExtractError> {
     padded[..iv.len()].copy_from_slice(iv);
     Ok(AesAttributes {
         cycles,
-        salt_size: salt_len as u8,
         salt,
         iv_size: iv_len as u8,
         iv: padded,
@@ -818,62 +814,40 @@ fn step(codec: &[u8]) -> Option<Step> {
 /// AES: the first compressor and the first preprocessor are named by the
 /// type, `(preprocessor << 4) | compressor`; further ones join a
 /// comma-separated list as `<type << 4 | position>_<attributes>`.
-fn coder_fields(coders: &[Coder]) -> Option<(u8, String)> {
-    let mut compressor = 0u8;
-    let mut preprocessor = 0u8;
-    let mut compressors = String::new();
-    let mut preprocessors = String::new();
-    let mut compressor_count = 0;
-    let mut preprocessor_count = 0;
-    let mut position = 0u32;
+/// Compression and filter of a folder.
+struct CoderFields {
+    data_type: u8,
+    coder_attributes: Vec<u8>,
+    filter_attributes: Option<Vec<u8>>,
+}
+
+/// Reads a chain of at most one compressor and then one filter, the only one
+/// the tools can undo.
+fn coder_fields(coders: &[Coder]) -> Option<CoderFields> {
+    let mut compressor = None;
+    let mut filter = None;
     for coder in coders {
-        let attributes = crate::format::hex(&coder.attributes);
+        let attributes = coder.attributes.clone();
         match step(&coder.codec_id)? {
-            Step::Copy => continue,
-            Step::Compressor(kind) => {
-                compressor_count += 1;
-                if compressor_count == 1 {
-                    compressor = kind;
-                    compressors = if preprocessor_count == 0 {
-                        attributes
-                    } else {
-                        format!(",{}_{attributes}", (u32::from(kind) << 4) + position)
-                    };
-                } else {
-                    compressors.push_str(&format!(
-                        ",{}_{attributes}",
-                        (u32::from(kind) << 4) + position
-                    ));
-                }
+            Step::Copy => {}
+            Step::Compressor(kind) if compressor.is_none() && filter.is_none() => {
+                compressor = Some((kind, attributes));
             }
-            Step::Preprocessor(kind) => {
-                preprocessor_count += 1;
-                if preprocessor_count == 1 {
-                    preprocessor = kind;
-                    preprocessors = attributes;
-                } else {
-                    preprocessors.push_str(&format!(
-                        ",{}_{attributes}",
-                        (u32::from(kind) << 4) + position
-                    ));
-                }
-            }
-        }
-        position += 1;
-        if position >= 16 {
-            return None;
+            Step::Preprocessor(kind) if filter.is_none() => filter = Some((kind, attributes)),
+            Step::Compressor(_) | Step::Preprocessor(_) => return None,
         }
     }
-    // Preprocessor 8 alone would read as the truncation marker 0x80.
-    if preprocessor == 8 && compressor == 0 {
+    let (compressor, coder_attributes) = compressor.unwrap_or_default();
+    let (filter, filter_attributes) = filter.unwrap_or_default();
+    // Filter 8 alone would read as the truncation marker 0x80.
+    if filter == 8 && compressor == 0 {
         return None;
     }
-    let mut fields = compressors;
-    if !preprocessors.is_empty() {
-        fields.push('$');
-        fields.push_str(&preprocessors);
-    }
-    Some(((preprocessor << 4) | compressor, fields))
+    Some(CoderFields {
+        data_type: (filter << 4) | compressor,
+        coder_attributes,
+        filter_attributes: Some(filter_attributes).filter(|bytes| !bytes.is_empty()),
+    })
 }
 
 /// The AES-encrypted folders of the archive. The probe passes
@@ -915,8 +889,7 @@ fn hashes(source: &dyn ReadAt, with_data: bool) -> Result<Vec<SevenZip>, Extract
             ));
             continue;
         }
-        let Some((data_type, coder_attributes)) = coder_fields(&folder.coders[aes_index + 1..])
-        else {
+        let Some(coders) = coder_fields(&folder.coders[aes_index + 1..]) else {
             skipped.get_or_insert(ExtractError::Unsupported(
                 "7-Zip encrypted folder uses an unsupported coder".to_owned(),
             ));
@@ -955,59 +928,52 @@ fn hashes(source: &dyn ReadAt, with_data: bool) -> Result<Vec<SevenZip>, Extract
         let unpacked_size = coder_output_size(&unpack, folder_index, aes_index);
         let attributes = aes_attributes(&folder.coders[aes_index].attributes)?;
 
-        let mut iv = crate::format::hex(attributes.iv);
-        let mut data_type = data_type;
-        let mut data_size = data_size;
-        let mut unpacked_size = unpacked_size;
         // Like 7z2john, a folder too large to embed keeps only its last two
         // AES blocks, which John checks through the padding; that needs at
         // least four padding bytes.
         let truncated = data_size > MAX_INLINE && data_size.saturating_sub(unpacked_size) > 3;
-        let data_field = if !with_data {
-            String::new()
-        } else if truncated {
+        let mut hash = SevenZip {
+            data_type: coders.data_type,
+            cycles_power: attributes.cycles,
+            salt: attributes.salt,
+            iv_size: attributes.iv_size,
+            iv: attributes.iv,
+            crc,
+            data: Vec::new(),
+            unpacked_size: u32::try_from(unpacked_size).unwrap_or(u32::MAX),
+            crc_length: None,
+            coder_attributes: None,
+            filter_attributes: None,
+        };
+        if with_data && truncated {
             let tail = read(
                 source,
                 data_offset_usize + data_size_usize - 32,
                 32,
                 "stream",
             )?;
-            iv = crate::format::hex(&tail[..16]);
-            data_type = TRUNCATED;
-            data_size = 16;
-            unpacked_size %= 16;
-            crate::format::hex(&tail[16..])
-        } else {
-            let ciphertext = read(source, data_offset_usize, data_size_usize, "stream")?;
-            let mut field = crate::format::hex(&ciphertext);
-            if data_type != 0 {
-                let crc_len = substreams
+            hash.iv.copy_from_slice(&tail[..16]);
+            hash.data_type = SEVENZIP_TRUNCATED;
+            hash.data = tail[16..].to_vec();
+            hash.unpacked_size %= 16;
+        } else if with_data {
+            hash.data = read(source, data_offset_usize, data_size_usize, "stream")?;
+            if coders.data_type != 0 {
+                let length = substreams
                     .as_ref()
                     .and_then(|substreams| {
                         let file = substreams.first_file.get(folder_index).copied().flatten()?;
                         substreams.unpack_sizes.get(file).copied()
                     })
                     .unwrap_or(folder_size);
-                field.push('$');
-                field.push_str(&crc_len.to_string());
-                field.push('$');
-                field.push_str(&coder_attributes);
+                hash.crc_length = Some(u32::try_from(length).map_err(|_| {
+                    ExtractError::Unsupported("7-Zip file is over 4 GiB".to_owned())
+                })?);
+                hash.coder_attributes = Some(coders.coder_attributes);
+                hash.filter_attributes = coders.filter_attributes;
             }
-            field
-        };
-
-        hashes.push(SevenZip {
-            data_type,
-            cycles_power: attributes.cycles,
-            salt_size: attributes.salt_size,
-            salt: crate::format::hex(&attributes.salt),
-            iv_size: attributes.iv_size,
-            iv,
-            crc,
-            data_size: u32::try_from(data_size).unwrap_or(u32::MAX),
-            unpacked_size: u32::try_from(unpacked_size).unwrap_or(u32::MAX),
-            data: data_field,
-        });
+        }
+        hashes.push(hash);
     }
     if hashes.is_empty()
         && let Some(error) = skipped

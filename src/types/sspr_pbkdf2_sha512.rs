@@ -1,9 +1,9 @@
-//! NetIQ SSPR PBKDF2-HMAC-SHA512, rendered as `$pbkdf2-hmac-sha512$<iterations>.<salt>.<digest>`.
+//! NetIQ SSPR hashes, rendered as `$pbkdf2-hmac-sha512$<iterations>.<salt>.<digest>`.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::parse::FieldReader;
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
-/// NetIQ SSPR PBKDF2-HMAC-SHA512 hashes.
+/// NetIQ Self Service Password Reset hash (PBKDF2-HMAC-SHA512).
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "NetIQ SSPR (PBKDF2WithHmacSHA512)",
@@ -15,42 +15,36 @@ pub struct SsprPbkdf2Sha512 {
     #[field(role = iterations, encoding = decimal)]
     pub iterations: u32,
 
-    /// Decimal salt text
-    #[field(role = salt, encoding = ascii)]
-    pub salt: String,
+    /// 32-byte salt
+    #[field(role = salt, encoding = hex)]
+    pub salt: [u8; 32],
 
     /// 64-byte digest
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 64],
 }
 
+const TAG: &str = "$pbkdf2-hmac-sha512$";
+
 impl Parse for SsprPbkdf2Sha512 {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$pbkdf2-hmac-sha512$", 0)?;
-        let fields = parse::split_fields(rest, '.', 3)?;
-        Ok(Self {
-            iterations: fields[0].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    19,
-                    "invalid SSPR iteration count",
-                )
-            })?,
-            salt: fields[1].0.to_owned(),
-            digest: parse::decode_hex_field::<64>(fields[2].0, fields[2].1, "digest")?,
-        })
+        let mut fields = FieldReader::new(input, TAG, '.')?;
+        let value = Self {
+            iterations: fields.iterations()?,
+            salt: fields.hex_array("salt")?,
+            digest: fields.hex_array("digest")?,
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for SsprPbkdf2Sha512 {
     fn render_value(&self, _opts: &RenderOptions) -> String {
         format!(
-            "$pbkdf2-hmac-sha512${}.{}.{}",
+            "{TAG}{}.{}.{}",
             self.iterations,
-            self.salt,
+            crate::format::hex(self.salt),
             crate::format::hex(self.digest)
         )
     }

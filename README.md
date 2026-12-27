@@ -17,8 +17,8 @@ that understands both hashcat and John the Ripper serializations.
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-206%2F206-8957e5)
-![exact extractors](https://img.shields.io/badge/exact_extractors-178%2F229-8957e5)
-![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_619_cases-8957e5)
+![exact extractors](https://img.shields.io/badge/exact_extractors-179%2F230-8957e5)
+![external samples](https://img.shields.io/badge/external_samples-66_formats_%2F_619_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
 that describes a hash is implemented, and every artifact format on the
@@ -27,9 +27,9 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 registry and its conformance vectors.
 
 - Over 470 hash types covering 720 hashcat modes and 293 John labels.
-- 229 extractors for 206 artifact formats, 178 of which recognise their input
+- 230 extractors for 206 artifact formats, 179 of which recognise their input
   without being told the type.
-- 619 pinned external files across 65 formats extracted in CI from 23 upstream
+- 619 pinned external files across 66 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
 - One struct per logical hash type, so parsing, rendering, describing, and
   extracting agree by construction.
@@ -692,7 +692,7 @@ checked against that command in CI.
 | `krb5asrep-aes` | Kerberos 5, etype 17/18, AS-REP | 32100, 32200 | `krb5asrep, krb5asrep-aes-opencl` |
 | `murmurhash64a-zero` | MurmurHash64A (zero seed) | 34201, 34211 | - |
 | `sm3crypt` | sm3crypt | 35100 | `sm3crypt` |
-| `scryptcrypt` | scryptcrypt | 36300 | - |
+| `scryptcrypt` | scryptcrypt | 36300 | `scrypt` |
 | `pbkdf2-sha512-utf16` | PBKDF2-HMAC-SHA512 (UTF-16LE) | 36600 | - |
 | `mssql-2025` | MSSQL (2025) | 36601 | - |
 | `bisq` | Bisq .wallet (scrypt) | 29800 | - |
@@ -704,16 +704,15 @@ checked against that command in CI.
 | `wordpress-bcrypt` | WordPress bcrypt(hmac-sha384) | 35500 | - |
 | `gost12512crypt` | gost12512crypt | 35600 | `streebog512crypt` |
 | `mega` | MEGA password-protected link | 33400 | - |
-| `kwallet` | KDE KWallet | 36400, 36410 | `kwallet` |
+| `kwallet` | KWallet | 36400, 36410 | `kwallet` |
 | `racf-passphrase` | RACF DES Passphrase | 37400 | - |
 | `racf-kdfaes-passphrase` | RACF KDFAES Passphrase | 37500 | - |
 | `geli` | FreeBSD GELI | 38700 | `geli` |
-| `openbsd-softraid` | OpenBSD softraid FDE | 38800, 38810 | `OpenBSD-SoftRAID` |
+| `openbsd-softraid` | OpenBSD softraid | 38800, 38810 | `OpenBSD-SoftRAID` |
 | `fscrypt` | Google fscrypt | 38900 | - |
 | `veeam` | Veeam VBK | 31200 | - |
 | `sntp-ms` | MS SNTP | 31300 | `timeroast` |
 | `argon2` | Argon2 | 34000, 70000 | `Argon2` |
-| `encdv` | ENCsecurity DataVault | 29910, 29920, 29930, 29940 | - |
 | `securecrt` | SecureCRT MasterPassphrase v2 | 31400 | - |
 | `scram-sha256` | SCRAM-SHA-256 (PostgreSQL, MongoDB) | 40053, 40055 | `SCRAM-PBKDF2-SHA256` |
 | `flask-session` | Flask Session Cookie | 40056 | - |
@@ -741,7 +740,7 @@ checked against that command in CI.
 | `afs` | AFS | - | `AFS` |
 | `bfegg` | bfegg | - | `bfegg` |
 | `cq` | cq | - | `cq` |
-| `ipb2` | IPB2 | - | `ipb2` |
+| `ipb2` | ipb2 | - | `ipb2` |
 | `iterated-sha1` | Iterated-SHA1 | - | `Iterated-SHA1` |
 | `mscash` | mscash | - | `mscash` |
 | `lastpass-legacy` | LastPass legacy | - | `LastPass` |
@@ -755,12 +754,12 @@ checked against that command in CI.
 | `rvary` | RVARY | - | `RVARY` |
 | `skey` | S/Key | - | `skey` |
 | `strip` | STRIP | - | `STRIP` |
-| `tcp-md5` | TCP-MD5 | - | `tcp-md5` |
+| `tcp-md5` | TCP MD5 signature | - | `tcp-md5` |
 | `vnc` | VNC | - | `VNC` |
 | `zed` | Zed | - | `zed` |
 | `zipmonster` | ZipMonster | - | `ZipMonster` |
 | `mysql-sha1` | MySQL 4.1+ | - | `mysql-sha1` |
-| `nk` | NK | - | `nk` |
+| `nk` | nk | - | `nk` |
 | `o3logon` | Oracle O3LOGON | - | `o3logon` |
 | `o5logon` | Oracle O5LOGON | - | `o5logon` |
 | `o10glogon` | Oracle O10GLOGON | - | `o10glogon` |
@@ -773,12 +772,11 @@ checked against that command in CI.
 | `md5ns` | md5ns | - | `md5ns` |
 | `monero` | Monero | - | `Monero` |
 | `dragonfly-crypt` | DragonFly BSD SHA-2 crypt | - | `dragonfly3-32, dragonfly3-64, dragonfly4-32, dragonfly4-64` |
-| `encdatavault-md5` | ENCSecurity DataVault (MD5) | - | `ENCDataVault-MD5` |
-| `encdatavault-pbkdf2` | ENCSecurity DataVault (PBKDF2) | - | `ENCDataVault-PBKDF2` |
+| `encdatavault-md5` | ENCSecurity DataVault (MD5) | 29930, 29940 | `ENCDataVault-MD5` |
+| `encdatavault-pbkdf2` | ENCSecurity DataVault (PBKDF2) | 29910, 29920 | `ENCDataVault-PBKDF2` |
 | `epi` | EPiServer SID | - | `EPI` |
-| `net-ah` | NetAH | - | `net-ah` |
-| `net-md5` | NetMD5 | - | `net-md5` |
-| `net-sha1` | NetSHA1 | - | `net-sha1` |
+| `net-ah` | IPsec AH HMAC-MD5-96 | - | `net-ah` |
+| `net-sha1` | Keyed SHA1 packet authentication | - | `net-sha1` |
 | `openssl-enc` | OpenSSL enc | - | `openssl-enc` |
 | `openvms` | OpenVMS | - | `OpenVMS` |
 | `pgpwde` | PGP WDE | - | `pgpwde` |
@@ -797,7 +795,7 @@ checked against that command in CI.
 | `wowsrp` | WoWSRP | - | `WoWSRP` |
 | `andotp` | andOTP | - | `andOTP` |
 | `bks` | BKS | - | `BKS` |
-| `blackberry-es10` | BlackBerry ES10 | - | `Blackberry-ES10` |
+| `blackberry-es10` | Blackberry-ES10 | - | `Blackberry-ES10` |
 | `clipperz` | Clipperz | - | `Clipperz` |
 | `cryptosafe` | cryptoSafe | - | `cryptoSafe` |
 | `dashlane` | Dashlane | - | `dashlane` |
@@ -968,7 +966,7 @@ checked against that command in CI.
 | `tacacs-plus` | TACACS+ | 16100 | `tacacs-plus` |
 | `pop3-apop` | POP3 APOP | 37601 | - |
 | `sasl-digest-md5` | SASL DIGEST-MD5 | 37600 | `dmd5` |
-| `ospf-md5` | OSPFv2/RIPv2 MD5 authentication | 40001 | - |
+| `ospf-md5` | OSPFv2/RIPv2 MD5 authentication | 40001 | `net-md5` |
 | `mysql-caching-sha2` | MySQL caching_sha2_password challenge-response | 40006 | - |
 | `coldfusion10` | ColdFusion 10+ | 12600 | - |
 | `peoplesoft-ps-token` | PeopleSoft PS_TOKEN | 13500 | - |

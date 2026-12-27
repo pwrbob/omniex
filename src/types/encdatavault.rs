@@ -1,19 +1,22 @@
-//! ENCSecurity DataVault hashes, rendered for John as
+//! ENCSecurity DataVault hashes, rendered as
 //! `$encdv$<version>$<algorithm>$<nonce>$<header>[$<keychain>]` with the MD5
 //! key derivation, or
 //! `$encdv-pbkdf2$<version>$<algorithm>$<nonce>$<header>$<salt length>$<salt>$<iterations>[$<keychain>]`
 //! with PBKDF2-HMAC-SHA256. Version 3 vaults carry the keychain.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
 /// ENCSecurity DataVault, MD5 key derivation.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "ENCSecurity DataVault (MD5)",
     slug = "encdatavault-md5",
-    hashcat = [],
+    hashcat = [29930, 29940],
     john = ["ENCDataVault-MD5"],
+    modes_fn = md5_modes,
 )]
 pub struct EncDataVaultMd5 {
     /// Vault version (`1` or `3`)
@@ -42,8 +45,9 @@ pub struct EncDataVaultMd5 {
 #[hash(
     name = "ENCSecurity DataVault (PBKDF2)",
     slug = "encdatavault-pbkdf2",
-    hashcat = [],
+    hashcat = [29910, 29920],
     john = ["ENCDataVault-PBKDF2"],
+    modes_fn = pbkdf2_modes,
 )]
 pub struct EncDataVaultPbkdf2 {
     /// Vault version (`1` or `3`)
@@ -79,6 +83,28 @@ const MD5_TAG: &str = "$encdv$";
 const PBKDF2_TAG: &str = "$encdv-pbkdf2$";
 const KEYCHAIN: usize = 128;
 const MAX_SALT: usize = 128;
+const HASHCAT_SALT: usize = 32;
+const HASHCAT_HEADER: usize = 8;
+
+/// hashcat reads only whole 8-byte headers.
+fn hashcat_mode(header: &[u8], keychain: bool, modes: [u32; 2]) -> Option<Mode> {
+    (header.len() == HASHCAT_HEADER).then(|| Mode::Hashcat(modes[usize::from(keychain)]))
+}
+
+fn md5_modes(value: &EncDataVaultMd5) -> Vec<Mode> {
+    hashcat_mode(&value.header, value.keychain.is_some(), [29930, 29940])
+        .into_iter()
+        .chain(EncDataVaultMd5::DESCRIPTOR.john_modes())
+        .collect()
+}
+
+fn pbkdf2_modes(value: &EncDataVaultPbkdf2) -> Vec<Mode> {
+    hashcat_mode(&value.header, value.keychain.is_some(), [29910, 29920])
+        .filter(|_| value.salt.len() == HASHCAT_SALT && value.iterations > 0)
+        .into_iter()
+        .chain(EncDataVaultPbkdf2::DESCRIPTOR.john_modes())
+        .collect()
+}
 
 /// The fields both key derivations share, and the PBKDF2 salt and count.
 struct Fields {

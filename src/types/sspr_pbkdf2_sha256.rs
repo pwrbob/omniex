@@ -1,9 +1,9 @@
-//! NetIQ SSPR PBKDF2-HMAC-SHA256, rendered as `$pbkdf2-sha256$<iterations>$<salt>$<digest>`.
+//! NetIQ SSPR hashes, rendered as `$pbkdf2-sha256$<iterations>$<salt>$<digest>`.
 
-use crate::parse;
+use crate::parse::{self, FieldReader};
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
-/// NetIQ SSPR PBKDF2-HMAC-SHA256 hashes.
+/// NetIQ Self Service Password Reset hash (PBKDF2-HMAC-SHA256).
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "NetIQ SSPR (PBKDF2WithHmacSHA256)",
@@ -15,41 +15,50 @@ pub struct SsprPbkdf2Sha256 {
     #[field(role = iterations, encoding = decimal)]
     pub iterations: u32,
 
-    /// Unpadded base64 salt text
-    #[field(role = salt, encoding = ascii)]
-    pub salt: String,
+    /// 32-byte salt
+    #[field(role = salt, encoding = base64)]
+    pub salt: [u8; 32],
 
-    /// Unpadded base64 digest text
-    #[field(role = digest, encoding = ascii)]
-    pub digest: String,
+    /// 32-byte digest
+    #[field(role = digest, encoding = base64)]
+    pub digest: [u8; 32],
+}
+
+const TAG: &str = "$pbkdf2-sha256$";
+/// 32 bytes in base64 without padding.
+const TEXT_LEN: usize = 43;
+
+fn value(fields: &mut FieldReader, name: &str) -> Result<[u8; 32], ParseError> {
+    let text = fields.text(name)?;
+    if text.len() != TEXT_LEN {
+        return Err(fields.error(
+            ParseErrorKind::InvalidLength,
+            format!("{name} must be {TEXT_LEN} base64 characters"),
+        ));
+    }
+    parse::decode_base64_field(text, fields.offset(), name)
 }
 
 impl Parse for SsprPbkdf2Sha256 {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$pbkdf2-sha256$", 0)?;
-        let fields = parse::split_fields(rest, '$', 3)?;
-        Ok(Self {
-            iterations: fields[0].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    14,
-                    "invalid SSPR iteration count",
-                )
-            })?,
-            salt: fields[1].0.to_owned(),
-            digest: fields[2].0.to_owned(),
-        })
+        let mut fields = FieldReader::new(input, TAG, '$')?;
+        let value = Self {
+            iterations: fields.iterations()?,
+            salt: value(&mut fields, "salt")?,
+            digest: value(&mut fields, "digest")?,
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for SsprPbkdf2Sha256 {
     fn render_value(&self, _opts: &RenderOptions) -> String {
         format!(
-            "$pbkdf2-sha256${}${}${}",
-            self.iterations, self.salt, self.digest
+            "{TAG}{}${}${}",
+            self.iterations,
+            crate::format::base64_no_pad(self.salt),
+            crate::format::base64_no_pad(self.digest)
         )
     }
 }

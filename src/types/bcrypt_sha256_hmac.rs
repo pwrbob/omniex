@@ -1,53 +1,49 @@
-//! bcrypt over HMAC-SHA256, rendered as
+//! passlib bcrypt-sha256 hashes, rendered as
 //! `$bcrypt-sha256$v=2,t=2b,r=<cost>$<salt>$<digest>`.
 
-use crate::parse;
+use crate::parse::{self, FieldReader};
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
-/// bcrypt(HMAC-SHA256) hashes.
+/// bcrypt of an HMAC-SHA256 of the password.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "bcrypt(HMAC-SHA256)",
     slug = "bcrypt-sha256-hmac",
-    hashcat = [30601]
+    hashcat = [30601],
 )]
 pub struct BcryptSha256Hmac {
-    /// bcrypt variant marker
-    #[field(role = other, encoding = ascii)]
-    pub variant: String,
-
-    /// Cost parameter
+    /// Cost parameter (1 to 31)
     #[field(role = iterations, encoding = decimal)]
-    pub cost: u32,
+    pub cost: u8,
 
-    /// Base64 salt
+    /// 22-character salt
     #[field(role = salt, encoding = ascii)]
     pub salt: String,
 
-    /// Base64 digest
+    /// 31-character digest
     #[field(role = digest, encoding = ascii)]
     pub digest: String,
 }
 
+const TAG: &str = "$bcrypt-sha256$v=2,t=2b,r=";
+const MAX_COST: u32 = 31;
+const SALT_LEN: usize = 22;
+const DIGEST_LEN: usize = 31;
+
 impl Parse for BcryptSha256Hmac {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
+        let mut fields = FieldReader::new(input, TAG, '$')?;
+        let cost = fields.decimal_max("cost", MAX_COST)? as u8;
+        if cost == 0 {
+            return Err(fields.error(ParseErrorKind::InvalidLength, "cost must be at least 1"));
         }
-        let rest = parse::strip_prefix(input, "$bcrypt-sha256$v=2,t=", 0)?;
-        let (variant, rest, rest_offset) = parse::split_once(rest, ',', 21)?;
-        let rest = parse::strip_prefix(rest, "r=", rest_offset)?;
-        let (cost, rest, rest_offset) = parse::split_once(rest, '$', rest_offset + 2)?;
-        let (salt, digest, _) = parse::split_once(rest, '$', rest_offset)?;
+        let salt = fields.text("salt")?;
+        parse::check_crypt64(salt, fields.offset(), SALT_LEN, "salt")?;
+        let digest = fields.text("digest")?;
+        parse::check_crypt64(digest, fields.offset(), DIGEST_LEN, "digest")?;
+        fields.finish()?;
         Ok(Self {
-            variant: variant.to_owned(),
-            cost: cost.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    rest_offset,
-                    "invalid bcrypt cost",
-                )
-            })?,
+            cost,
             salt: salt.to_owned(),
             digest: digest.to_owned(),
         })
@@ -56,9 +52,6 @@ impl Parse for BcryptSha256Hmac {
 
 impl Render for BcryptSha256Hmac {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!(
-            "$bcrypt-sha256$v=2,t={},r={}${}${}",
-            self.variant, self.cost, self.salt, self.digest
-        )
+        format!("{TAG}{}${}${}", self.cost, self.salt, self.digest)
     }
 }

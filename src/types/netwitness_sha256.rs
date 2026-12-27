@@ -1,9 +1,9 @@
-//! RSA NetWitness SHA2-256, rendered as `<DIGEST>:<salt>` with an uppercase digest.
+//! RSA NetWitness hashes, rendered as `<digest>:<salt>`.
 
 use crate::parse;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
-/// RSA Security Analytics / NetWitness SHA2-256.
+/// RSA Security Analytics (NetWitness) hash (salted SHA256).
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "NetWitness SHA2-256",
@@ -15,38 +15,29 @@ pub struct NetWitnessSha256 {
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 32],
 
-    /// Base64 salt
-    #[field(role = salt, encoding = ascii)]
-    pub salt: String,
+    /// Salt (at most 256 bytes)
+    #[field(role = salt, encoding = base64)]
+    pub salt: Vec<u8>,
 }
+
+const MAX_SALT: usize = 256;
 
 impl Parse for NetWitnessSha256 {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
             return Err(parse::empty());
         }
-
-        let Some(separator) = input.find(':') else {
+        let (digest, salt, salt_offset) = parse::split_once(input, ':', 0)?;
+        let digest = parse::decode_hex_field(digest, 0, "digest")?;
+        let salt = parse::decode_base64(salt, salt_offset)?;
+        if salt.len() > MAX_SALT {
             return Err(parse::error(
-                ParseErrorKind::InvalidCharacter,
-                input.len(),
-                "expected `:` between digest and salt",
-            ));
-        };
-
-        let salt = &input[separator + 1..];
-        if salt.contains(':') {
-            return Err(parse::error(
-                ParseErrorKind::InvalidCharacter,
-                separator + 1,
-                "salt must not contain `:`",
+                ParseErrorKind::InvalidLength,
+                salt_offset,
+                format!("salt must be at most {MAX_SALT} bytes"),
             ));
         }
-
-        Ok(Self {
-            digest: parse::decode_hex_field::<32>(&input[..separator], 0, "digest")?,
-            salt: salt.to_owned(),
-        })
+        Ok(Self { digest, salt })
     }
 }
 
@@ -55,7 +46,7 @@ impl Render for NetWitnessSha256 {
         format!(
             "{}:{}",
             crate::format::hex(self.digest).to_uppercase(),
-            self.salt
+            crate::format::base64(&self.salt)
         )
     }
 }

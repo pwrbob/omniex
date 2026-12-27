@@ -1,42 +1,46 @@
-//! known_hosts hashes, rendered as `$known_hosts$|1|<salt>|<digest>`.
+//! Hashed host names of `known_hosts` files, rendered as `$known_hosts$|1|<salt>|<digest>`.
 
-use crate::parse;
+use crate::parse::{self, FieldReader};
 use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
-/// SSH known_hosts hashes.
+/// Hashed host name of an OpenSSH `known_hosts` file (HMAC-SHA1).
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "known_hosts",
     slug = "known-hosts",
     hashcat = [],
-    john = ["known_hosts"]
+    john = ["known_hosts"],
 )]
 pub struct KnownHosts {
-    /// Base64 salt
-    #[field(role = salt, encoding = ascii)]
-    pub salt: String,
+    /// 20-byte salt
+    #[field(role = salt, encoding = base64)]
+    pub salt: [u8; 20],
 
-    /// Base64 digest
-    #[field(role = digest, encoding = ascii)]
-    pub digest: String,
+    /// HMAC-SHA1 of the host name
+    #[field(role = digest, encoding = base64)]
+    pub digest: [u8; 20],
 }
+
+const TAG: &str = "$known_hosts$|1|";
 
 impl Parse for KnownHosts {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$known_hosts$|1|", 0)?;
-        let fields = parse::split_fields(rest, '|', 2)?;
-        Ok(Self {
-            salt: fields[0].0.to_owned(),
-            digest: fields[1].0.to_owned(),
-        })
+        let mut fields = FieldReader::new(input, TAG, '|')?;
+        let salt = fields.text("salt")?;
+        let salt = parse::decode_base64_field(salt, fields.offset(), "salt")?;
+        let digest = fields.text("digest")?;
+        let digest = parse::decode_base64_field(digest, fields.offset(), "digest")?;
+        fields.finish()?;
+        Ok(Self { salt, digest })
     }
 }
 
 impl Render for KnownHosts {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!("$known_hosts$|1|{}|{}", self.salt, self.digest)
+        format!(
+            "{TAG}{}|{}",
+            crate::format::base64(self.salt),
+            crate::format::base64(self.digest)
+        )
     }
 }

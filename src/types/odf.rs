@@ -1,130 +1,127 @@
-//! Open Document Format hashes, rendered as
-//! `$odf$*<cipher>*<checksum type>*<iterations>*<key size>*<checksum>*<iv size>*<iv>*<salt size>*<salt>*<unused>*<data>`.
+//! OpenDocument files, rendered as an `$odf$*` field sequence.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::parse::FieldReader;
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
-/// Open Document Format hashes.
+/// Encrypted OpenDocument file.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "Open Document Format",
     slug = "odf",
-    hashcat = [18400, 18600], john = ["ODF"],
+    hashcat = [18400, 18600],
+    john = ["ODF"],
     modes_fn = odf_modes,
 )]
 pub struct Odf {
-    /// Cipher (`0` Blowfish, `1` AES)
+    /// Algorithms: 0 (Blowfish, SHA1) or 1 (AES, SHA256)
     #[field(role = other, encoding = decimal)]
-    pub cipher_type: u8,
+    pub algorithm: u8,
 
-    /// Checksum type, always `0`
-    #[field(role = other, encoding = decimal)]
-    pub checksum_type: u8,
-
-    /// KDF iteration count
+    /// PBKDF2-HMAC-SHA1 iteration count
     #[field(role = iterations, encoding = decimal)]
     pub iterations: u32,
 
-    /// Key size in bits
+    /// Key size in bytes (16 or 32)
     #[field(role = other, encoding = decimal)]
-    pub key_size: u32,
+    pub key_size: u8,
 
-    /// Hexadecimal checksum
-    #[field(role = digest, encoding = ascii)]
-    pub checksum: String,
+    /// Checksum of the decrypted content (20 or 32 bytes)
+    #[field(role = digest, encoding = hex)]
+    pub checksum: Vec<u8>,
 
-    /// IV size in bytes
+    /// IV (at most 16 bytes)
+    #[field(role = iv, encoding = hex)]
+    pub iv: Vec<u8>,
+
+    /// Salt (at most 32 bytes)
+    #[field(role = salt, encoding = hex)]
+    pub salt: Vec<u8>,
+
+    /// Content length (StarOffice only, else 0)
     #[field(role = other, encoding = decimal)]
-    pub iv_size: u8,
+    pub original_length: u32,
 
-    /// IV (hex)
-    #[field(role = other, encoding = ascii)]
-    pub iv: String,
-
-    /// Salt size in bytes
-    #[field(role = other, encoding = decimal)]
-    pub salt_size: u8,
-
-    /// Hexadecimal salt
-    #[field(role = salt, encoding = ascii)]
-    pub salt: String,
-
-    /// Unused field, always `0`
-    #[field(role = other, encoding = decimal)]
-    pub unused: u8,
-
-    /// Encrypted data
-    #[field(role = ciphertext, encoding = ascii)]
-    pub data: String,
+    /// Start of the encrypted content (at most 1024 bytes)
+    #[field(role = ciphertext, encoding = hex)]
+    pub data: Vec<u8>,
 }
 
-pub fn odf_modes(value: &Odf) -> Vec<crate::Mode> {
-    let mut modes = match value.cipher_type {
-        0 => vec![crate::Mode::Hashcat(18600)],
-        1 => vec![crate::Mode::Hashcat(18400)],
-        _ => Vec::new(),
+const TAG: &str = "$odf$*";
+const ALGORITHM_BLOWFISH: u8 = 0;
+const MAX_IV: usize = 16;
+const MAX_SALT: usize = 32;
+const MAX_DATA: usize = 1024;
+const HASHCAT_SALT: usize = 16;
+const HASHCAT_MAX_ITERATIONS: u32 = 999_999;
+
+fn odf_modes(value: &Odf) -> Vec<Mode> {
+    let (mode, key_size, iv, min_data) = match value.algorithm {
+        ALGORITHM_BLOWFISH => (18600, 16, 8, 1),
+        _ => (18400, 32, 16, 8),
     };
+    let mut modes = Vec::new();
+    if value.key_size == key_size
+        && value.iv.len() == iv
+        && value.salt.len() == HASHCAT_SALT
+        && value.original_length == 0
+        && value.data.len() >= min_data
+        && value.iterations <= HASHCAT_MAX_ITERATIONS
+    {
+        modes.push(Mode::Hashcat(mode));
+    }
     modes.extend(Odf::DESCRIPTOR.john_modes());
     modes
 }
 
 impl Parse for Odf {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
+        let mut fields = FieldReader::new(input, TAG, '*')?;
+        let algorithm = fields.decimal_max("cipher", 1)? as u8;
+        fields.expect(&algorithm.to_string(), "checksum type")?;
+        let iterations = fields.iterations()?;
+        let key_size = fields.decimal("key size")?;
+        if !matches!(key_size, 16 | 32) {
+            return Err(fields.error(
+                ParseErrorKind::InvalidLength,
+                "key size must be 16 or 32 bytes",
+            ));
         }
-        let rest = parse::strip_prefix(input, "$odf$*", 0)?;
-        let fields = parse::split_fields(rest, '*', 11)?;
-        fn number(value: &str, offset: usize, name: &str) -> Result<u32, ParseError> {
-            value.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    offset,
-                    format!("invalid ODF {name}"),
-                )
-            })
-        }
-        fn small(value: &str, offset: usize, name: &str) -> Result<u8, ParseError> {
-            u8::try_from(number(value, offset, name)?).map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    offset,
-                    format!("invalid ODF {name}"),
-                )
-            })
-        }
-
-        Ok(Self {
-            cipher_type: small(fields[0].0, fields[0].1, "cipher type")?,
-            checksum_type: small(fields[1].0, fields[1].1, "checksum type")?,
-            iterations: number(fields[2].0, fields[2].1, "iterations")?,
-            key_size: number(fields[3].0, fields[3].1, "key size")?,
-            checksum: fields[4].0.to_owned(),
-            iv_size: small(fields[5].0, fields[5].1, "iv size")?,
-            iv: fields[6].0.to_owned(),
-            salt_size: small(fields[7].0, fields[7].1, "salt size")?,
-            salt: fields[8].0.to_owned(),
-            unused: small(fields[9].0, fields[9].1, "unused")?,
-            data: fields[10].0.to_owned(),
-        })
+        let checksum_len = if algorithm == ALGORITHM_BLOWFISH {
+            20
+        } else {
+            32
+        };
+        let value = Self {
+            algorithm,
+            iterations,
+            key_size,
+            checksum: fields.hex_of_length("checksum", checksum_len, checksum_len)?,
+            iv: fields.sized_hex("IV", MAX_IV)?,
+            salt: fields.sized_hex("salt", MAX_SALT)?,
+            original_length: fields.decimal_max("original length", MAX_DATA as u32)?,
+            data: fields.hex("content", MAX_DATA)?,
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for Odf {
     fn render_value(&self, _opts: &RenderOptions) -> String {
         format!(
-            "$odf$*{}*{}*{}*{}*{}*{}*{}*{}*{}*{}*{}",
-            self.cipher_type,
-            self.checksum_type,
+            "{TAG}{0}*{0}*{1}*{2}*{3}*{4}*{5}*{6}*{7}*{8}*{9}",
+            self.algorithm,
             self.iterations,
             self.key_size,
-            self.checksum,
-            self.iv_size,
-            self.iv,
-            self.salt_size,
-            self.salt,
-            self.unused,
-            self.data
+            crate::format::hex(&self.checksum),
+            self.iv.len(),
+            crate::format::hex(&self.iv),
+            self.salt.len(),
+            crate::format::hex(&self.salt),
+            self.original_length,
+            crate::format::hex(&self.data)
         )
     }
 }

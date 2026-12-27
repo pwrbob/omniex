@@ -1395,7 +1395,7 @@ fn invalid_inputs_return_stable_error_kinds() {
         (
             "teamspeak3".into(),
             "$teamspeak$3$short$short".into(),
-            ParseErrorKind::InvalidLength,
+            ParseErrorKind::InvalidBase64,
         ),
         (
             "aes-crypt-sha256".into(),
@@ -1405,7 +1405,7 @@ fn invalid_inputs_return_stable_error_kinds() {
         (
             "jwt".into(),
             "header.payload.short".into(),
-            ParseErrorKind::InvalidLength,
+            ParseErrorKind::InvalidBase64,
         ),
         (
             "mojolicious".into(),
@@ -1491,7 +1491,7 @@ fn invalid_inputs_return_stable_error_kinds() {
         (
             "pdf".into(),
             "$pdf$*1".into(),
-            ParseErrorKind::InvalidLength,
+            ParseErrorKind::InvalidCharacter,
         ),
     ];
 
@@ -3930,6 +3930,49 @@ fn typed_john_formats_check_their_fields() {
         ("dashlane", format!("$dashlane$1*{}*96*{}", hex(32), hex(96)), vec![format!("$dashlane$0*{}*96*{}", hex(32), hex(96)), format!("$dashlane$1*{}*96*{}", hex(31), hex(96)), format!("$dashlane$1*{}*95*{}", hex(32), hex(96)), format!("$dashlane$1*{}*513*{}", hex(32), hex(513))]),
         ("dahua-md5", "$dahua$4WzwxXxM".to_owned(), vec!["$dahua$4WzwxXx".to_owned(), "$dahua$4Wzwx-xM".to_owned()]),
         ("bsdi-crypt", "_J9..rasmBYk8r9AiWNc".to_owned(), vec!["_....rasmBYk8r9AiWNc".to_owned(), "J9..rasmBYk8r9AiWNca".to_owned(), "_J9..rasmBYk8r9AiWN-".to_owned()]),
+        ("afs", "$K4$e35e9294ecef926d,0123".to_owned(), vec!["$K4$e35e9294ecef926c,0123".to_owned(), "$K4$e35e9294ecef92,0123".to_owned(), "$K4$e35e9294ecef926d".to_owned()]),
+        ("blackberry-es10", "$bbes10$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$DB1C19C0".to_owned(), vec!["$bbes10$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$DB1C19C0".to_owned(), "$bbes10$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$".to_owned(), "$bbes10$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss".to_owned()]),
+        ("clipperz", "$clipperz$5b18d$salt*user".to_owned(), vec!["$clipperz$555555555555555555555555555555555555555555555555555555555555555555$salt*user".to_owned(), "$clipperz$5g$salt*user".to_owned(), "$clipperz$5b18d$salt".to_owned(), "$clipperz$5b18d$salt*a*b".to_owned()]),
+        ("cryptosafe", "$cryptosafe$1$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_owned(), vec!["$cryptosafe$1$AAAAAAAAAAAAAAAAAAAAAA==".to_owned(), "$cryptosafe$1$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".to_owned()]),
+        ("hsrp", format!("$hsrp${}${}", hex(50), hex(16)), vec![format!("$hsrp${}${}", hex(50), hex(15)), format!("$hsrp${}${}", hex(2049), hex(16)), format!("$hsrp${}", hex(16))]),
+        ("ipb2", format!("$IPB2${}${}", hex(5), hex(16)), vec![format!("$IPB2${}${}", hex(4), hex(16)), format!("$IPB2${}${}", hex(5), hex(17))]),
+        ("iterated-sha1", format!("$sisha1$1024${}", hex(28)), vec![format!("$sisha1$0${}", hex(28)), format!("$sisha1$1048577${}", hex(28)), format!("$sisha1$1024${}", hex(19)), format!("$sisha1$1024${}", hex(37))]),
+        ("krb4", format!("$af$UMICH.EDU${}", hex(16)), vec![format!("$af$${}", hex(16)), format!("$k4$UMICH.EDU${}", hex(16)), format!("$af$UMICH.EDU${}", hex(15)), format!("$af$RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR${}", hex(16))]),
+        ("krb4", format!("$k4$${}", hex(16)), vec![]),
+        ("leet", format!("salt${}", hex(64)), vec![format!("${}", hex(64)), format!("salt${}", hex(63)), format!("sssssssssssssssssssssssssssssssss${}", hex(64))]),
+        ("net-ah", format!("$net-ah$0${}${}", hex(64), hex(12)), vec![format!("$net-ah$1${}${}", hex(64), hex(12)), format!("$net-ah$0${}${}", hex(1501), hex(12)), format!("$net-ah$0${}${}", hex(64), hex(16))]),
+        ("net-sha1", format!("$netsha1${}${}", hex(32), hex(20)), vec![format!("$netsha1${}${}", hex(1501), hex(20)), format!("$netsha1${}${}", hex(32), hex(16))]),
+        ("ospf-md5", format!("$netmd5${}${}", hex(44), hex(16)), vec![format!("$netmd5${}${}", hex(44), hex(20)), format!("$netmd5${}", hex(44))]),
+        ("nk", format!("$nk$*{}*#1{}", hex(20), hex(16)), vec![format!("$nk$*{}*#1{}", hex(19), hex(16)), format!("$nk$*{}*1{}", hex(20), hex(16)), format!("$nk$*{}*#g{}", hex(20), hex(16)), format!("$nk$*{}*#1{}", hex(20), hex(15))]),
+        ("o3logon", "$o3logon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), vec!["$o3logon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o3logon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o3logon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o3logon$uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned()]),
+        ("o5logon", "$o5logon$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), vec!["$o5logon$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o5logon$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A".to_owned(), "$o5logon$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o5logon$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned()]),
+        ("o10glogon", "$o10glogon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), vec!["$o10glogon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o10glogon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$".to_owned(), "$o10glogon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned()]),
+        ("rakp", format!("$rakp${}${}", hex(62), hex(20)), vec![format!("$rakp${}${}", hex(55), hex(20)), format!("$rakp${}${}", hex(120), hex(20)), format!("$rakp${}${}", hex(62), hex(24))]),
+        ("sappse", format!("$pse$1$2048$8${}$0$$16${}", hex(8), hex(16)), vec![format!("$pse$2$2048$8${}$0$$16${}", hex(8), hex(16)), format!("$pse$1$0$8${}$0$$16${}", hex(8), hex(16)), format!("$pse$1$2048$9${}$0$$16${}", hex(8), hex(16)), format!("$pse$1$2048$8${}$0$$11${}", hex(8), hex(12)), format!("$pse$1$2048$8${}$0$$136${}", hex(8), hex(136))]),
+        ("signal", format!("$signal$1$6024${}${}${}${}", hex(16), hex(16), hex(108), hex(20)), vec![format!("$signal$2$6024${}${}${}${}", hex(16), hex(16), hex(108), hex(20)), format!("$signal$1$6024${}${}${}${}", hex(15), hex(16), hex(108), hex(20)), format!("$signal$1$6024${}${}${}${}", hex(16), hex(16), hex(129), hex(20)), format!("$signal$1$6024${}${}${}${}", hex(16), hex(16), hex(16), hex(20))]),
+        ("tcp-md5", format!("$tcpmd5${}${}", hex(36), hex(16)), vec![format!("$tcpmd5${}${}", hex(1501), hex(16)), format!("$tcpmd5${}${}", hex(36), hex(20))]),
+        ("vtp", format!("$vtp$2$20${}$80${}${}", hex(20), hex(80), hex(16)), vec![format!("$vtp$3$20${}$80${}${}", hex(20), hex(80), hex(16)), format!("$vtp$2$21${}$80${}${}", hex(20), hex(80), hex(16)), format!("$vtp$2$20${}$137${}${}", hex(20), hex(137), hex(16)), format!("$vtp$2$20${}$80$ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff${}", hex(20), hex(16)), format!("$vtp$2$20${}$80${}${}", hex(20), hex(80), hex(15))]),
+        ("wowsrp", "$WoWSRP$6D00CD$73616C74*SOLAR".to_owned(), vec!["$WoWSRP$6D00CD$73616C74".to_owned(), "$WoWSRP$66666666666666666666666666666666666666666666666666666666666666666$73616C74*SOLAR".to_owned(), "$WoWSRP$6D00CD$736*SOLAR".to_owned(), "$WoWSRP$6D00CD$73616C74*UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU".to_owned()]),
+        ("kwallet", format!("$kwallet$88${}$1$56${}$50000", hex(65), hex(56)), vec![format!("$kwallet$87${}", hex(65)), format!("$kwallet$56${}", hex(56)), format!("$kwallet$88${}", hex(66)), format!("$kwallet$88${}$2$56${}$50000", hex(65), hex(56)), format!("$kwallet$88${}$1$55${}$50000", hex(65), hex(56)), format!("$kwallet$88${}$1$56${}$0", hex(65), hex(56)), format!("$kwallet$88${}$1$56${}", hex(65), hex(56))]),
+        ("kwallet", format!("$kwallet$88${}", hex(88)), vec![]),
+        ("openbsd-softraid", format!("$openbsd-softraid$16${}${}${}$3", hex(128), hex(2048), hex(20)), vec![format!("$openbsd-softraid$0${}${}${}$3", hex(128), hex(2048), hex(20)), format!("$openbsd-softraid$16${}${}${}$3", hex(127), hex(2048), hex(20)), format!("$openbsd-softraid$16${}${}${}$3", hex(128), hex(2047), hex(20)), format!("$openbsd-softraid$16${}${}${}$2", hex(128), hex(2048), hex(20))]),
+        ("itunes-backup", format!("$itunes_backup$*10*{}*10000*{}*1000*{}", hex(40), hex(20), hex(20)), vec![format!("$itunes_backup$*8*{}*10000*{}**", hex(40), hex(20)), format!("$itunes_backup$*9*{}*10000*{}**", hex(39), hex(20)), format!("$itunes_backup$*9*{}*10000*{}*1000*{}", hex(40), hex(20), hex(20)), format!("$itunes_backup$*10*{}*10000*{}**", hex(40), hex(20)), format!("$itunes_backup$*9*{}*10000*{}", hex(40), hex(20))]),
+        ("electrum", format!("$electrum$1*{}*{}", hex(16), hex(16)), vec![format!("$electrum$6*{}*{}", hex(16), hex(16)), format!("$electrum$1*{}*{}", hex(15), hex(16)), format!("$electrum$1*{}*{}", hex(16), hex(32)), format!("$electrum$1*{}*{}*{}", hex(16), hex(16), hex(32)), format!("$electrum$4*02{}*{}", hex(32), hex(64)), format!("$electrum$4*04{}*{}*{}", hex(32), hex(64), hex(32))]),
+        ("electrum", format!("$electrum$4*02{}*{}*{}", hex(32), hex(64), hex(32)), vec![]),
+        ("encdatavault-pbkdf2", format!("$encdv-pbkdf2$1$1${}${}$32${}$1000", hex(8), hex(8), hex(32)), vec![format!("$encdv-pbkdf2$1$1${}${}$31${}$1000", hex(8), hex(8), hex(32)), format!("$encdv-pbkdf2$3$1${}${}$32${}$1000", hex(8), hex(8), hex(32))]),
+        ("pdf", format!("$pdf$5*6*256*-1028*1*16*{}*48*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), vec![format!("$pdf$5*6*256*-1028*1*16*{}*47*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*257*-1028*1*16*{}*48*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*36*-1028*1*16*{}*48*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*256*4294967296*1*16*{}*48*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*256*-1028*2*16*{}*48*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*256*-1028*1*16*{}*48*{}*48*{}*32*{}*32*{}*1", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*256*-1028*1*16*{}*48*{}*48*{}*32*{}", hex(16), hex(48), hex(48), hex(32)), format!("$pdf$5*6*256*-1028*1*129*{}*48*{}*48*{}*32*{}*32*{}", hex(129), hex(48), hex(48), hex(32), hex(32))]),
+        ("keepass4", format!("$keepass$*4*2*ef636ddf*65536*19*2*{}*{}*{}*{}*1*64*{}", hex(32), hex(32), hex(253), hex(32), hex(32)), vec![format!("$keepass$*4*2*00000000*65536*19*2*{}*{}*{}*{}", hex(32), hex(32), hex(253), hex(32)), format!("$keepass$*4*0*ef636ddf*65536*19*2*{}*{}*{}*{}", hex(32), hex(32), hex(253), hex(32)), format!("$keepass$*4*2*ef636ddf*65536*19*2*{}*{}*{}*{}", hex(31), hex(32), hex(253), hex(32)), format!("$keepass$*4*2*ef636ddf*65536*19*2*{}*{}*{}*{}*1*64", hex(32), hex(32), hex(253), hex(32)), format!("$keepass$*4*2*ef636ddf*65536*19*2*{}*{}*{}*{}*1*32*{}", hex(32), hex(32), hex(253), hex(32), hex(32)), format!("$keepass$*4*2*ef636ddf*65536*19*2*{}*{}*{}", hex(32), hex(32), hex(253))]),
+        ("odf", format!("$odf$*1*1*100000*32*{}*16*{}*16*{}*0*{}", hex(32), hex(16), hex(16), hex(1024)), vec![format!("$odf$*1*0*100000*32*{}*16*{}*16*{}*0*{}", hex(32), hex(16), hex(16), hex(1024)), format!("$odf$*2*2*100000*32*{}*16*{}*16*{}*0*{}", hex(32), hex(16), hex(16), hex(1024)), format!("$odf$*1*1*100000*24*{}*16*{}*16*{}*0*{}", hex(32), hex(16), hex(16), hex(1024)), format!("$odf$*1*1*100000*32*{}*16*{}*16*{}*0*{}", hex(20), hex(16), hex(16), hex(1024)), format!("$odf$*1*1*100000*32*{}*17*{}*16*{}*0*{}", hex(32), hex(17), hex(16), hex(1024)), format!("$odf$*1*1*100000*32*{}*16*{}*16*{}*0*{}", hex(32), hex(16), hex(16), hex(1025)), format!("$odf$*1*1*100000*32*{}*16*{}*16*{}*1025*{}", hex(32), hex(16), hex(16), hex(1024))]),
+        ("sevenzip", format!("$7z$2$19$0$$16${}$725883103$32$30${}$20${}", hex(16), hex(32), hex(1)), vec![format!("$7z$2$0$0$$16${}$725883103$32$30${}$20${}", hex(16), hex(32), hex(1)), format!("$7z$2$25$0$$16${}$725883103$32$30${}$20${}", hex(16), hex(32), hex(1)), format!("$7z$2$19$1$$16${}$725883103$32$30${}$20${}", hex(16), hex(32), hex(1)), format!("$7z$2$19$17${}$16${}$725883103$32$30${}$20${}", hex(17), hex(16), hex(32), hex(1)), format!("$7z$2$19$0$$8${}$725883103$32$30${}$20${}", hex(16), hex(32), hex(1)), format!("$7z$2$19$0$$16${}$725883103$31$30${}$20${}", hex(16), hex(32), hex(1)), format!("$7z$2$19$0$$16${}$725883103$32$30${}$20${}", hex(16), hex(32), hex(5)), format!("$7z$2$19$0$$16${}$725883103$32$30${}", hex(16), hex(32)), format!("$7z$2$19$0$$16${}$4294967296$32$30${}$20${}", hex(16), hex(32), hex(1))]),
+        ("sevenzip", format!("$7z$128$19$0$$16${}$725883103$16$12${}", hex(16), hex(16)), vec![format!("$7z$128$19$0$$16${}$725883103$16$12${}$1", hex(16), hex(16))]),
+        ("winzip", format!("$zip2$*0*2*0*{}*0a0b*20*{}*{}*$/zip2$", hex(12), hex(32), hex(10)), vec![format!("$zip2$*1*2*0*{}*0a0b*20*{}*{}*$/zip2$", hex(12), hex(32), hex(10)), format!("$zip2$*0*4*0*{}*0a0b*20*{}*{}*$/zip2$", hex(12), hex(32), hex(10)), format!("$zip2$*0*2*0*{}*0a0b*20*{}*{}*$/zip2$", hex(8), hex(32), hex(10)), format!("$zip2$*0*2*0*{}*a0b1c*20*{}*{}*$/zip2$", hex(12), hex(32), hex(10)), format!("$zip2$*0*2*0*{}*a0b*21*{}*{}*$/zip2$", hex(12), hex(32), hex(10)), format!("$zip2$*0*2*0*{}*0a0b*20*{}*{}*$/zip2$", hex(12), hex(32), hex(9)), format!("$zip2$*0*2*0*{}*0a0b*20*{}*{}", hex(12), hex(32), hex(10))]),
+        ("securezip", format!("$zip3$*0*1*256*0*{}*{}*0*0*0*file * name.txt", hex(12), hex(144)), vec![format!("$zip3$*0*1*255*0*{}*{}*0*0*0*file * name.txt", hex(12), hex(144)), format!("$zip3$*0*1*256*0*{}*{}*0*0*0*file * name.txt", hex(17), hex(144)), format!("$zip3$*0*1*256*0*{}*{}*0*0*0*file * name.txt", hex(12), hex(256)), format!("$zip3$*0*1*256*0*{}*{}*0*1*0*file * name.txt", hex(12), hex(144)), format!("$zip3$*0*1*256*0*{}*{}*0*0*0", hex(12), hex(144))]),
+        ("sshng", format!("$sshng$6$16${}$128${}$16$112", hex(16), hex(128)), vec![format!("$sshng$7$16${}$128${}$16$112", hex(16), hex(128)), format!("$sshng$6$16${}$128${}$16$112", hex(15), hex(128)), format!("$sshng$6$7${}$128${}", hex(7), hex(128)), format!("$sshng$6$16${}$127${}$16$100", hex(16), hex(128)), format!("$sshng$6$16${}$128${}$0$100", hex(16), hex(128)), format!("$sshng$6$16${}$128${}$16$113", hex(16), hex(128)), format!("$sshng$6$16${}$128${}", hex(16), hex(128)), format!("$sshng$2$16${}$128${}", hex(16), hex(128)), format!("$sshng$1$16${}$128${}$16$100", hex(16), hex(128)), format!("$sshng$6$16${}$128${}$16", hex(16), hex(128))]),
+        ("sshng", format!("$sshng$0$8${}$128${}", hex(8), hex(128)), vec![]),
+        ("snmpv3", format!("$SNMPv3$1$3${}${}${}", hex(100), hex(17), hex(12)), vec![format!("$SNMPv3$7$3${}${}${}", hex(100), hex(17), hex(12)), format!("$SNMPv3$1$x${}${}${}", hex(100), hex(17), hex(12)), format!("$SNMPv3$1$3${}${}${}", hex(1501), hex(17), hex(12)), format!("$SNMPv3$1$3${}${}${}", hex(100), hex(4), hex(12)), format!("$SNMPv3$1$3${}${}${}", hex(100), hex(33), hex(12)), format!("$SNMPv3$3$3${}${}${}", hex(100), hex(17), hex(12))]),
+        ("solarwinds", "$solarwinds$0$admin$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==".to_owned(), vec!["$solarwinds$2$admin$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==".to_owned(), "$solarwinds$0$admin$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".to_owned(), "$solarwinds$1$admin$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==".to_owned(), "$solarwinds$0$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==".to_owned()]),
+        ("known-hosts", "$known_hosts$|1|yivSFSAv9mhGu/GPc14KpaPMSjE=|I9L3FH6RGefWIFb0Po74BVN3Fto=".to_owned(), vec!["$known_hosts$|2|yivSFSAv9mhGu/GPc14KpaPMSjE=|I9L3FH6RGefWIFb0Po74BVN3Fto=".to_owned(), "$known_hosts$|1|yivSFSAv9mhGu/GPc14K|I9L3FH6RGefWIFb0Po74BVN3Fto=".to_owned(), "$known_hosts$|1|yivSFSAv9mhGu/GPc14KpaPMSjE=".to_owned()]),
+        ("sip-digest", format!("$sip$*10.0.0.1*10.0.0.2*user*realm*REGISTER*sip*example.org**0a0b****MD5*{}", hex(16)), vec![format!("$sip$*10.0.0.1*10.0.0.2*user*realm*REGISTER*sip*example.org**0a0b****SHA*{}", hex(16)), format!("$sip$*10.0.0.1*10.0.0.2*user*realm*REGISTER*sip*example.org**0a0b****MD5*{}", hex(15)), "$sip$*10.0.0.1*10.0.0.2*user*realm*REGISTER*sip*example.org**0a0b****MD5".to_owned(), format!("$sip$*10.0.0.1*10.0.0.2*user*realm*REGISTER*sip*example.org**0a0b****MD5*{}*x", hex(16))]),
     ];
     let john = RenderOptions {
         tool: Tool::John,
@@ -4026,6 +4069,237 @@ fn hashcat_only_formats_check_their_fields() {
             ],
         ),
         (
+            "mozilla-aes",
+            format!(
+                "$mozilla$*AES*{}*{}*10000*{}*{}",
+                hex(48),
+                hex(32),
+                hex(16),
+                hex(16)
+            ),
+            vec![
+                format!(
+                    "$mozilla$*DES*{}*{}*10000*{}*{}",
+                    hex(48),
+                    hex(32),
+                    hex(16),
+                    hex(16)
+                ),
+                format!(
+                    "$mozilla$*AES*{}*{}*10000*{}*{}",
+                    hex(32),
+                    hex(32),
+                    hex(16),
+                    hex(16)
+                ),
+                format!(
+                    "$mozilla$*AES*{}*{}*0*{}*{}",
+                    hex(20),
+                    hex(32),
+                    hex(16),
+                    hex(16)
+                ),
+                format!(
+                    "$mozilla$*AES*{}*{}*10000*{}*{}",
+                    hex(20),
+                    hex(32),
+                    hex(14),
+                    hex(16)
+                ),
+            ],
+        ),
+        (
+            "jwt",
+            format!("eyJhbGciOiJIUzI1NiJ9.e30.{}", "A".repeat(43)),
+            vec![
+                format!("eyJhbGciOiJIUzI1NiJ9.e30.{}", "A".repeat(44)),
+                format!("eyJhbGci*.e30.{}", "A".repeat(43)),
+                format!(".e30.{}", "A".repeat(43)),
+                "eyJhbGciOiJIUzI1NiJ9.e30".to_owned(),
+            ],
+        ),
+        (
+            "flask-session",
+            format!("e30.YjdgRQ.{}", "A".repeat(27)),
+            vec![
+                format!("e30.YjdgRQ.{}", "A".repeat(26)),
+                format!("e30..{}", "A".repeat(27)),
+                format!("{}.YjdgRQ.{}", "A".repeat(121), "A".repeat(27)),
+            ],
+        ),
+        (
+            "mojolicious",
+            format!("mojolicious=e30=---{}", hex(32)),
+            vec![
+                format!("mojolicious=---{}", hex(32)),
+                format!("mojolicious=e30=---{}", hex(31)),
+                format!("mojolicious=e3*=---{}", hex(32)),
+                format!("mojolicious=e30=--{}", hex(32)),
+            ],
+        ),
+        (
+            "veeam",
+            format!("$vbk$*{}*10000*{}", hex(64), hex(16)),
+            vec![
+                format!("$vbk$*{}*10000*{}", hex(63), hex(16)),
+                format!("$vbk$*{}*0*{}", hex(64), hex(16)),
+            ],
+        ),
+        (
+            "securecrt",
+            format!("S:\"Config Passphrase\"=02:{}", hex(64)),
+            vec![
+                format!("S:\"Config Passphrase\"=03:{}", hex(64)),
+                format!("S:\"Config Passphrase\"=02:{}", hex(32)),
+                format!("S:\"Config Passphrase\"=02:{}", hex(63)),
+            ],
+        ),
+        (
+            "iclass",
+            format!(
+                "$iclass${}${}${}${}${}",
+                hex(8),
+                hex(12),
+                hex(4),
+                hex(12),
+                hex(4)
+            ),
+            vec![
+                format!("$iclass${}${}${}${}", hex(8), hex(12), hex(4), hex(12)),
+                format!(
+                    "$iclass${}${}${}${}${}",
+                    hex(7),
+                    hex(12),
+                    hex(4),
+                    hex(12),
+                    hex(4)
+                ),
+                format!(
+                    "$iclass2${}${}${}${}${}",
+                    hex(8),
+                    hex(12),
+                    hex(4),
+                    hex(12),
+                    hex(4)
+                ),
+            ],
+        ),
+        (
+            "onepassword-mobile",
+            format!(
+                "$mobilekeychain$a@example.org${}${}$1000${}${}${}",
+                hex(32),
+                hex(32),
+                hex(12),
+                hex(40),
+                hex(16)
+            ),
+            vec![
+                format!(
+                    "$mobilekeychain$a@example.org${}${}$1000${}${}${}",
+                    hex(32),
+                    hex(32),
+                    hex(8),
+                    hex(40),
+                    hex(16)
+                ),
+                format!(
+                    "$mobilekeychain$a@example.org${}${}$0${}${}${}",
+                    hex(32),
+                    hex(32),
+                    hex(12),
+                    hex(40),
+                    hex(16)
+                ),
+            ],
+        ),
+        (
+            "rc4-dropn",
+            "$rc4$40$0$e9a41693b759cf88929ca31203694f$0$48656c6c6f".to_owned(),
+            vec![
+                "$rc4$48$0$e9a41693b759cf88929ca31203694f$0$48656c6c6f".to_owned(),
+                "$rc4$40$1000$e9a41693b759cf88929ca31203694f$0$48656c6c6f".to_owned(),
+                "$rc4$40$0$$0$48656c6c6f".to_owned(),
+                format!("$rc4$40$0$e9a4$0${}", hex(9)),
+            ],
+        ),
+        (
+            "scryptcrypt",
+            "$7$C6..../....nRiFmykMMn62$SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb/".to_owned(),
+            vec![
+                "$7$.6..../....nRiFmykMMn62$SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb/".to_owned(),
+                "$7$C...../....nRiFmykMMn62$SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb/".to_owned(),
+                "$7$C6..../....$SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb/".to_owned(),
+                "$7$C6..../....nRiFmykMMn62$SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb".to_owned(),
+            ],
+        ),
+        (
+            "terra",
+            format!("{}{}{}=", hex(16), hex(16), "A".repeat(107)),
+            vec![
+                format!("{}{}{}", hex(16), hex(16), "A".repeat(104)),
+                hex(20),
+                format!("{}zz{}{}=", hex(16), hex(15), "A".repeat(107)),
+            ],
+        ),
+        (
+            "teamspeak3",
+            format!("$teamspeak$3${}=${}", "A".repeat(27), "A".repeat(152)),
+            vec![
+                format!("$teamspeak$2${}=${}", "A".repeat(27), "A".repeat(152)),
+                format!("$teamspeak$3${}=${}", "A".repeat(27), "A".repeat(148)),
+            ],
+        ),
+        (
+            "mysql-a",
+            format!(
+                "$mysql$A$005*{}*{}",
+                hex(20).to_uppercase(),
+                "41".repeat(43)
+            ),
+            vec![
+                format!("$mysql$A$05*{}*{}", hex(20), "41".repeat(43)),
+                format!("$mysql$A$000*{}*{}", hex(20), "41".repeat(43)),
+                format!("$mysql$A$005*{}*{}", hex(19), "41".repeat(43)),
+                format!("$mysql$A$005*{}*{}", hex(20), "2a".repeat(43)),
+            ],
+        ),
+        (
+            "cisco-ios14",
+            format!("$14$ZeF0$Yh3cTZvrtSWBcT${}", "a".repeat(43)),
+            vec![
+                format!("$14$ZeF0ZeF$Yh3cTZvrtSWBcT${}", "a".repeat(43)),
+                format!("$14$ZeF0$Yh3cTZvrtSWBc${}", "a".repeat(43)),
+                format!("$14$ZeF0$Yh3cTZvrtSWBcT${}", "a".repeat(42)),
+            ],
+        ),
+        (
+            "passlib-pbkdf2-sha1",
+            "$pbkdf2$131000$r5WythYixPgfQ2jt3buXcg$8Kdr.QQEOaZIXNOrrru36I/.6Po".to_owned(),
+            vec![
+                "$pbkdf2$0$r5WythYixPgfQ2jt3buXcg$8Kdr.QQEOaZIXNOrrru36I/.6Po".to_owned(),
+                "$pbkdf2$131000$r5WythYixPgfQ2jt3buXcg$8Kdr.QQEOaZIXNOrrru36I/.".to_owned(),
+                "$pbkdf2$131000$*$8Kdr.QQEOaZIXNOrrru36I/.6Po".to_owned(),
+            ],
+        ),
+        (
+            "sspr-pbkdf2-sha1",
+            format!("$pbkdf2-hmac-sha1$100000${}${}", hex(32), hex(20)),
+            vec![
+                format!("$pbkdf2-hmac-sha1$100000${}${}", hex(31), hex(20)),
+                format!("$pbkdf2-hmac-sha1$0${}${}", hex(32), hex(20)),
+            ],
+        ),
+        (
+            "netwitness-sha256",
+            format!("{}:MDAwMzY1NzYwODI4MQ==", hex(32).to_uppercase()),
+            vec![
+                format!("{}:MDAwMzY1*", hex(32)),
+                format!("{}:", hex(32)),
+                format!("{}:MDAw", hex(31)),
+            ],
+        ),
+        (
             "totp",
             "000123:3600:613004:1234567890:322664:9876543210".to_owned(),
             vec![
@@ -4082,4 +4356,105 @@ fn vmware_data_converts_to_hashcat_but_not_back() {
     let line = value.render(&RenderOptions::default()).unwrap();
     let value = omniex::types::VmwareVmx::parse(&line, &opts).unwrap();
     assert_eq!(value.modes(), [Mode::Hashcat(27400)]);
+}
+
+#[test]
+fn ospf_md5_packets_over_256_bytes_are_for_john_only() {
+    let line = |packet: usize| format!("$netmd5${}${}", "0a".repeat(packet), "0a".repeat(16));
+    let modes = |packet| {
+        omniex::types::OspfMd5::parse(&line(packet), &ParseOptions::default())
+            .unwrap()
+            .modes()
+    };
+    assert_eq!(modes(256), [Mode::Hashcat(40001), Mode::John("net-md5")]);
+    assert_eq!(modes(257), [Mode::John("net-md5")]);
+}
+
+#[test]
+fn pdf_version_and_key_length_select_the_modes() {
+    let pdf = |version: u8, revision: u8, bits: u32, id: usize| {
+        let hex = |bytes: usize| "0a".repeat(bytes);
+        let line = format!(
+            "$pdf${version}*{revision}*{bits}*-4*1*{id}*{}*32*{}*32*{}",
+            hex(id),
+            hex(32),
+            hex(32)
+        );
+        let value = omniex::types::Pdf::parse(&line, &ParseOptions::default()).unwrap();
+        let mut modes = value.modes();
+        assert_eq!(modes.pop(), Some(Mode::John("PDF")));
+        modes
+    };
+    assert_eq!(pdf(1, 2, 40, 16), [10400, 10410].map(Mode::Hashcat));
+    assert_eq!(pdf(1, 2, 40, 36), []);
+    assert_eq!(pdf(1, 3, 40, 16), [Mode::Hashcat(10510)]);
+    assert_eq!(pdf(2, 3, 128, 16), [10500, 25400].map(Mode::Hashcat));
+    assert_eq!(pdf(4, 4, 128, 16), [10500, 25400].map(Mode::Hashcat));
+    assert_eq!(pdf(4, 4, 128, 0), [Mode::Hashcat(10500)]);
+    assert_eq!(pdf(2, 3, 64, 16), []);
+}
+
+#[test]
+fn rakp_digest_selects_the_format() {
+    for (digest, label) in [(16, "RAKP-MD5"), (20, "RAKP-SHA1"), (32, "RAKP-SHA256")] {
+        let line = format!("$rakp${}${}", "0a".repeat(60), "0a".repeat(digest));
+        let value = omniex::types::Rakp::parse(&line, &ParseOptions::default()).unwrap();
+        assert_eq!(value.modes(), [Mode::John(label)]);
+    }
+}
+
+#[test]
+fn tool_limits_select_the_modes() {
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    let cases = [
+        (
+            "openbsd-softraid",
+            format!(
+                "$openbsd-softraid$16${}${}${}$1",
+                hex(128),
+                hex(2048),
+                hex(20)
+            ),
+            vec![Mode::Hashcat(38800), Mode::John("OpenBSD-SoftRAID")],
+        ),
+        (
+            "kwallet",
+            format!("$kwallet$88${}", hex(64)),
+            vec![Mode::Hashcat(36410)],
+        ),
+        (
+            "electrum",
+            format!("$electrum$5*02{}*{}*{}", hex(32), hex(1000), hex(32)),
+            vec![Mode::John("electrum"), Mode::John("electrum-modern-opencl")],
+        ),
+        (
+            "encdatavault-md5",
+            format!("$encdv$1$1${}${}", hex(8), hex(4)),
+            vec![Mode::John("ENCDataVault-MD5")],
+        ),
+        (
+            "encdatavault-md5",
+            format!("$encdv$3$1${}${}${}", hex(8), hex(8), hex(128)),
+            vec![Mode::Hashcat(29940), Mode::John("ENCDataVault-MD5")],
+        ),
+    ];
+    for (slug, line, modes) in cases {
+        let descriptor = registry::by_slug(slug).unwrap();
+        let value = registry::parse(descriptor, &line, &ParseOptions::default())
+            .unwrap_or_else(|error| panic!("`{slug}` rejected `{line}`: {error}"));
+        assert_eq!(value.modes(), modes, "{slug}");
+    }
+}
+
+#[test]
+fn sevenzip_iv_sizes_are_adapted_to_john() {
+    let iv = format!("{}{}", "0a".repeat(11), "00".repeat(5));
+    let line = |size: u8| format!("$7z$0$19$0$${size}${iv}$1$16$12${}", "0a".repeat(16));
+    let value = omniex::types::SevenZip::parse(&line(11), &ParseOptions::default()).unwrap();
+    assert_eq!(value.render(&RenderOptions::default()).unwrap(), line(11));
+    let john = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    assert_eq!(value.render(&john).unwrap(), line(16));
 }

@@ -979,7 +979,7 @@ mod krb5db_aes;
 mod krb5db_old;
 
 mod bestcrypt_container;
-mod encdv;
+mod encdatavault;
 mod keystore;
 mod o5logon;
 mod oubliette;
@@ -1211,7 +1211,8 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &krb5db_old::Krb5DbOldExtractor,
     &ike_psk::IkePskExtractor,
     &bestcrypt_container::BestcryptContainerExtractor,
-    &encdv::EncdvExtractor,
+    &encdatavault::EncDataVaultMd5Extractor,
+    &encdatavault::EncDataVaultPbkdf2Extractor,
     &keystore::KeystoreExtractor,
     &o5logon::O5logonExtractor,
     &pop3_apop::Pop3ApopExtractor,

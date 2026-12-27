@@ -1,94 +1,119 @@
-//! Electrum wallets, rendered as `$electrum$<version>*<salt>*<data>[*<mac>]`.
+//! Electrum wallets, rendered as `$electrum$<version>*<IV>*<data>` for encrypted
+//! seeds and `$electrum$<version>*<ephemeral key>*<data>*<MAC>` for whole files.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::parse::FieldReader;
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
-/// Electrum wallet hashes.
+/// Electrum wallet.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "Electrum Wallet",
     slug = "electrum",
-    hashcat = [16600, 21700, 21800], john = ["electrum", "electrum-modern-opencl"],
+    hashcat = [16600, 21700, 21800],
+    john = ["electrum", "electrum-modern-opencl"],
     modes_fn = electrum_modes,
 )]
 pub struct Electrum {
-    /// Wallet format version
+    /// Version: 1 to 3 (encrypted seed), 4 or 5 (encrypted file)
     #[field(role = other, encoding = decimal)]
     pub version: u8,
 
-    /// Hexadecimal salt
-    #[field(role = salt, encoding = ascii)]
-    pub salt: String,
+    /// 16-byte IV (versions 1 to 3)
+    #[field(role = iv, encoding = hex)]
+    pub iv: Option<[u8; 16]>,
 
-    /// Encrypted data
+    /// Ephemeral public key (versions 4 and 5)
+    #[field(role = key, encoding = hex)]
+    pub ephemeral_key: Option<[u8; 33]>,
+
+    /// First ciphertext block, or up to 16384 bytes of the file
     #[field(role = ciphertext, encoding = hex)]
     pub data: Vec<u8>,
 
-    /// MAC (may be empty)
+    /// HMAC-SHA256 of the file (versions 4 and 5)
     #[field(role = digest, encoding = hex)]
-    pub mac: Vec<u8>,
+    pub mac: Option<[u8; 32]>,
 }
 
-pub fn electrum_modes(value: &Electrum) -> Vec<crate::Mode> {
-    let mut modes = match value.version {
-        1..=3 => vec![crate::Mode::Hashcat(16600)],
-        4 => vec![crate::Mode::Hashcat(21700)],
-        5 => vec![crate::Mode::Hashcat(21800)],
-        _ => Vec::new(),
-    };
-    modes.extend(Electrum::DESCRIPTOR.john_modes());
+const TAG: &str = "$electrum$";
+const SEED_BLOCK: usize = 16;
+const MAX_DATA: usize = 16_384;
+const HASHCAT_MIN_FILE: usize = 64;
+const HASHCAT_TRUNCATED_FILE: usize = 1024;
+
+fn electrum_modes(value: &Electrum) -> Vec<Mode> {
+    let length = value.data.len();
+    let mut modes = Vec::new();
+    match value.version {
+        1..=3 => modes.push(Mode::Hashcat(16600)),
+        4 if length >= HASHCAT_MIN_FILE => modes.push(Mode::Hashcat(21700)),
+        5 if length == HASHCAT_TRUNCATED_FILE => modes.push(Mode::Hashcat(21800)),
+        _ => {}
+    }
+    modes.push(Mode::John("electrum"));
+    if value.version >= 4 {
+        modes.push(Mode::John("electrum-modern-opencl"));
+    }
     modes
 }
 
 impl Parse for Electrum {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$electrum$", 0)?;
-        let fields =
-            parse::split_fields(rest, '*', if rest.split('*').count() > 3 { 4 } else { 3 })?;
-        let version = fields[0].0.parse::<u8>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                10,
-                "invalid Electrum version",
-            )
-        })?;
-        let (data, mac) = if fields.len() == 4 {
-            (
-                parse::decode_hex(fields[2].0, fields[2].1)?,
-                parse::decode_hex(fields[3].0, fields[3].1)?,
-            )
-        } else {
-            (parse::decode_hex(fields[2].0, fields[2].1)?, Vec::new())
+        let mut fields = FieldReader::new(input, TAG, '*')?;
+        let version = fields.decimal("version")?;
+        let value = match version {
+            1..=3 => Self {
+                version,
+                iv: Some(fields.hex_array("IV")?),
+                ephemeral_key: None,
+                data: fields.hex_of_length("data", SEED_BLOCK, SEED_BLOCK)?,
+                mac: None,
+            },
+            4 | 5 => {
+                let ephemeral_key: [u8; 33] = fields.hex_array("ephemeral key")?;
+                if !matches!(ephemeral_key[0], 2 | 3) {
+                    return Err(fields.error(
+                        ParseErrorKind::InvalidCharacter,
+                        "ephemeral key must be a compressed public key",
+                    ));
+                }
+                Self {
+                    version,
+                    iv: None,
+                    ephemeral_key: Some(ephemeral_key),
+                    data: fields.hex("data", MAX_DATA)?,
+                    mac: Some(fields.hex_array("MAC")?),
+                }
+            }
+            _ => {
+                return Err(fields.error(
+                    ParseErrorKind::InvalidCharacter,
+                    "Electrum versions are 1 to 5",
+                ));
+            }
         };
-        Ok(Self {
-            version,
-            salt: fields[1].0.to_owned(),
-            data,
-            mac,
-        })
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for Electrum {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        if self.mac.is_empty() {
-            format!(
-                "$electrum${}*{}*{}",
+        let data = crate::format::hex(&self.data);
+        match (self.ephemeral_key, self.mac) {
+            (Some(key), Some(mac)) => format!(
+                "{TAG}{}*{}*{data}*{}",
                 self.version,
-                self.salt,
-                crate::format::hex(&self.data)
-            )
-        } else {
-            format!(
-                "$electrum${}*{}*{}*{}",
+                crate::format::hex(key),
+                crate::format::hex(mac)
+            ),
+            _ => format!(
+                "{TAG}{}*{}*{data}",
                 self.version,
-                self.salt,
-                crate::format::hex(&self.data),
-                crate::format::hex(&self.mac)
-            )
+                crate::format::hex(self.iv.unwrap_or_default())
+            ),
         }
     }
 }

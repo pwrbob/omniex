@@ -1,44 +1,55 @@
-//! BlackBerry ES10 hashes, rendered as `$bbes10$<digest>$<salt>`.
+//! BlackBerry Enterprise Server 10 hashes, rendered as `$bbes10$<digest>$<salt>`.
 
-use crate::parse;
+use crate::parse::FieldReader;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
-/// BlackBerry ES10 hashes.
+/// BlackBerry Enterprise Server 10 hash (iterated SHA512).
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "BlackBerry ES10", slug = "blackberry-es10", hashcat = [], john = ["Blackberry-ES10"])]
+#[hash(
+    name = "Blackberry-ES10",
+    slug = "blackberry-es10",
+    hashcat = [],
+    john = ["Blackberry-ES10"],
+)]
 pub struct BlackberryEs10 {
-    /// 32-byte digest
-    #[field(role = digest, encoding = ascii)]
-    pub digest: String,
+    /// 64-byte digest
+    #[field(role = digest, encoding = hex)]
+    pub digest: [u8; 64],
 
-    /// 4-byte salt
+    /// Salt (at most 64 characters)
     #[field(role = salt, encoding = ascii)]
     pub salt: String,
 }
 
+const TAG: &str = "$bbes10$";
+const MAX_SALT: usize = 64;
+
 impl Parse for BlackberryEs10 {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$bbes10$", 0)?;
-        let (digest, salt, salt_offset) = parse::split_once(rest, '$', 8)?;
-        if salt.is_empty() {
-            return Err(parse::error(
+        let mut fields = FieldReader::new(input, TAG, '$')?;
+        let digest = fields.hex_array("digest")?;
+        let salt = fields.text("salt")?;
+        if salt.is_empty() || salt.len() > MAX_SALT {
+            return Err(fields.error(
                 ParseErrorKind::InvalidLength,
-                salt_offset,
-                "missing BlackBerry salt",
+                format!("salt must be 1 to {MAX_SALT} bytes"),
             ));
         }
-        Ok(Self {
-            digest: digest.to_owned(),
+        let value = Self {
+            digest,
             salt: salt.to_owned(),
-        })
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for BlackberryEs10 {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!("$bbes10${}${}", self.digest, self.salt)
+        format!(
+            "{TAG}{}${}",
+            crate::format::hex(self.digest).to_uppercase(),
+            self.salt
+        )
     }
 }

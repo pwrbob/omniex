@@ -91,15 +91,22 @@ fn account(value: &Value) -> Result<OnepasswordMobile, ExtractError> {
         ));
     }
 
-    Ok(OnepasswordMobile {
+    let invalid = |name: &str| ExtractError::Invalid(format!("invalid 1Password {name} length"));
+    let account = OnepasswordMobile {
         email: email.to_owned(),
-        hkdf_salt: crate::format::hex(&salt),
-        hkdf_key: crate::format::hex(&key),
+        hkdf_salt: salt.try_into().map_err(|_| invalid("salt"))?,
+        hkdf_key: key.try_into().map_err(|_| invalid("key"))?,
         iterations,
-        iv: crate::format::hex(&iv),
-        ciphertext: crate::format::hex(&ciphertext),
-        tag: crate::format::hex(&tag),
-    })
+        iv,
+        ciphertext,
+        tag: tag.try_into().map_err(|_| invalid("tag"))?,
+    };
+    if !account.fits() {
+        return Err(ExtractError::Unsupported(
+            "a 1Password value is too long for hashcat".to_owned(),
+        ));
+    }
+    Ok(account)
 }
 
 fn accounts(document: &Value) -> Option<&[Value]> {

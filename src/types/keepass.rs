@@ -1,19 +1,21 @@
-//! KeePass KDBX v1 and v2 hashes, rendered as
-//! `$keepass$*<version>*<rounds>*<algorithm>*<seed>*<transform seed>*<iv>*<details>`.
+//! KeePass databases (KDB and KDBX 2 or 3), rendered as a `$keepass$` field sequence.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::parse::FieldReader;
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
-/// KeePass KDBX v1 and v2 hashes.
+/// KeePass 1 or KDBX 2 and 3 database.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "KeePass (KDBX v2/v3)",
     slug = "keepass",
-    hashcat = [13400, 29700], john = ["KeePass"],
+    hashcat = [13400, 29700],
+    john = ["KeePass"],
     modes_fn = keepass_modes,
 )]
 pub struct Keepass {
-    /// Database format version
+    /// Database version (1 or 2)
     #[field(role = other, encoding = decimal)]
     pub version: u8,
 
@@ -21,171 +23,133 @@ pub struct Keepass {
     #[field(role = iterations, encoding = decimal)]
     pub rounds: u64,
 
-    /// Cipher algorithm identifier
+    /// Cipher: 0 (AES), 1 (Twofish) or 2 (ChaCha20)
     #[field(role = other, encoding = decimal)]
     pub algorithm: u8,
 
-    /// Hexadecimal master seed
-    #[field(role = salt, encoding = ascii)]
-    pub seed: String,
+    /// Master seed (16 bytes in version 1, 32 in version 2)
+    #[field(role = salt, encoding = hex)]
+    pub master_seed: Vec<u8>,
 
-    /// Hexadecimal transform seed
-    #[field(role = other, encoding = ascii)]
-    pub transform_seed: String,
+    /// 32-byte transform seed
+    #[field(role = salt, encoding = hex)]
+    pub transform_seed: [u8; 32],
 
-    /// IV (hex)
-    #[field(role = other, encoding = ascii)]
-    pub iv: String,
+    /// IV (16 bytes, or 12 for ChaCha20)
+    #[field(role = iv, encoding = hex)]
+    pub iv: Vec<u8>,
 
-    /// Version-specific fields
-    #[field(role = other, encoding = ascii)]
-    pub details: String,
+    /// SHA256 of the contents (version 1) or expected first bytes (version 2)
+    #[field(role = digest, encoding = hex)]
+    pub check: [u8; 32],
+
+    /// Encrypted contents (version 1) or their first 32 bytes (version 2)
+    #[field(role = ciphertext, encoding = hex)]
+    pub contents: Vec<u8>,
+
+    /// Key file digest (if one is used)
+    #[field(role = key, encoding = hex)]
+    pub key_file: Option<[u8; 32]>,
 }
 
-pub fn keepass_modes(value: &Keepass) -> Vec<crate::Mode> {
-    match value.version {
-        2 if value.algorithm == 0 && value.iv.len() == 32 => vec![
-            crate::Mode::Hashcat(13400),
-            crate::Mode::Hashcat(29700),
-            crate::Mode::John("KeePass"),
-        ],
-        _ => vec![crate::Mode::John("KeePass")],
+const TAG: &str = "$keepass$*";
+const MAX_CONTENTS: usize = 0x80_0000;
+const HASHCAT_MAX_ROUNDS: u64 = 9_999_999_999;
+
+fn keepass_modes(value: &Keepass) -> Vec<Mode> {
+    let mut modes = Vec::new();
+    let supported = match value.version {
+        1 => value.contents.len().is_multiple_of(16),
+        _ => value.algorithm == 0,
+    };
+    if supported && value.iv.len() == 16 && value.rounds <= HASHCAT_MAX_ROUNDS {
+        modes.push(Mode::Hashcat(13400));
+        modes.push(Mode::Hashcat(29700));
     }
+    modes.extend(Keepass::DESCRIPTOR.john_modes());
+    modes
+}
+
+/// Reads the `1*64*<digest>` that follows when a key file is used.
+pub(super) fn key_file(fields: &mut FieldReader) -> Result<Option<[u8; 32]>, ParseError> {
+    if fields.is_done() {
+        return Ok(None);
+    }
+    fields.expect("1", "key file flag")?;
+    fields.expect("64", "key file digest length")?;
+    fields.hex_array("key file digest").map(Some)
+}
+
+/// Writes the fields `key_file` reads.
+pub(super) fn render_key_file(digest: Option<[u8; 32]>) -> String {
+    digest.map_or_else(String::new, |digest| {
+        format!("*1*64*{}", crate::format::hex(digest))
+    })
 }
 
 impl Parse for Keepass {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$keepass$*", 0)?;
-        let fields: Vec<&str> = rest.split('*').collect();
-        if fields.len() < 7 {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                rest.len(),
-                "KeePass hashes have at least seven fields",
-            ));
-        }
-        let version = fields[0].parse::<u8>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                10,
-                "invalid KeePass version",
-            )
-        })?;
+        let mut fields = FieldReader::new(input, TAG, '*')?;
+        let version = fields.decimal("version")?;
         if !matches!(version, 1 | 2) {
-            return Err(parse::error(
+            return Err(fields.error(
                 ParseErrorKind::InvalidCharacter,
-                10,
                 "this type supports KeePass versions 1 and 2",
             ));
         }
-        let rounds = fields[1].parse::<u64>().map_err(|_| {
-            parse::error(ParseErrorKind::InvalidCharacter, 10, "invalid round count")
-        })?;
-        let algorithm = fields[2].parse::<u8>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                10,
-                "invalid KeePass algorithm",
-            )
-        })?;
-
-        let seed_len = if version == 1 { 32 } else { 64 };
-        parse::check_hex_length(fields[3], 0, seed_len, "master seed")?;
-        parse::check_hex_length(fields[4], 0, 64, "transform seed")?;
-        if fields[5].len() != 24 {
-            parse::check_hex_length(fields[5], 0, 32, "IV")?;
+        let rounds = fields.decimal("rounds")?;
+        let algorithm = fields.decimal("algorithm")?;
+        let seed_len = if version == 1 { 16 } else { 32 };
+        let master_seed = fields.hex_of_length("master seed", seed_len, seed_len)?;
+        let transform_seed = fields.hex_array("transform seed")?;
+        let iv = fields.hex("IV", 16)?;
+        if !matches!(iv.len(), 12 | 16) {
+            return Err(fields.error(ParseErrorKind::InvalidLength, "IV must be 12 or 16 bytes"));
         }
-        parse::check_hex(fields[5], 0, "IV")?;
-        let keyfile = check_details(version, &fields[6..])?;
-        if keyfile {
-            check_keyfile(&fields[fields.len() - 3..])?;
-        }
-
+        let check = fields.hex_array("contents check")?;
+        let contents = if version == 1 {
+            fields.expect("1", "inline flag")?;
+            let contents = fields.sized_hex("contents", MAX_CONTENTS)?;
+            if contents.is_empty() {
+                return Err(fields.error(ParseErrorKind::InvalidLength, "contents are empty"));
+            }
+            contents
+        } else {
+            fields.hex_of_length("contents", 32, 32)?
+        };
+        let key_file = key_file(&mut fields)?;
+        fields.finish()?;
         Ok(Self {
             version,
             rounds,
             algorithm,
-            seed: fields[3].to_owned(),
-            transform_seed: fields[4].to_owned(),
-            iv: fields[5].to_owned(),
-            details: fields[6..].join("*"),
+            master_seed,
+            transform_seed,
+            iv,
+            check,
+            contents,
+            key_file,
         })
     }
 }
 
-/// Validates the version-specific fields and reports whether a key file
-/// digest follows them.
-fn check_details(version: u8, details: &[&str]) -> Result<bool, ParseError> {
-    let required = if version == 1 { 4 } else { 2 };
-    let keyfile = match details.len().checked_sub(required) {
-        Some(0) => false,
-        Some(3) => true,
-        _ => {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                0,
-                "unexpected number of KeePass fields",
-            ));
-        }
-    };
-    parse::check_hex_length(details[0], 0, 64, "contents hash")?;
-    if version == 2 {
-        parse::check_hex_length(details[1], 0, 64, "expected start bytes")?;
-        return Ok(keyfile);
-    }
-    if details[1] != "1" {
-        return Err(parse::error(
-            ParseErrorKind::InvalidCharacter,
-            0,
-            "KeePass 1 contents must be inline",
-        ));
-    }
-    let size = details[2]
-        .parse::<usize>()
-        .ok()
-        .filter(|size| *size > 0 && details[2].len() <= 8 && !details[2].starts_with('0'))
-        .ok_or_else(|| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                0,
-                "invalid KeePass 1 contents size",
-            )
-        })?;
-    parse::check_hex(details[3], 0, "contents")?;
-    if details[3].len() != size * 2 {
-        return Err(parse::error(
-            ParseErrorKind::InvalidLength,
-            0,
-            "KeePass 1 contents do not match their size",
-        ));
-    }
-    Ok(keyfile)
-}
-
-fn check_keyfile(fields: &[&str]) -> Result<(), ParseError> {
-    if fields[0] != "1" || fields[1] != "64" {
-        return Err(parse::error(
-            ParseErrorKind::InvalidCharacter,
-            0,
-            "invalid KeePass key file marker",
-        ));
-    }
-    parse::check_hex_length(fields[2], 0, 64, "key file digest")
-}
-
 impl Render for Keepass {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        let mut value = format!(
-            "$keepass$*{}*{}*{}*{}*{}*{}",
-            self.version, self.rounds, self.algorithm, self.seed, self.transform_seed, self.iv
-        );
-        if !self.details.is_empty() {
-            value.push('*');
-            value.push_str(&self.details);
-        }
-        value
+        let inline = match self.version {
+            1 => format!("1*{}*", self.contents.len()),
+            _ => String::new(),
+        };
+        format!(
+            "{TAG}{}*{}*{}*{}*{}*{}*{}*{inline}{}{}",
+            self.version,
+            self.rounds,
+            self.algorithm,
+            crate::format::hex(&self.master_seed),
+            crate::format::hex(self.transform_seed),
+            crate::format::hex(&self.iv),
+            crate::format::hex(self.check),
+            crate::format::hex(&self.contents),
+            render_key_file(self.key_file)
+        )
     }
 }

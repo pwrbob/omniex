@@ -425,7 +425,7 @@ requires = ["python:bsddb3"]
 [[case]]
 name = "encdv-{dir}"
 glob = "ENCDataVault/0[012]-*/filesystem.dat"
-slug = "encdv"
+slug = "encdatavault-md5"
 reference = "john:encdatavault2john.py"
 reference_path = "{dir}/"
 format = "hashcat"
@@ -436,7 +436,7 @@ reference_format = "john"
 [[case]]
 name = "encdv-keychain-70"
 path = "ENCDataVault/03-ENCDataVault70_AES1024-123456789ABCDEf/index.dat"
-slug = "encdv"
+slug = "encdatavault-md5"
 reference = "john:encdatavault2john.py"
 reference_path = "{dir}/"
 format = "hashcat"
@@ -448,7 +448,7 @@ omniex_args = ["--companion", "keychain={artifact_dir}/keychain.dat"]
 [[case]]
 name = "encdv-keychain-72"
 path = "ENCDataVault/04-ENCDataVault7.2.1-123456789ABCDEf/index.dat"
-slug = "encdv"
+slug = "encdatavault-pbkdf2"
 reference = "john:encdatavault2john.py"
 reference_path = "{dir}/"
 format = "hashcat"
@@ -928,7 +928,7 @@ subset = true
 [[case]]
 name = "encdv-pbkdf2"
 path = "ENCDataVault/05-SanDiskPrivateAccess-123456Aa!/filesystem.dat"
-slug = "encdv"
+slug = "encdatavault-pbkdf2"
 reference = "john:encdatavault2john.py"
 reference_path = "{dir}/"
 format = "hashcat"

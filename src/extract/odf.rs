@@ -155,20 +155,23 @@ fn parse(artifact: &Artifact) -> Result<Odf, ExtractError> {
         data
     };
 
+    if cipher_type != checksum_type || iv.len() > 16 || salt.len() > 32 {
+        return Err(ExtractError::Unsupported(
+            "unsupported combination of ODF algorithms or value sizes".to_owned(),
+        ));
+    }
     Ok(Odf {
-        cipher_type,
-        checksum_type,
+        algorithm: cipher_type,
         iterations,
-        key_size,
-        checksum: crate::format::hex(&checksum),
-        iv_size: u8::try_from(iv.len())
-            .map_err(|_| ExtractError::Invalid("ODF IV is too large".to_owned()))?,
-        iv: crate::format::hex(&iv),
-        salt_size: u8::try_from(salt.len())
-            .map_err(|_| ExtractError::Invalid("ODF salt is too large".to_owned()))?,
-        salt: crate::format::hex(&salt),
-        unused: 0,
-        data: crate::format::hex(&content),
+        key_size: u8::try_from(key_size)
+            .ok()
+            .filter(|size| matches!(size, 16 | 32))
+            .ok_or_else(|| ExtractError::Unsupported("unsupported ODF key size".to_owned()))?,
+        checksum,
+        iv,
+        salt,
+        original_length: 0,
+        data: content,
     })
 }
 

@@ -48,7 +48,7 @@ fn scratch_zip(name: &str, manifest: &[u8]) -> Vec<u8> {
         zip.write_all(manifest).unwrap();
         zip.start_file("content.xml", SimpleFileOptions::default())
             .unwrap();
-        zip.write_all(b"content").unwrap();
+        zip.write_all(b"encrypted content").unwrap();
         zip.finish().unwrap();
     }
     data.into_inner()
@@ -73,10 +73,10 @@ fn odf_extracts_the_package_hash() {
 fn odf_uses_the_content_entry_encryption_parameters() {
     let manifest = br#"<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">
  <manifest:file-entry manifest:full-path="meta.xml">
-  <manifest:encryption-data manifest:checksum="AAECAwQFBgcICQoLDA0ODxAREhM=" manifest:checksum-type="SHA1" manifest:algorithm-name="aes256-cbc" manifest:initialisation-vector="AAECAwQFBgc=" manifest:salt="AAAAAAAAAAAAAAAAAAAAAA==" manifest:iteration-count="1" manifest:key-size="256" manifest:start-key-generation-name="SHA1"/>
+  <manifest:encryption-data manifest:checksum="AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" manifest:checksum-type="SHA256" manifest:algorithm-name="aes256-cbc" manifest:initialisation-vector="AAECAwQFBgcICQoLDA0ODw==" manifest:salt="AAAAAAAAAAAAAAAAAAAAAA==" manifest:iteration-count="1" manifest:key-size="32" manifest:start-key-generation-name="SHA256"/>
  </manifest:file-entry>
  <manifest:file-entry manifest:full-path="content.xml">
-  <manifest:encryption-data manifest:checksum="AAECAwQFBgcICQoLDA0ODxAREhM=" manifest:checksum-type="SHA1" manifest:algorithm-name="aes256-cbc" manifest:initialisation-vector="AAECAwQFBgc=" manifest:salt="AAECAwQFBgcICQoLDA0ODw==" manifest:iteration-count="10240" manifest:key-size="256" manifest:start-key-generation-name="SHA1"/>
+  <manifest:encryption-data manifest:checksum="AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" manifest:checksum-type="SHA256" manifest:algorithm-name="aes256-cbc" manifest:initialisation-vector="AAECAwQFBgcICQoLDA0ODw==" manifest:salt="AAECAwQFBgcICQoLDA0ODw==" manifest:iteration-count="10240" manifest:key-size="32" manifest:start-key-generation-name="SHA256"/>
  </manifest:file-entry>
 </manifest:manifest>"#;
     let extractor = extract::by_slug("odf").expect("ODF extractor");
@@ -87,7 +87,7 @@ fn odf_uses_the_content_entry_encryption_parameters() {
         ))
         .expect("extract");
     let rendered = hashes[0].render(&RenderOptions::default()).unwrap();
-    assert!(rendered.contains("*10240*256*"), "{rendered}");
+    assert!(rendered.contains("*10240*32*"), "{rendered}");
     assert!(rendered.contains("*16*000102030405060708090a0b0c0d0e0f*"));
 }
 

@@ -78,26 +78,26 @@ fn parse(artifact: &Artifact) -> Result<Kwallet, ExtractError> {
     let size = u32::try_from(encrypted.len())
         .map_err(|_| ExtractError::Invalid("KWallet payload is too large".to_owned()))?;
     let prefix = &encrypted[..65.min(encrypted.len())];
-    let data = if modern {
+    let (salt, iterations) = if modern {
         let salt = artifact
             .member("salt")
             .ok_or_else(|| ExtractError::Unsupported("missing KWallet .salt sidecar".to_owned()))?
             .read_all()
             .map_err(|error| ExtractError::Invalid(format!("cannot read KWallet salt: {error}")))?;
-        format!(
-            "{}${}${}${}${}",
-            crate::format::hex(prefix),
-            version[1],
-            salt.len(),
-            crate::format::hex(&salt),
-            50000
-        )
+        if !(1..=256).contains(&salt.len()) {
+            return Err(ExtractError::Invalid(
+                "KWallet salt is not 1 to 256 bytes".to_owned(),
+            ));
+        }
+        (Some(salt), Some(50_000))
     } else {
-        crate::format::hex(prefix)
+        (None, None)
     };
     Ok(Kwallet {
-        version: size,
-        data,
+        length: size,
+        ciphertext: prefix.to_vec(),
+        salt,
+        iterations,
     })
 }
 

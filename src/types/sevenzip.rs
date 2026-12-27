@@ -1,20 +1,21 @@
-//! 7-Zip hashes, rendered as
-//! `$7z$<data type>$<cycles power>$<salt length>$<salt>$<iv length>$<iv>$<crc>$<data length>$<unpacked length>$<data>`.
+//! 7-Zip archives, rendered as a `$7z$` field sequence.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::parse::FieldReader;
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions, Tool,
+};
 
-/// 7-Zip archive hashes.
+/// Encrypted 7-Zip stream.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "7-Zip",
     slug = "sevenzip",
     hashcat = [11600],
     john = ["7z"],
-    modes_fn = sevenzip_modes
+    modes_fn = sevenzip_modes,
 )]
 pub struct SevenZip {
-    /// Data type identifier
+    /// Compression and filter of the data (0 for none, 128 if truncated)
     #[field(role = other, encoding = decimal)]
     pub data_type: u8,
 
@@ -22,138 +23,189 @@ pub struct SevenZip {
     #[field(role = iterations, encoding = decimal)]
     pub cycles_power: u8,
 
-    /// Salt size in bytes
-    #[field(role = other, encoding = decimal)]
-    pub salt_size: u8,
+    /// Salt (at most 16 bytes, usually empty)
+    #[field(role = salt, encoding = hex)]
+    pub salt: Vec<u8>,
 
-    /// Hexadecimal salt
-    #[field(role = salt, encoding = ascii)]
-    pub salt: String,
-
-    /// IV size in bytes
+    /// Size of the IV before padding
     #[field(role = other, encoding = decimal)]
     pub iv_size: u8,
 
-    /// IV (hex)
-    #[field(role = other, encoding = ascii)]
-    pub iv: String,
+    /// IV, padded with zeros
+    #[field(role = iv, encoding = hex)]
+    pub iv: [u8; 16],
 
-    /// CRC checksum
-    #[field(role = other, encoding = decimal)]
+    /// CRC32 of the plaintext
+    #[field(role = digest, encoding = decimal)]
     pub crc: u32,
 
-    /// Encrypted data length
-    #[field(role = other, encoding = decimal)]
-    pub data_size: u32,
+    /// Encrypted data, or its last block
+    #[field(role = ciphertext, encoding = hex)]
+    pub data: Vec<u8>,
 
-    /// Unpacked data length
+    /// Size of the decrypted data
     #[field(role = other, encoding = decimal)]
     pub unpacked_size: u32,
 
-    /// Encrypted data and extras
-    #[field(role = ciphertext, encoding = ascii)]
-    pub data: String,
+    /// Size of the data the CRC32 covers (compressed data only)
+    #[field(role = other, encoding = decimal)]
+    pub crc_length: Option<u32>,
+
+    /// Attributes of the compression method
+    #[field(role = other, encoding = hex)]
+    pub coder_attributes: Option<Vec<u8>>,
+
+    /// Attributes of the preprocessing filter
+    #[field(role = other, encoding = hex)]
+    pub filter_attributes: Option<Vec<u8>>,
 }
+
+const TAG: &str = "$7z$";
+/// Data type of a last block, which is checked by its padding.
+pub(crate) const TRUNCATED: u8 = 128;
+const LZMA1: u8 = 1;
+const LZMA2: u8 = 2;
+const MAX_CYCLES_POWER: u32 = 24;
+const HASHCAT_MAX_DATA: usize = 0x80_0000;
+const HASHCAT_MAX_ATTRIBUTES: usize = 5;
+const HASHCAT_MAX_CRC_LENGTH: u32 = 9_999_999;
 
 /// hashcat 11600 takes uncompressed, LZMA1, LZMA2, Deflate or Zstandard data
 /// without a preprocessing filter, no salt, at most 8 MiB of data, and coder
 /// attributes of at most five bytes.
-pub fn sevenzip_modes(value: &SevenZip) -> Vec<crate::Mode> {
-    let compressed = value.data_type != 0;
-    let attributes = value.data.splitn(3, '$').nth(2).unwrap_or_default();
-    let usable = matches!(value.data_type, 0 | 1 | 2 | 7 | 8)
-        && value.salt_size == 0
-        && value.data_size <= 0x80_0000
-        && value.unpacked_size <= value.data_size
-        && (!compressed || (attributes.len() <= 10 && !attributes.contains('$')));
-    let mut modes = if usable {
-        vec![crate::Mode::Hashcat(11600)]
-    } else {
-        Vec::new()
-    };
+fn sevenzip_modes(value: &SevenZip) -> Vec<Mode> {
+    let attributes = value.coder_attributes.as_deref().unwrap_or_default();
+    let compression = matches!(value.data_type, 0 | LZMA1 | LZMA2 | 7 | 8);
+    let mut modes = Vec::new();
+    if compression
+        && value.salt.is_empty()
+        && value.data.len() <= HASHCAT_MAX_DATA
+        && value.unpacked_size as usize <= value.data.len()
+        && value.filter_attributes.is_none()
+        && attributes.len() <= HASHCAT_MAX_ATTRIBUTES
+        && value.crc_length.unwrap_or_default() <= HASHCAT_MAX_CRC_LENGTH
+    {
+        modes.push(Mode::Hashcat(11600));
+    }
     modes.extend(SevenZip::DESCRIPTOR.john_modes());
     modes
 }
 
-fn split_tail(input: &str) -> Result<Vec<(&str, usize)>, ParseError> {
-    let mut fields = Vec::with_capacity(10);
-    let mut offset = 0;
-    for (index, field) in input.splitn(10, '$').enumerate() {
-        if index >= 10 {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                offset,
-                "expected 10 fields separated by `$`",
-            ));
-        }
-        fields.push((field, offset));
-        offset += field.len() + 1;
+/// Reads the CRC, which some converters write as a signed number.
+fn crc(fields: &mut FieldReader) -> Result<u32, ParseError> {
+    let text = fields.text("CRC")?;
+    let signed = text
+        .strip_prefix('-')
+        .and_then(|_| text.parse::<i32>().ok())
+        .map(|crc| crc as u32);
+    match signed {
+        Some(crc) => Ok(crc),
+        None => crate::parse::decimal(text, fields.offset(), "CRC"),
     }
-    if fields.len() != 10 {
-        return Err(parse::error(
-            ParseErrorKind::InvalidLength,
-            input.len(),
-            "expected 10 fields separated by `$`",
-        ));
-    }
-    Ok(fields)
 }
 
 impl Parse for SevenZip {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
+        let mut fields = FieldReader::new(input, TAG, '$')?;
+        let data_type = fields.decimal("data type")?;
+        let cycles_power = fields.decimal_max("cycle power", MAX_CYCLES_POWER)?;
+        if cycles_power == 0 {
+            return Err(fields.error(
+                ParseErrorKind::InvalidLength,
+                "cycle power must be at least 1",
+            ));
         }
-        let rest = parse::strip_prefix(input, "$7z$", 0)?;
-        let fields = split_tail(rest)?;
-        fn number(value: &str, offset: usize, name: &str) -> Result<u32, ParseError> {
-            value.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    offset,
-                    format!("invalid 7-Zip {name}"),
-                )
-            })
+        let salt_len = fields.decimal_max("salt length", 16)? as usize;
+        let mut salt = fields.hex("salt", 16)?;
+        // Old versions of 7z2john write text for an empty salt.
+        if salt_len == 0 {
+            salt.clear();
+        } else if salt.len() != salt_len {
+            return Err(fields.error(
+                ParseErrorKind::InvalidLength,
+                format!("salt is {} bytes, not {salt_len}", salt.len()),
+            ));
         }
-        fn small(value: &str, offset: usize, name: &str) -> Result<u8, ParseError> {
-            u8::try_from(number(value, offset, name)?).map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    offset,
-                    format!("invalid 7-Zip {name}"),
-                )
-            })
+        let iv_size = fields.decimal_max("IV length", 16)? as u8;
+        let iv: [u8; 16] = fields.hex_array("IV")?;
+        if iv[usize::from(iv_size)..].iter().any(|byte| *byte != 0) {
+            return Err(fields.error(
+                ParseErrorKind::InvalidLength,
+                "IV is longer than its length",
+            ));
         }
-
-        Ok(Self {
-            data_type: small(fields[0].0, fields[0].1, "data type")?,
-            cycles_power: small(fields[1].0, fields[1].1, "cycle power")?,
-            salt_size: small(fields[2].0, fields[2].1, "salt size")?,
-            salt: fields[3].0.to_owned(),
-            iv_size: small(fields[4].0, fields[4].1, "iv size")?,
-            iv: fields[5].0.to_owned(),
-            crc: number(fields[6].0, fields[6].1, "crc")?,
-            data_size: number(fields[7].0, fields[7].1, "data size")?,
-            unpacked_size: number(fields[8].0, fields[8].1, "unpacked size")?,
-            data: fields[9].0.to_owned(),
-        })
+        let crc = crc(&mut fields)?;
+        let data_len: usize = fields.decimal("data length")?;
+        let unpacked_size = fields.decimal("unpacked size")?;
+        let mut value = Self {
+            data_type,
+            cycles_power: cycles_power as u8,
+            salt,
+            iv_size,
+            iv,
+            crc,
+            data: fields.hex_of_length("data", data_len, usize::MAX)?,
+            unpacked_size,
+            crc_length: None,
+            coder_attributes: None,
+            filter_attributes: None,
+        };
+        if !matches!(data_type, 0 | TRUNCATED) {
+            value.crc_length = Some(fields.decimal("CRC length")?);
+            if !fields.is_done() {
+                value.coder_attributes = Some(fields.hex("coder attributes", 16)?);
+            }
+            if !fields.is_done() {
+                value.filter_attributes = Some(fields.hex("filter attributes", 16)?);
+            }
+            let expected = match data_type & 0x0f {
+                LZMA1 => Some(5),
+                LZMA2 => Some(1),
+                _ => None,
+            };
+            let length = value.coder_attributes.as_ref().map_or(0, Vec::len);
+            if expected.is_some_and(|expected| expected != length) {
+                return Err(fields.error(
+                    ParseErrorKind::InvalidLength,
+                    "coder attributes do not suit the compression",
+                ));
+            }
+        }
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for SevenZip {
-    fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!(
-            "$7z${}${}${}${}${}${}${}${}${}${}",
+    fn render_value(&self, opts: &RenderOptions) -> String {
+        // John checks the padding of 8-byte IVs only.
+        let iv_size = match (opts.tool, self.iv_size) {
+            (Tool::John, size) if size != 8 => 16,
+            (_, size) => size,
+        };
+        let mut line = format!(
+            "{TAG}{}${}${}${}${}${}${}${}${}${}",
             self.data_type,
             self.cycles_power,
-            self.salt_size,
-            self.salt,
-            self.iv_size,
-            self.iv,
+            self.salt.len(),
+            crate::format::hex(&self.salt),
+            iv_size,
+            crate::format::hex(self.iv),
             self.crc,
-            self.data_size,
+            self.data.len(),
             self.unpacked_size,
-            self.data
-        )
+            crate::format::hex(&self.data)
+        );
+        if let Some(length) = self.crc_length {
+            line.push_str(&format!("${length}"));
+        }
+        for attributes in [&self.coder_attributes, &self.filter_attributes]
+            .into_iter()
+            .flatten()
+        {
+            line.push('$');
+            line.push_str(&crate::format::hex(attributes));
+        }
+        line
     }
 }

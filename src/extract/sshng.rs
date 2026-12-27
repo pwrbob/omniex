@@ -181,9 +181,13 @@ fn new_format(data: &[u8]) -> Result<Option<Sshng>, ExtractError> {
 
     Ok(Some(Sshng {
         cipher,
-        iv: salt.to_vec(),
+        salt: salt.to_vec(),
         data: data.to_vec(),
-        extra: format!("{rounds}${ciphertext_offset}"),
+        rounds: Some(rounds),
+        ciphertext_offset: Some(
+            u32::try_from(ciphertext_offset)
+                .map_err(|_| ExtractError::Invalid("OpenSSH offset is too large".to_owned()))?,
+        ),
     }))
 }
 
@@ -234,9 +238,10 @@ fn legacy_format(block: &PemBlock) -> Result<Option<Sshng>, ExtractError> {
     }
     Ok(Some(Sshng {
         cipher,
-        iv,
+        salt: iv,
         data,
-        extra: String::new(),
+        rounds: None,
+        ciphertext_offset: None,
     }))
 }
 

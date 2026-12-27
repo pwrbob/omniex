@@ -1,7 +1,8 @@
 //! KeePass KDBX v4 database extraction.
 
+use super::keepass::{array, key_file};
 use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe};
-use crate::types::Keepass4;
+use crate::types::{KDF_AES, KDF_ARGON2D, KDF_ARGON2ID, Keepass4};
 use crate::{HashType, HashValue};
 
 const SIGNATURE_PRIMARY: u32 = 0x9AA2_D903;
@@ -245,31 +246,24 @@ fn parse(artifact: &Artifact) -> Result<Keepass4, ExtractError> {
     cursor.bytes(32)?;
     let header_hmac = cursor.bytes(32)?;
 
+    let kdf_id = [KDF_AES, KDF_ARGON2D, KDF_ARGON2ID]
+        .into_iter()
+        .find(|id| kdf.uuid.starts_with(id))
+        .ok_or_else(|| ExtractError::Unsupported("unknown KeePass KDF".to_owned()))?;
     Ok(Keepass4 {
-        version: 4,
         iterations: u32::try_from(kdf.iterations).map_err(|_| {
             ExtractError::Invalid("KeePass KDF iterations are too large".to_owned())
         })?,
-        kdf_uuid: crate::format::hex(&kdf.uuid[..4]),
+        kdf_id,
         memory: kdf.memory,
-        kdf_version: u8::try_from(kdf.version)
-            .map_err(|_| ExtractError::Invalid("invalid KeePass KDF version".to_owned()))?,
-        parallelism: u8::try_from(kdf.parallelism)
-            .map_err(|_| ExtractError::Invalid("invalid KeePass KDF parallelism".to_owned()))?,
-        master_seed: crate::format::hex(&master_seed),
-        salt: crate::format::hex(&kdf.seed),
-        header: crate::format::hex(&header),
-        digest: header_hmac
-            .as_slice()
-            .try_into()
-            .map_err(|_| ExtractError::Invalid("invalid KeePass header HMAC".to_owned()))?,
-        keyfile: keyfile(artifact)?,
+        kdf_version: kdf.version,
+        parallelism: kdf.parallelism,
+        master_seed: array(&master_seed, "master seed")?,
+        salt: array(&kdf.seed, "KDF salt")?,
+        header,
+        digest: array(&header_hmac, "header HMAC")?,
+        key_file: key_file(artifact, true)?,
     })
-}
-
-fn keyfile(artifact: &Artifact) -> Result<String, ExtractError> {
-    let suffix = super::keepass::keyfile_suffix(artifact, true)?;
-    Ok(suffix.strip_prefix('*').unwrap_or_default().to_owned())
 }
 
 const COMPANIONS: &[CompanionSpec] = &[CompanionSpec::optional(

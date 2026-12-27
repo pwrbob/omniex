@@ -1,34 +1,25 @@
-//! Password-protected PDF documents, rendered as
-//! `$pdf$*<version>*<revision>*<key length>*<permissions>*<encrypt metadata>*<salt>*<data>`.
+//! PDF encryption dictionaries, rendered as a `$pdf$` field sequence.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::parse::{self, FieldReader};
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
-/// Canonicalizes a PDF `/P` value to its signed 32-bit form.
-///
-/// PDFs encode the permission flags as a signed integer, but some producers
-/// write the unsigned two's-complement value.
-#[must_use]
-pub(crate) fn signed_permissions(value: i64) -> Option<i32> {
-    i32::try_from(value)
-        .ok()
-        .or_else(|| u32::try_from(value).ok().map(|value| value as i32))
-}
-
-/// Password-protected PDF documents.
+/// Password-protected PDF document.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "PDF",
     slug = "pdf",
-    hashcat = [10400, 10410, 10420, 10500, 10510, 10600, 10700, 25400], john = ["PDF"],
+    hashcat = [10400, 10410, 10420, 10500, 10510, 10600, 10700, 25400],
+    john = ["PDF"],
     modes_fn = pdf_modes,
 )]
 pub struct Pdf {
-    /// Encryption version
+    /// Encryption version (V)
     #[field(role = other, encoding = decimal)]
     pub version: u8,
 
-    /// Encryption revision
+    /// Security handler revision (R)
     #[field(role = other, encoding = decimal)]
     pub revision: u8,
 
@@ -36,124 +27,145 @@ pub struct Pdf {
     #[field(role = other, encoding = decimal)]
     pub key_length: u32,
 
-    /// Permission flags
-    #[field(role = other, encoding = ascii)]
-    pub permissions: String,
+    /// Permission flags (P)
+    #[field(role = other, encoding = decimal)]
+    pub permissions: i32,
 
-    /// Encrypt-metadata flag
-    #[field(role = other, encoding = ascii)]
-    pub encrypt_metadata: String,
+    /// Whether metadata is encrypted (0 or 1)
+    #[field(role = other, encoding = decimal)]
+    pub encrypt_metadata: u8,
 
-    /// Hexadecimal salt
-    #[field(role = salt, encoding = ascii)]
-    pub salt: String,
+    /// First document ID (at most 128 bytes)
+    #[field(role = salt, encoding = hex)]
+    pub document_id: Vec<u8>,
 
-    /// Remaining length-prefixed data
-    #[field(role = other, encoding = ascii)]
-    pub data: String,
+    /// User password check value (U)
+    #[field(role = digest, encoding = hex)]
+    pub user_key: Vec<u8>,
 
-    /// Collider RC4 key (may be empty)
-    #[field(role = key, encoding = ascii)]
-    pub rc4_key: String,
+    /// Owner password check value (O)
+    #[field(role = salt, encoding = hex)]
+    pub owner_key: Vec<u8>,
+
+    /// File key for the owner (OE, version 5 only)
+    #[field(role = ciphertext, encoding = hex)]
+    pub owner_encryption: Option<Vec<u8>>,
+
+    /// File key for the user (UE, version 5 only)
+    #[field(role = ciphertext, encoding = hex)]
+    pub user_encryption: Option<Vec<u8>>,
+
+    /// Recovered 40-bit RC4 key (optional)
+    #[field(role = key, encoding = hex)]
+    pub rc4_key: Option<[u8; 5]>,
 }
 
-pub fn pdf_modes(value: &Pdf) -> Vec<crate::Mode> {
-    let mut modes = match (value.version, value.revision) {
-        (1, 2) if value.rc4_key.is_empty() => {
-            vec![crate::Mode::Hashcat(10400), crate::Mode::Hashcat(10410)]
-        }
-        (1, 2) => vec![crate::Mode::Hashcat(10420)],
-        (1, 3) => vec![crate::Mode::Hashcat(10510)],
-        (2, 3) => vec![crate::Mode::Hashcat(10500), crate::Mode::Hashcat(25400)],
-        (5, 5) => vec![crate::Mode::Hashcat(10600)],
-        (5, 6) => vec![crate::Mode::Hashcat(10700)],
-        _ => Vec::new(),
+const TAG: &str = "$pdf$";
+const MAX_ID: usize = 128;
+const MAX_KEY: usize = 128;
+const HASHCAT_MIN_USER_KEY: usize = 40;
+
+/// Normalizes a permission value, which PDF writers store as a signed or as
+/// an unsigned 32-bit number.
+pub(crate) fn signed_permissions(value: i64) -> Option<i32> {
+    i32::try_from(value)
+        .ok()
+        .or_else(|| u32::try_from(value).ok().map(|value| value as i32))
+}
+
+pub fn pdf_modes(value: &Pdf) -> Vec<Mode> {
+    let id = value.document_id.len();
+    let keys = value.user_key.len() == 32 && value.owner_key.len() == 32;
+    let hashcat: &[u32] = match (value.version, value.revision, value.key_length) {
+        (1 | 2, 2, 40) if keys && id == 16 => match value.rc4_key {
+            Some(_) => &[10420],
+            None => &[10400, 10410],
+        },
+        (1 | 2, 3, 40) | (4, 4, 40) if keys && matches!(id, 0 | 16 | 32) => &[10510],
+        (2, 3, 128) | (4, 4, 128) if keys && matches!(id, 16 | 32) => &[10500, 25400],
+        (2, 3, 128) | (4, 4, 128) if keys && id == 0 => &[10500],
+        (5, 5, 256) if value.user_key.len() >= HASHCAT_MIN_USER_KEY => &[10600],
+        (5, 6, 256) if value.user_key.len() >= HASHCAT_MIN_USER_KEY => &[10700],
+        _ => &[],
     };
-    modes.extend(Pdf::DESCRIPTOR.john_modes());
+    let mut modes: Vec<Mode> = hashcat.iter().copied().map(Mode::Hashcat).collect();
+    if value.rc4_key.is_none() {
+        modes.extend(Pdf::DESCRIPTOR.john_modes());
+    }
     modes
 }
 
 impl Parse for Pdf {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$pdf$", 0)?;
-        let mut fields = rest.splitn(7, '*');
-        let mut next = |base: usize, name: &str| -> Result<(&str, usize), ParseError> {
-            fields.next().map(|value| (value, base)).ok_or_else(|| {
-                parse::error(
-                    ParseErrorKind::InvalidLength,
-                    5,
-                    format!("missing PDF {name} field"),
-                )
-            })
+        let (line, rc4_key) = match input.rsplit_once(':') {
+            Some((line, key)) => (
+                line,
+                Some(parse::decode_hex_field(key, line.len() + 1, "RC4 key")?),
+            ),
+            None => (input, None),
         };
-
-        let (version, _) = next(5, "version")?;
-        let (revision, _) = next(7, "revision")?;
-        let (key_length, key_length_offset) = next(9, "key length")?;
-        let (permissions, _) = next(11, "permissions")?;
-        let (encrypt_metadata, _) = next(13, "encrypt metadata")?;
-        let (salt, _) = next(15, "salt")?;
-        let (data, _) = next(17, "data")?;
-        let (data, rc4_key) = data.split_once(':').unwrap_or((data, ""));
-
-        let version = version.parse::<u8>().map_err(|_| {
-            parse::error(ParseErrorKind::InvalidCharacter, 5, "invalid PDF version")
-        })?;
-        let revision = revision.parse::<u8>().map_err(|_| {
-            parse::error(ParseErrorKind::InvalidCharacter, 7, "invalid PDF revision")
-        })?;
-        let key_length = key_length.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                key_length_offset,
-                "invalid PDF key length",
-            )
-        })?;
-        let permissions = permissions
-            .parse::<i64>()
+        let mut fields = FieldReader::new(line, TAG, '*')?;
+        let version = fields.decimal("version")?;
+        let revision = fields.decimal("revision")?;
+        let key_length = fields.decimal_max("key length", 256)?;
+        if key_length < 40 || !key_length.is_multiple_of(4) {
+            return Err(fields.error(
+                ParseErrorKind::InvalidLength,
+                "key length must be 40 to 256 bits in whole 4-bit steps",
+            ));
+        }
+        let permissions = fields
+            .text("permissions")?
+            .parse()
             .ok()
             .and_then(signed_permissions)
-            .ok_or_else(|| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    11,
-                    "invalid PDF permissions",
-                )
-            })?;
-
-        Ok(Self {
+            .ok_or_else(|| fields.error(ParseErrorKind::InvalidCharacter, "invalid permissions"))?;
+        let encrypt_metadata = fields.decimal_max("metadata flag", 1)? as u8;
+        let mut value = Self {
             version,
             revision,
             key_length,
-            permissions: permissions.to_string(),
-            encrypt_metadata: encrypt_metadata.to_owned(),
-            salt: salt.to_owned(),
-            data: data.to_owned(),
-            rc4_key: rc4_key.to_owned(),
-        })
+            permissions,
+            encrypt_metadata,
+            document_id: fields.sized_hex("document ID", MAX_ID)?,
+            user_key: fields.sized_hex("user key", MAX_KEY)?,
+            owner_key: fields.sized_hex("owner key", MAX_KEY)?,
+            owner_encryption: None,
+            user_encryption: None,
+            rc4_key,
+        };
+        if !fields.is_done() {
+            value.user_encryption = Some(fields.sized_hex("user file key", MAX_KEY)?);
+            value.owner_encryption = Some(fields.sized_hex("owner file key", MAX_KEY)?);
+        }
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for Pdf {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        let mut value = format!(
-            "$pdf${}*{}*{}*{}*{}*{}*{}",
+        let sized = |bytes: &[u8]| format!("*{}*{}", bytes.len(), crate::format::hex(bytes));
+        let mut line = format!(
+            "{TAG}{}*{}*{}*{}*{}{}{}{}",
             self.version,
             self.revision,
             self.key_length,
             self.permissions,
             self.encrypt_metadata,
-            self.salt,
-            self.data
+            sized(&self.document_id),
+            sized(&self.user_key),
+            sized(&self.owner_key)
         );
-        if !self.rc4_key.is_empty() {
-            value.push(':');
-            value.push_str(&self.rc4_key);
+        if let (Some(owner), Some(user)) = (&self.owner_encryption, &self.user_encryption) {
+            line.push_str(&sized(user));
+            line.push_str(&sized(owner));
         }
-        value
+        if let Some(key) = self.rc4_key {
+            line.push(':');
+            line.push_str(&crate::format::hex(key));
+        }
+        line
     }
 }
 

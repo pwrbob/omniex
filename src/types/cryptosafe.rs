@@ -1,50 +1,47 @@
-//! cryptoSafe hashes, rendered as `$cryptosafe$<version>$<payload>`.
+//! CryptoSafe vaults, rendered as `$cryptosafe$1$<vault>`.
 
 use crate::parse;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
-/// cryptoSafe hashes.
+/// CryptoSafe vault (AES-256-CBC).
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "cryptoSafe", slug = "cryptosafe", hashcat = [], john = ["cryptoSafe"])]
+#[hash(
+    name = "cryptoSafe",
+    slug = "cryptosafe",
+    hashcat = [],
+    john = ["cryptoSafe"],
+)]
 pub struct Cryptosafe {
-    /// Format version
-    #[field(role = other, encoding = decimal)]
-    pub version: u8,
-
-    /// Encoded payload
-    #[field(role = ciphertext, encoding = ascii)]
-    pub payload: String,
+    /// Encrypted vault (whole blocks, at least 32 bytes)
+    #[field(role = ciphertext, encoding = base64)]
+    pub data: Vec<u8>,
 }
+
+const TAG: &str = "$cryptosafe$1$";
 
 impl Parse for Cryptosafe {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        let rest = parse::strip_prefix(input, "$cryptosafe$", 0)?;
-        let (version, payload, payload_offset) = parse::split_once(rest, '$', 12)?;
-        if payload.is_empty() {
+        let (text, base) = match input.strip_prefix(TAG) {
+            Some(text) => (text, TAG.len()),
+            None => (input, 0),
+        };
+        let data = parse::decode_base64(text, base)?;
+        if data.len() < 32 || !data.len().is_multiple_of(16) {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
-                payload_offset,
-                "missing cryptoSafe payload",
+                base,
+                "vault must be whole 16-byte blocks, at least two",
             ));
         }
-        Ok(Self {
-            version: version.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    12,
-                    "invalid cryptoSafe version",
-                )
-            })?,
-            payload: payload.to_owned(),
-        })
+        Ok(Self { data })
     }
 }
 
 impl Render for Cryptosafe {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!("$cryptosafe${}${}", self.version, self.payload)
+        format!("{TAG}{}", crate::format::base64(&self.data))
     }
 }

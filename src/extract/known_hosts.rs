@@ -2,29 +2,15 @@
 
 use std::str;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
-
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::KnownHosts;
-use crate::{HashType, HashValue};
+use crate::{HashType, HashValue, Parse, ParseOptions};
 
 pub struct KnownHostsExtractor;
 
-fn decode_20(value: &str) -> bool {
-    STANDARD
-        .decode(value)
-        .is_ok_and(|decoded| decoded.len() == 20)
-}
-
-fn hashed_entry(line: &str) -> Option<(&str, &str)> {
+fn hashed_entry(line: &str) -> Option<KnownHosts> {
     let token = line.trim().split_ascii_whitespace().next()?;
-    let rest = token.strip_prefix("|1|")?;
-    let (salt, digest) = rest.split_once('|')?;
-    if !decode_20(salt) || !decode_20(digest) {
-        return None;
-    }
-    Some((salt, digest))
+    KnownHosts::parse(&format!("$known_hosts${token}"), &ParseOptions::default()).ok()
 }
 
 impl Extractor for KnownHostsExtractor {
@@ -61,11 +47,8 @@ impl Extractor for KnownHostsExtractor {
 
         let mut hashes = Vec::new();
         for line in text.lines() {
-            if let Some((salt, digest)) = hashed_entry(line) {
-                hashes.push(Box::new(KnownHosts {
-                    salt: salt.to_owned(),
-                    digest: digest.to_owned(),
-                }) as Box<dyn HashValue>);
+            if let Some(hash) = hashed_entry(line) {
+                hashes.push(Box::new(hash) as Box<dyn HashValue>);
             }
         }
 

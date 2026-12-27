@@ -1,7 +1,5 @@
 //! PDF Standard security handler extraction.
 
-use std::collections::HashSet;
-
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt};
 use crate::types::Pdf;
 use crate::{HashType, HashValue};
@@ -452,6 +450,9 @@ fn crypt_filter_length(entries: &[(Vec<u8>, Value)]) -> Option<i64> {
     Some(if length <= 32 { length * 8 } else { length })
 }
 
+/// Longest document ID or key value the tools read.
+const MAX_VALUE: usize = 128;
+
 fn convert_dictionary(entries: &[(Vec<u8>, Value)], id: &[u8]) -> Result<Pdf, ExtractError> {
     let version = required_integer(entries, b"V")?;
     let revision = required_integer(entries, b"R")?;
@@ -488,47 +489,53 @@ fn convert_dictionary(entries: &[(Vec<u8>, Value)], id: &[u8]) -> Result<Pdf, Ex
         ));
     }
 
-    let mut data = format!(
-        "{}*{}*{}*{}*{}",
-        crate::format::hex(id),
-        user.len(),
-        crate::format::hex(&user),
-        owner.len(),
-        crate::format::hex(&owner)
-    );
-
+    let (mut user_encryption, mut owner_encryption) = (None, None);
     if revision >= 5 {
-        let user_encryption = required_bytes(entries, b"UE")?;
-        let owner_encryption = required_bytes(entries, b"OE")?;
-        if user_encryption.is_empty() || owner_encryption.is_empty() {
+        let user_key = required_bytes(entries, b"UE")?;
+        let owner_key = required_bytes(entries, b"OE")?;
+        if user_key.is_empty() || owner_key.is_empty() {
             return Err(ExtractError::Invalid(
                 "PDF encryption dictionary has an empty key value".to_owned(),
             ));
         }
-        data.push_str(&format!(
-            "*{}*{}*{}*{}",
-            user_encryption.len(),
-            crate::format::hex(&user_encryption),
-            owner_encryption.len(),
-            crate::format::hex(&owner_encryption)
-        ));
+        user_encryption = Some(user_key);
+        owner_encryption = Some(owner_key);
     }
 
-    Ok(Pdf {
+    let pdf = Pdf {
         version: u8::try_from(version)
             .map_err(|_| ExtractError::Invalid("invalid PDF version".to_owned()))?,
         revision: u8::try_from(revision)
             .map_err(|_| ExtractError::Invalid("invalid PDF revision".to_owned()))?,
         key_length: u32::try_from(key_length)
             .map_err(|_| ExtractError::Invalid("invalid PDF key length".to_owned()))?,
-        permissions: crate::types::signed_permissions(permissions)
-            .ok_or_else(|| ExtractError::Invalid(format!("invalid PDF permissions {permissions}")))?
-            .to_string(),
-        encrypt_metadata: u8::from(encrypt_metadata).to_string(),
-        salt: id.len().to_string(),
-        data,
-        rc4_key: String::new(),
-    })
+        permissions: crate::types::signed_permissions(permissions).ok_or_else(|| {
+            ExtractError::Invalid(format!("invalid PDF permissions {permissions}"))
+        })?,
+        encrypt_metadata: u8::from(encrypt_metadata),
+        document_id: id.to_vec(),
+        user_key: user,
+        owner_key: owner,
+        user_encryption,
+        owner_encryption,
+        rc4_key: None,
+    };
+    let too_long = [
+        Some(&pdf.document_id),
+        Some(&pdf.user_key),
+        Some(&pdf.owner_key),
+        pdf.user_encryption.as_ref(),
+        pdf.owner_encryption.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|value| value.len() > MAX_VALUE);
+    if too_long {
+        return Err(ExtractError::Unsupported(format!(
+            "a PDF encryption value is over {MAX_VALUE} bytes"
+        )));
+    }
+    Ok(pdf)
 }
 
 /// How much of each end of a large PDF the probe reads. The trailer and
@@ -602,7 +609,6 @@ fn parse_data(data: &[u8]) -> Result<Vec<Pdf>, ExtractError> {
     let id = document_id(data)
         .ok_or_else(|| ExtractError::Invalid("PDF trailer has no document ID".to_owned()))?;
 
-    let mut seen = HashSet::new();
     let mut hashes = Vec::new();
     let mut first_error = None;
     for entries in standard {
@@ -614,8 +620,7 @@ fn parse_data(data: &[u8]) -> Result<Vec<Pdf>, ExtractError> {
         }
         match convert_dictionary(entries, &id) {
             Ok(hash) => {
-                let key = value_key(&hash);
-                if seen.insert(key) {
+                if !hashes.contains(&hash) {
                     hashes.push(hash);
                 }
             }
@@ -636,19 +641,6 @@ fn parse_data(data: &[u8]) -> Result<Vec<Pdf>, ExtractError> {
         }));
     }
     Ok(hashes)
-}
-
-fn value_key(hash: &Pdf) -> String {
-    format!(
-        "{}:{}:{}:{}:{}:{}:{}",
-        hash.version,
-        hash.revision,
-        hash.key_length,
-        hash.permissions,
-        hash.encrypt_metadata,
-        hash.salt,
-        hash.data
-    )
 }
 
 impl Extractor for PdfExtractor {

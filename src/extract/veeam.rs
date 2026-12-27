@@ -69,10 +69,12 @@ fn extract(artifact: &Artifact) -> Result<Vec<Veeam>, ExtractError> {
         let data_start = digest_start + DIGEST;
         let mut digest = [0u8; DIGEST];
         digest.copy_from_slice(&record[digest_start..data_start]);
+        let mut salt = [0; 64];
+        salt.copy_from_slice(&record[data_start..]);
         hashes.push(Veeam {
-            data: crate::format::hex(&record[data_start..]),
+            salt,
             iterations: ITERATIONS,
-            digest,
+            ciphertext: digest,
         });
     }
     if hashes.is_empty() {

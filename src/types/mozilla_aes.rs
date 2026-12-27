@@ -1,9 +1,12 @@
-//! Mozilla AES, rendered as `$mozilla$*<cipher>*<salt>*<iv>*<iterations>*<iv2>*<digest>`.
+//! Mozilla `key4.db` master passwords, rendered as
+//! `$mozilla$*AES*<global salt>*<entry salt>*<iterations>*<IV>*<ciphertext>`.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::parse::FieldReader;
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
-/// Mozilla AES hashes.
+/// Mozilla `key4.db` master password (PBKDF2-HMAC-SHA256, AES-256-CBC).
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "Mozilla AES",
@@ -12,73 +15,69 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     modes_fn = mozilla_aes_modes,
 )]
 pub struct MozillaAes {
-    /// Cipher name
-    #[field(role = other, encoding = ascii)]
-    pub cipher: String,
+    /// Global salt (20 bytes, or 48 with SHA384)
+    #[field(role = salt, encoding = hex)]
+    pub global_salt: Vec<u8>,
 
-    /// Hexadecimal global salt
-    #[field(role = salt, encoding = ascii)]
-    pub salt: String,
-
-    /// IV or entry salt (hex)
-    #[field(role = salt, encoding = ascii)]
-    pub entry_salt: String,
+    /// 32-byte entry salt
+    #[field(role = salt, encoding = hex)]
+    pub entry_salt: [u8; 32],
 
     /// Iteration count
     #[field(role = iterations, encoding = decimal)]
     pub iterations: u32,
 
-    /// Hexadecimal IV
-    #[field(role = iv, encoding = ascii)]
-    pub iv: String,
+    /// 16-byte IV
+    #[field(role = iv, encoding = hex)]
+    pub iv: [u8; 16],
 
-    /// Digest
-    #[field(role = digest, encoding = hex)]
-    pub digest: Vec<u8>,
+    /// Encrypted check value
+    #[field(role = ciphertext, encoding = hex)]
+    pub ciphertext: [u8; 16],
 }
 
-pub fn mozilla_aes_modes(value: &MozillaAes) -> Vec<crate::Mode> {
-    if value.salt.len() == 96 {
-        vec![crate::Mode::Hashcat(26150)]
-    } else {
-        vec![crate::Mode::Hashcat(26100)]
-    }
+const TAG: &str = "$mozilla$*AES*";
+const SHA1_SALT: usize = 20;
+const SHA384_SALT: usize = 48;
+
+fn mozilla_aes_modes(value: &MozillaAes) -> Vec<Mode> {
+    vec![match value.global_salt.len() {
+        SHA384_SALT => Mode::Hashcat(26150),
+        _ => Mode::Hashcat(26100),
+    }]
 }
 
 impl Parse for MozillaAes {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
+        let mut fields = FieldReader::new(input, TAG, '*')?;
+        let global_salt = fields.hex("global salt", SHA384_SALT)?;
+        if !matches!(global_salt.len(), SHA1_SALT | SHA384_SALT) {
+            return Err(fields.error(
+                ParseErrorKind::InvalidLength,
+                "global salt must be 20 or 48 bytes",
+            ));
         }
-        let rest = parse::strip_prefix(input, "$mozilla$*", 0)?;
-        let fields = parse::split_fields(rest, '*', 6)?;
-        Ok(Self {
-            cipher: fields[0].0.to_owned(),
-            salt: fields[1].0.to_owned(),
-            entry_salt: fields[2].0.to_owned(),
-            iterations: fields[3].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[3].1,
-                    "invalid Mozilla iteration count",
-                )
-            })?,
-            iv: fields[4].0.to_owned(),
-            digest: parse::decode_hex(fields[5].0, fields[5].1)?,
-        })
+        let value = Self {
+            global_salt,
+            entry_salt: fields.hex_array("entry salt")?,
+            iterations: fields.iterations()?,
+            iv: fields.hex_array("IV")?,
+            ciphertext: fields.hex_array("ciphertext")?,
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for MozillaAes {
     fn render_value(&self, _opts: &RenderOptions) -> String {
         format!(
-            "$mozilla$*{}*{}*{}*{}*{}*{}",
-            self.cipher,
-            self.salt,
-            self.entry_salt,
+            "{TAG}{}*{}*{}*{}*{}",
+            crate::format::hex(&self.global_salt),
+            crate::format::hex(self.entry_salt),
             self.iterations,
-            self.iv,
-            crate::format::hex(&self.digest)
+            crate::format::hex(self.iv),
+            crate::format::hex(self.ciphertext)
         )
     }
 }

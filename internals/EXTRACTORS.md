@@ -189,7 +189,7 @@ This file documents the extractors currently registered in
 - Plain hash lists also cover `edon-r-512`, `fugue`, `groestl`, `hamsi`, `jh`, `luffa`, `shabal`, `shavite3`, and `simd`.
 - `bestcrypt` - BestCrypt containers in the hashcat serialization.
 - `bestcrypt-container` - Jetico BestCrypt containers (`.jbc`) with key generator 5, as bestcrypt2john reads them.
-- `encdv` - ENCDataVault key and vault containers.
+- `encdatavault-md5`, `encdatavault-pbkdf2` - ENCDataVault key and vault containers.
 - `keystore` - Java KeyStore container passwords.
 - `strip` - STRIP database password verifiers.
 - `o5logon` - Oracle O5LOGON authentication exchanges from TNS captures.

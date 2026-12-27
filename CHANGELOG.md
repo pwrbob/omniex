@@ -7,6 +7,38 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- The remaining types whose binary values were hex or base64 text now hold
+  bytes: SSH keys, SNMPv3, SolarWinds, 1Password mobile, RC4, Terra,
+  `known_hosts`, NetWitness, MySQL `$A$`, and the passlib and NetIQ SSPR
+  PBKDF2 types. `scryptcrypt` shows its cost parameters and converts to
+  John's `scrypt`. SNMPv3 digests longer than 12 bytes and SolarWinds v2,
+  which John does not load, are no longer offered to it.
+- 7-Zip, WinZip, SecureZIP and Mozilla `key4.db` hashes hold typed fields. A
+  7-Zip IV that is not 8 or 16 bytes is written with its padding for John,
+  which refused it. 7-Zip folders with several compressors or filters are
+  reported as unsupported; their lines could not be loaded.
+- PDF: version 4 documents (128-bit AES or RC4 crypt filters) are offered to
+  hashcat 10500 and 25400, which load them; they had only a John format. Key
+  length and document ID size are taken into account too, so hashcat is no
+  longer given documents it refuses.
+- KeePass: KeePass 1 databases are offered to hashcat 13400 and 29700. PDF,
+  KeePass 2 to 4 and OpenDocument hashes hold every value, such as the key
+  file digest, in its own field.
+- ENCDataVault: hashcat's `encdv` is merged into `encdatavault-md5` and
+  `encdatavault-pbkdf2`, which now convert between the tools. Each has its
+  own extractor; a vault with an `enckey.dat` is of the PBKDF2 type.
+- KWallet, OpenBSD softraid, iTunes backups, Electrum, JWT, Flask and
+  Mojolicious cookies, Veeam, SecureCRT and iClass hold typed fields. The
+  hashcat mode of a softraid volume follows its key derivation; it was taken
+  from the iteration count, so a PBKDF2 volume with 16 rounds got the bcrypt
+  mode. Electrum and KWallet are offered only to the tools that load the
+  length of their data.
+- Partially typed John formats now hold every value in its own field and are
+  checked as John checks them: AFS, BlackBerry ES10, Clipperz, CryptoSafe,
+  HSRP, IPB2, Iterated-SHA1, Kerberos 4, `leet`, AH, keyed SHA1 packets,
+  Nuked-Klan, the Oracle logons, RAKP, SAP PSE, Signal, TCP MD5, VTP and
+  WoWSRP. RAKP offers only the format its digest belongs to. `net-md5` is
+  merged into `ospf-md5`, and hashcat is offered packets up to 256 bytes.
 - VirtualBox and VMware: `vdi` is merged into `virtualbox` and `vmx-keysafe`
   into `vmware-vmx`. Both convert John's line to hashcat's, and VirtualBox
   converts back too.

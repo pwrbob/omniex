@@ -1,40 +1,46 @@
-//! TCP-MD5 hashes, rendered as `$tcpmd5$<packet>$<digest>`.
+//! TCP MD5 signature option (RFC 2385), rendered as `$tcpmd5$<packet>$<digest>`.
 
-use crate::parse;
+use crate::parse::FieldReader;
 use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
-/// TCP-MD5 hashes.
+/// TCP MD5 signature option (RFC 2385).
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "TCP-MD5", slug = "tcp-md5", hashcat = [], john = ["tcp-md5"])]
+#[hash(
+    name = "TCP MD5 signature",
+    slug = "tcp-md5",
+    hashcat = [],
+    john = ["tcp-md5"],
+)]
 pub struct TcpMd5 {
-    /// Packet data
-    #[field(role = salt, encoding = ascii)]
-    pub packet: String,
+    /// Pseudo-header, header and data of the segment (at most 1500 bytes)
+    #[field(role = salt, encoding = hex)]
+    pub packet: Vec<u8>,
 
-    /// 16-byte digest
+    /// 16-byte MD5 digest
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 16],
 }
 
+const TAG: &str = "$tcpmd5$";
+const MAX_PACKET: usize = 1500;
+
 impl Parse for TcpMd5 {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$tcpmd5$", 0)?;
-        let (packet, digest, digest_offset) = parse::split_once(rest, '$', 9)?;
-        Ok(Self {
-            packet: packet.to_owned(),
-            digest: parse::decode_hex_field::<16>(digest, digest_offset, "digest")?,
-        })
+        let mut fields = FieldReader::new(input, TAG, '$')?;
+        let value = Self {
+            packet: fields.hex("packet", MAX_PACKET)?,
+            digest: fields.hex_array("digest")?,
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for TcpMd5 {
     fn render_value(&self, _opts: &RenderOptions) -> String {
         format!(
-            "$tcpmd5${}${}",
-            self.packet,
+            "{TAG}{}${}",
+            crate::format::hex(&self.packet),
             crate::format::hex(self.digest)
         )
     }
