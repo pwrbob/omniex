@@ -233,7 +233,7 @@ README badge counts checked lines in this file.
 
 - [x] WPA/WPA2 EAPOL handshakes (`wpa-pmkid`)
 - [x] WPA PMKID captures (`wpa-pmkid`)
-- [x] Legacy WPA handshakes (`wpa-pmkid`)
+- [x] Legacy WPA PMKID captures (`wpa-pmkid-legacy`)
 - [x] Kerberos AS-REP, etype 23 (`krb5asrep23`)
 - [x] Kerberos AS-REP, etype 17/18 (`krb5asrep-aes`)
 - [x] Kerberos TGS-REP, etype 23 (`krb5tgs23`)

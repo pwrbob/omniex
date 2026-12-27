@@ -26,7 +26,7 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 [`EXTRACTION.md`](EXTRACTION.md); hash type and mode coverage is enforced by the
 registry and its conformance vectors.
 
-- Over 500 hash types covering 720 hashcat modes and 293 John labels.
+- Over 480 hash types covering 720 hashcat modes and 293 John labels.
 - 235 extractors for 209 artifact formats, 184 of which recognise their input
   without being told the type.
 - 623 pinned external files across 65 formats extracted in CI from 23 upstream
@@ -840,8 +840,6 @@ checked against that command in CI.
 | `siemens-s7` | Siemens-S7 | - | `Siemens-S7` |
 | `streebog256crypt` | streebog256crypt | - | `streebog256crypt` |
 | `vmx-keysafe` | VMX keySafe | - | `vmx` |
-| `wpapsk` | wpapsk | - | `wpapsk` |
-| `wpapsk-pmk` | wpapsk-pmk | - | `wpapsk-pmk` |
 | `signal` | Signal | - | `Signal` |
 | `sl3` | SL3 | - | `SL3` |
 | `vtp` | VTP | - | `vtp` |
@@ -859,7 +857,7 @@ checked against that command in CI.
 | `ipmi2-rakp-md5` | IPMI2 RAKP HMAC-MD5 | 7350 | - |
 | `sap-bcode` | SAP CODVN B | 7700, 7701 | `sapb` |
 | `sap-passcode` | SAP CODVN F/G | 7800, 7801 | `sapg` |
-| `wpa-pmkid` | WPA-PMKID/EAPOL | 22000, 22001 | - |
+| `wpa-pmkid` | WPA-PMKID/EAPOL | 22000, 22001 | `wpapsk, wpapsk-pmk` |
 | `mediawiki-b` | MediaWiki B | 3711 | `MediaWiki` |
 | `md5-two-salts` | MD5 (two salts) | 3730, 31700, 32300, 33000 | - |
 | `iscsi-chap` | iSCSI CHAP | 4800 | - |

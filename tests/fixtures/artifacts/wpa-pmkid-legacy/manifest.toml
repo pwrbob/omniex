@@ -1,7 +1,8 @@
 type = "wpa-pmkid-legacy"
 e2e = false
-e2e_reason = "hashcat 8.0.0 rejects the synthetic PMKID serialization"
-generator = "synthetic IEEE 802.11 PMKID capture"
-notes = "Synthetic frames; no real handshake or access point."
+e2e_reason = "hashcat 8.0.0 refuses the deprecated mode 16800"
+generator = "tests/fixtures/generate_wpa_captures.py"
+password = "omniex-wpa"
+notes = "Synthetic frames with a PMKID computed from the password."
 artifact = "pmkid.pcap"
-hashcat = "0102030405060708090a0b0c0d0e0f10:001122334455:66778899aabb:746573742d6573736964"
+hashcat = "f5fa79add4b986a7eedd187cccf16f45:001122334455:66778899aabb:746573742d6573736964"

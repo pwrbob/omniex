@@ -7,6 +7,22 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- WPA: John's `wpapsk` and `wpapsk-pmk` types, which kept the handshake as
+  one string, are merged into `wpa-pmkid`. The type holds the PMKID or MIC,
+  both nonces, the EAPOL frame, the message pair and hashcat's three
+  fast-transition values as separate fields (`pmkid` is now `digest`, and
+  `kind` is a number), reads and writes John's `$WPAPSK$` and PMKID lines,
+  and so converts a handshake between the tools in both directions. John is
+  not offered fast-transition or HMAC-SHA256 PMKID records, frames over 256
+  bytes, or handshakes whose ESSID would break its line. `wpa-pmkid-legacy`
+  stays separate, because hashcat 16800 and 16801 read a different line.
+- The WPA extractor wrote handshakes that no tool could crack: the EAPOL frame
+  kept its MIC, which has to be zeroed before it is hashed. It now zeroes it.
+  Messages are paired by the replay counter rule of the four-way handshake,
+  with the latest earlier message when counters repeat, and only station
+  frames with a nonce and a key version of 1 to 3 are extracted, so records
+  built from message 3 or an empty message 4 are gone. Hidden-network beacons
+  no longer replace a known ESSID.
 - MSCHAPv2: `mschapv2-naive` is renamed `mschapv2` and holds the domain, user
   name, server challenge, NT response and peer challenge as separate fields
   instead of the whole line. The challenges were named the wrong way round

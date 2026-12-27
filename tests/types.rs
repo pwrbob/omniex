@@ -5,10 +5,11 @@ mod common;
 use common::{VECTORS, vector_for};
 use omniex::types::{
     ArubaSha1, Blake2b512, DjangoSha1, Episerver, Hmac, JuniperScreenos, LdapSha1, LdapSsha1,
-    MacosSha1, Md4, Md5Crypt, Mschapv2, Mssql2000, OracleSha1, Phpass, SaltedMd5,
+    MacosSha1, Md4, Md5Crypt, Mschapv2, Mssql2000, OracleSha1, Phpass, SaltedMd5, WpaPmkid,
 };
 use omniex::{
-    Mode, ModeCompat, Parse, ParseErrorKind, ParseOptions, Render, RenderOptions, registry,
+    Describe, Mode, ModeCompat, Parse, ParseErrorKind, ParseOptions, Render, RenderOptions, Tool,
+    registry,
 };
 
 #[test]
@@ -57,17 +58,6 @@ fn every_type_describes_every_field() {
         ("cisco-pix", &["crypt"]),
         ("cisco-asa", &["crypt", "salt"]),
         ("phps", &["salt", "digest"]),
-        (
-            "wpa-pmkid",
-            &[
-                "kind",
-                "pmkid",
-                "access_point",
-                "station",
-                "essid",
-                "extras",
-            ],
-        ),
         ("lm", &["digest"]),
         ("oracle-h", &["digest", "salt"]),
         ("bcrypt", &["prefix", "cost", "salt", "digest"]),
@@ -2209,8 +2199,6 @@ fn john_only_serialized_types_require_their_prefix() {
         ("siemens-s7", "$siemens-s7$"),
         ("streebog256crypt", "$gost12256hash$"),
         ("vmx-keysafe", "$vmx$"),
-        ("wpapsk", "$WPAPSK$"),
-        ("wpapsk-pmk", "$WPAPSK$"),
     ];
 
     for (slug, prefix) in cases {
@@ -3297,4 +3285,213 @@ fn netntlmv1_formats_follow_the_responses_present() {
         let value = registry::parse(descriptor, &line, &ParseOptions::default()).expect("parses");
         assert_eq!(value.modes(), expected, "`{line}`");
     }
+}
+
+const WPA_EAPOL: &str = include_str!("fixtures/artifacts/wpa-pmkid/eapol.hash");
+
+fn wpa(input: &str) -> Result<WpaPmkid, omniex::ParseError> {
+    WpaPmkid::parse(input.trim_end(), &ParseOptions::default())
+}
+
+fn wpa_line(value: &WpaPmkid, tool: Tool) -> String {
+    value
+        .render(&RenderOptions {
+            tool,
+            ..RenderOptions::default()
+        })
+        .unwrap()
+}
+
+fn is_john_wpa(value: &WpaPmkid) -> bool {
+    value.modes().contains(&Mode::John("wpapsk"))
+}
+
+/// The line with one `*` field replaced.
+fn wpa_with(line: &str, index: usize, field: &str) -> String {
+    let mut fields: Vec<&str> = line.trim_end().split('*').collect();
+    fields[index] = field;
+    fields.join("*")
+}
+
+#[test]
+fn wpa_handshake_converts_between_the_tools() {
+    let line = WPA_EAPOL.trim_end();
+    let value = wpa(line).unwrap();
+    assert_eq!(value.kind, 2);
+    assert_eq!(value.essid, b"test-essid");
+    assert_eq!(value.message_pair, Some(0));
+    let frame = value.eapol.as_deref().unwrap();
+    assert_eq!(value.station_nonce.unwrap(), frame[17..49]);
+    assert_eq!(frame[81..97], [0; 16]);
+
+    let john = wpa_line(&value, Tool::John);
+    assert!(john.starts_with("$WPAPSK$test-essid#"));
+    let back = wpa(&john).unwrap();
+    assert_eq!(back.message_pair, None);
+    assert_eq!(
+        back,
+        WpaPmkid {
+            message_pair: None,
+            ..value
+        }
+    );
+    // John does not record whether the replay counters matched.
+    assert_eq!(wpa_line(&back, Tool::Hashcat), wpa_with(line, 8, "80"));
+}
+
+#[test]
+fn wpa_nonce_field_holds_the_receivers_nonce() {
+    let mut frame = wpa(WPA_EAPOL).unwrap().eapol.unwrap();
+    frame[6] |= 0x80;
+    let line = wpa_with(WPA_EAPOL, 7, &omniex::format::hex(&frame));
+    let line = wpa_with(&line, 8, "03");
+    let value = wpa(&line).unwrap();
+    assert_eq!(value.access_point_nonce.unwrap(), frame[17..49]);
+    assert_eq!(wpa_line(&value, Tool::Hashcat), line);
+
+    let value = WpaPmkid {
+        access_point_nonce: Some([1; 32]),
+        ..value
+    };
+    assert!(!value.modes().contains(&Mode::Hashcat(22000)));
+    assert!(is_john_wpa(&value));
+}
+
+#[test]
+fn wpa_pmkid_converts_between_the_tools() {
+    let john = "2582a8281bf9d4308d6f5731d0e61c61*4604ba734d4e*89acf0e761f4*ed487162465a774bfba60eb603a39f3a";
+    let value = wpa(john).unwrap();
+    let hashcat = format!("WPA*01*{john}***");
+    assert_eq!(wpa_line(&value, Tool::Hashcat), hashcat);
+    assert_eq!(wpa(&hashcat).unwrap(), value);
+
+    // Flag 2 marks an HMAC-SHA256 PMKID, which John does not compute.
+    assert!(is_john_wpa(&wpa(&format!("{hashcat}01")).unwrap()));
+    assert!(!is_john_wpa(&wpa(&format!("{hashcat}02")).unwrap()));
+    assert!(!is_john_wpa(&wpa(&wpa_with(&hashcat, 5, "")).unwrap()));
+}
+
+#[test]
+fn wpa_fast_transition_is_hashcat_only() {
+    let mut frame = wpa(WPA_EAPOL).unwrap().eapol.unwrap();
+    frame[6] = frame[6] & !7 | 3;
+    let eapol = wpa_with(WPA_EAPOL, 7, &omniex::format::hex(&frame));
+    let pmkid = "WPA*01*2582a8281bf9d4308d6f5731d0e61c61*4604ba734d4e*89acf0e761f4*ed48***";
+    for line in [
+        format!("{}*a1b2*6e6173*001122334455", wpa_with(pmkid, 1, "03")),
+        format!("{}*a1b2*6e6173*001122334455", wpa_with(&eapol, 1, "04")),
+    ] {
+        let value = wpa(&line).unwrap();
+        assert_eq!(value.mobility_domain, Some([0xa1, 0xb2]));
+        assert_eq!(value.r0_key_holder.as_deref(), Some(&b"nas"[..]));
+        assert_eq!(value.modes(), [Mode::Hashcat(22000), Mode::Hashcat(22001)]);
+        assert_eq!(wpa_line(&value, Tool::Hashcat), line);
+        if value.kind == 4 {
+            let described = value.describe();
+            assert!(described.iter().all(|entry| !entry.value.is_empty()));
+            let names: Vec<_> = described.iter().map(|entry| entry.field.name).collect();
+            assert_eq!(
+                names,
+                [
+                    "kind",
+                    "digest",
+                    "access_point",
+                    "station",
+                    "essid",
+                    "access_point_nonce",
+                    "station_nonce",
+                    "eapol",
+                    "message_pair",
+                    "mobility_domain",
+                    "r0_key_holder",
+                    "r1_key_holder"
+                ]
+            );
+        }
+    }
+    let wrong_version = wpa_with(WPA_EAPOL, 1, "04") + "*a1b2*6e6173*001122334455";
+    assert!(wpa(&wrong_version).is_err());
+}
+
+#[test]
+fn wpa_john_essids_must_survive_johns_line_format() {
+    for (essid, john) in [
+        ("612362", true),
+        ("c3bc", true),
+        ("", true),
+        ("613a62", false),
+        ("610062", false),
+        ("ff", false),
+    ] {
+        let value = wpa(&wpa_with(WPA_EAPOL, 5, essid)).unwrap();
+        assert_eq!(is_john_wpa(&value), john, "{essid}");
+        if john {
+            let line = wpa_line(&value, Tool::John);
+            assert_eq!(wpa(&line).unwrap().essid, value.essid);
+        }
+    }
+
+    let mut frame = wpa(WPA_EAPOL).unwrap().eapol.unwrap();
+    frame.resize(257, 0);
+    let value = wpa(&wpa_with(WPA_EAPOL, 7, &omniex::format::hex(&frame))).unwrap();
+    assert!(!is_john_wpa(&value));
+    assert!(value.modes().contains(&Mode::Hashcat(22000)));
+}
+
+#[test]
+fn wpa_rejects_what_the_loaders_reject() {
+    let frame = wpa(WPA_EAPOL).unwrap().eapol.unwrap();
+    let hex = |bytes: &[u8]| omniex::format::hex(bytes);
+    let mut no_version = frame.clone();
+    no_version[6] &= !7;
+    let mut long = frame.clone();
+    long.resize(513, 0);
+    for (index, field) in [
+        (1, "00".to_owned()),
+        (1, "05".to_owned()),
+        (1, "03".to_owned()),
+        (1, "01".to_owned()),
+        (2, "00".repeat(15)),
+        (3, "00".repeat(5)),
+        (4, "zz".repeat(6)),
+        (5, "0".to_owned()),
+        (5, "00".repeat(33)),
+        (6, String::new()),
+        (7, hex(&frame[..98])),
+        (7, hex(&long)),
+        (7, hex(&no_version)),
+        (8, String::new()),
+        (8, "0".to_owned()),
+    ] {
+        let line = wpa_with(WPA_EAPOL, index, &field);
+        assert!(wpa(&line).is_err(), "{line}");
+    }
+
+    // hashcat masks the key version to two bits; John does not load version 6.
+    let mut version = frame.clone();
+    version[6] |= 4;
+    let value = wpa(&wpa_with(WPA_EAPOL, 7, &hex(&version))).unwrap();
+    assert!(!is_john_wpa(&value));
+
+    let john = wpa_line(&wpa(WPA_EAPOL).unwrap(), Tool::John);
+    let (_, handshake) = john.rsplit_once('#').unwrap();
+    for line in [
+        "$WPAPSK$".to_owned(),
+        "$WPAPSK$payload".to_owned(),
+        format!("$WPAPSK${handshake}"),
+        format!("$WPAPSK${}#{handshake}", "a".repeat(33)),
+        john[..john.len() - 1].to_owned(),
+        format!("{john}."),
+        john.replace('.', "="),
+        "2582a8281bf9d4308d6f5731d0e61c61*4604ba734d4e*89acf0e761f4*".to_owned(),
+        "2582a8281bf9d4308d6f5731d0e61c61*4604ba734d4e*89acf0e761f4".to_owned(),
+    ] {
+        assert!(wpa(&line).is_err(), "{line}");
+    }
+
+    // The last 26 characters hold the end of the key version and the MIC.
+    let mut version = john.clone().into_bytes();
+    let position = version.len() - 27;
+    version[position] = b'z';
+    assert!(wpa(std::str::from_utf8(&version).unwrap()).is_err());
 }
