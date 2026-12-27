@@ -826,10 +826,7 @@ checked against that command in CI.
 | `apple-dmg-v2-3des` | Apple DMG (header v2, 3DES key blob) | - | `dmg` |
 | `dominosec` | dominosec | - | `dominosec` |
 | `dominosec8` | dominosec8 | - | `dominosec8` |
-| `mschapv2-naive` | mschapv2-naive | - | `mschapv2-naive, MSCHAPv2` |
-| `nethalflm` | nethalflm | - | `nethalflm` |
-| `netlm` | netlm | - | `netlm` |
-| `netntlm-naive` | netntlm-naive | - | `netntlm-naive` |
+| `mschapv2` | MSCHAPv2 | - | `mschapv2-naive, MSCHAPv2` |
 | `ospf` | ospf | - | `ospf` |
 | `padlock` | Padlock | - | `Padlock` |
 | `palshop` | Palshop | - | `Palshop` |
@@ -868,7 +865,7 @@ checked against that command in CI.
 | `iscsi-chap` | iSCSI CHAP | 4800 | - |
 | `half-md5` | Half MD5 | 5100 | - |
 | `ike-psk` | IKE-PSK | 5300, 5400 | `IKE` |
-| `netntlmv1` | NetNTLMv1 | 5500, 27000 | `netntlm` |
+| `netntlmv1` | NetNTLMv1 | 5500, 27000 | `netntlm, netntlm-naive, netlm, nethalflm` |
 | `netntlmv2` | NetNTLMv2 | 5600, 27100 | `netntlmv2, ntlmv2-opencl, netlmv2` |
 | `cisco-ios4` | Cisco-IOS type 4 | 5700 | - |
 | `samsung-android` | Samsung Android | 5800 | - |

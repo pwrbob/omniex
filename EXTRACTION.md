@@ -243,7 +243,7 @@ README badge counts checked lines in this file.
 - [x] Kerberos 4 exchanges (`krb4`)
 - [x] NTLMSSP NetNTLMv1 (`netntlmv1`)
 - [x] NTLMSSP NetNTLMv2 (`netntlmv2`)
-- [x] MSCHAPv2 exchanges (`mschapv2-naive`, `chap`)
+- [x] MSCHAPv2 exchanges (`mschapv2`, `chap`)
 - [x] iSCSI CHAP exchanges (`iscsi-chap`)
 - [x] SNMPv3 authenticated messages (`snmpv3`)
 - [x] RADIUS shared-secret exchanges (`radius`)

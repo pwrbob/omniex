@@ -953,7 +953,7 @@ mod luks_v2;
 mod macos_pbkdf2_sha512;
 mod macos_sha1;
 mod macos_sha512;
-mod mschapv2_naive;
+mod mschapv2;
 mod netntlmv1;
 mod netntlmv2;
 mod ntlm;
@@ -1202,7 +1202,7 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &krb5pa_aes::Krb5PaAesExtractor,
     &chap::ChapExtractor,
     &krb4::Krb4Extractor,
-    &mschapv2_naive::Mschapv2NaiveExtractor,
+    &mschapv2::Mschapv2Extractor,
     &netntlmv1::NetNtlmV1Extractor,
     &netntlmv2::NetNtlmV2Extractor,
     &iscsi_chap::IscsiChapExtractor,

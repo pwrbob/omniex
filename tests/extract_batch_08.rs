@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
-use omniex::extract::{self, Artifact, Probe};
+use omniex::extract::{self, Artifact, ExtractError, Probe};
 use omniex::{Mode, RenderOptions, Tool};
 
 fn fixture(kind: &str, name: &str) -> PathBuf {
@@ -483,7 +483,7 @@ fn network_probes_require_structural_evidence() {
         ("krb4", "krb4", "asrep.pcap"),
         ("netntlmv1", "netntlmv1", "exchange.pcap"),
         ("netntlmv2", "netntlmv2", "exchange.pcap"),
-        ("mschapv2-naive", "mschapv2-naive", "exchange.pcap"),
+        ("mschapv2", "mschapv2", "exchange.pcap"),
         ("chap", "chap", "ppp.pcap"),
         ("chap", "chap", "iscsi.pcap"),
     ] {
@@ -503,14 +503,14 @@ fn network_probes_require_structural_evidence() {
     for (slug, kind, name) in [
         ("netntlmv1", "netntlmv2", "exchange.pcap"),
         ("netntlmv2", "netntlmv1", "exchange.pcap"),
-        ("mschapv2-naive", "chap", "ppp.pcap"),
-        ("chap", "mschapv2-naive", "exchange.pcap"),
+        ("mschapv2", "chap", "ppp.pcap"),
+        ("chap", "mschapv2", "exchange.pcap"),
         ("netntlmv1", "krb4", "asrep.pcap"),
     ] {
         assert_eq!(network_probe(slug, kind, name), Probe::No, "{slug} {name}");
     }
 
-    for slug in ["krb4", "netntlmv1", "netntlmv2", "mschapv2-naive", "chap"] {
+    for slug in ["krb4", "netntlmv1", "netntlmv2", "mschapv2", "chap"] {
         let extractor = extract::by_slug(slug).unwrap();
         assert_eq!(
             extractor.probe(&Artifact::from_bytes("empty", Vec::new())),
@@ -564,15 +564,15 @@ fn network_extractors_match_their_fixtures() {
         [expected("netntlmv2", "exchange.hash")]
     );
 
-    let mschap = extract::by_slug("mschapv2-naive").unwrap();
+    let mschap = extract::by_slug("mschapv2").unwrap();
     assert_eq!(
         rendered(
             &mschap
-                .extract(&artifact("mschapv2-naive", "exchange.pcap"))
+                .extract(&artifact("mschapv2", "exchange.pcap"))
                 .unwrap(),
             Tool::John
         ),
-        [expected("mschapv2-naive", "exchange.hash")]
+        [expected("mschapv2", "exchange.hash")]
     );
 
     let chap = extract::by_slug("chap").unwrap();
@@ -611,8 +611,8 @@ fn network_artifacts_yield_every_record() {
             Tool::Hashcat,
         ),
         (
-            "mschapv2-naive",
-            "mschapv2-naive",
+            "mschapv2",
+            "mschapv2",
             "multi.pcap",
             "multi.hash",
             Tool::John,
@@ -650,8 +650,8 @@ fn network_artifacts_auto_detect_and_accept_explicit_types() {
             "exchange.hash",
         ),
         (
-            "mschapv2-naive",
-            "mschapv2-naive",
+            "mschapv2",
+            "mschapv2",
             "exchange.pcap",
             "john",
             "exchange.hash",
@@ -692,7 +692,7 @@ fn network_all_extracts_recognized_exchanges() {
         ("krb4", "asrep.pcap", "john", "krb4"),
         ("netntlmv1", "exchange.pcap", "hashcat", "netntlmv1"),
         ("netntlmv2", "exchange.pcap", "hashcat", "netntlmv2"),
-        ("mschapv2-naive", "exchange.pcap", "john", "mschapv2-naive"),
+        ("mschapv2", "exchange.pcap", "john", "mschapv2"),
         ("chap", "ppp.pcap", "john", "chap"),
         ("chap", "iscsi.pcap", "john", "chap"),
     ] {
@@ -726,7 +726,7 @@ fn truncated_and_empty_network_artifacts_are_rejected() {
         ("krb4", "krb4", "asrep.pcap"),
         ("netntlmv1", "netntlmv1", "exchange.pcap"),
         ("netntlmv2", "netntlmv2", "exchange.pcap"),
-        ("mschapv2-naive", "mschapv2-naive", "exchange.pcap"),
+        ("mschapv2", "mschapv2", "exchange.pcap"),
         ("chap", "chap", "ppp.pcap"),
         ("chap", "chap", "iscsi.pcap"),
     ] {
@@ -753,8 +753,8 @@ fn wrong_network_types_are_rejected() {
         ("krb4", "netntlmv1", "exchange.pcap"),
         ("netntlmv1", "netntlmv2", "exchange.pcap"),
         ("netntlmv2", "netntlmv1", "exchange.pcap"),
-        ("mschapv2-naive", "chap", "ppp.pcap"),
-        ("chap", "mschapv2-naive", "exchange.pcap"),
+        ("mschapv2", "chap", "ppp.pcap"),
+        ("chap", "mschapv2", "exchange.pcap"),
     ] {
         assert!(
             extract::by_slug(slug)
@@ -772,7 +772,7 @@ fn malformed_network_captures_probe_maybe() {
         ("krb4", "krb4", "asrep.pcap"),
         ("netntlmv1", "netntlmv1", "exchange.pcap"),
         ("netntlmv2", "netntlmv2", "exchange.pcap"),
-        ("mschapv2-naive", "mschapv2-naive", "exchange.pcap"),
+        ("mschapv2", "mschapv2", "exchange.pcap"),
         ("chap", "chap", "ppp.pcap"),
     ] {
         let data = std::fs::read(fixture(kind, name)).unwrap();
@@ -789,7 +789,7 @@ fn malformed_network_captures_probe_maybe() {
 
     let malformed = b"\xff\x03\xc2\x23\x01\x00\x00\x15\x10".to_vec();
     assert!(matches!(
-        extract::by_slug("mschapv2-naive")
+        extract::by_slug("mschapv2")
             .unwrap()
             .probe(&Artifact::from_bytes("ppp", malformed)),
         Probe::Maybe(_)
@@ -849,4 +849,22 @@ fn gnome_keyring_hash_carries_the_whole_encrypted_block() {
             .extract(&Artifact::from_bytes("login.keyring", partial))
             .is_err()
     );
+}
+
+#[test]
+fn mschapv2_extractor_refuses_names_that_break_the_hash_line() {
+    let original = std::fs::read(fixture("mschapv2", "exchange.pcap")).unwrap();
+    let start = original
+        .windows(9)
+        .position(|window| window == b"testuser1")
+        .expect("fixture user name");
+    let extractor = extract::by_slug("mschapv2").unwrap();
+    for separator in *b":\n" {
+        let mut data = original.clone();
+        data[start + 4] = separator;
+        assert!(matches!(
+            extractor.extract(&Artifact::from_bytes("exchange.pcap", data)),
+            Err(ExtractError::Invalid(_))
+        ));
+    }
 }

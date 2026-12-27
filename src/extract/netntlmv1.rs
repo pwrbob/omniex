@@ -275,7 +275,7 @@ fn values(artifact: &Artifact) -> Result<Vec<NetNtlmV1>, ExtractError> {
                 username,
                 domain,
                 lm_response,
-                nt_response,
+                nt_response: Some(nt_response),
                 challenge,
             },
         )

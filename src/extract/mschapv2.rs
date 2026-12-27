@@ -4,13 +4,12 @@ use std::collections::BTreeSet;
 
 use super::chap::ppp;
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
-use crate::format;
-use crate::types::Mschapv2NaiveJohn;
+use crate::types::Mschapv2;
 use crate::{HashType, HashValue};
 
-pub struct Mschapv2NaiveExtractor;
+pub struct Mschapv2Extractor;
 
-fn values(artifact: &Artifact) -> Result<Vec<Mschapv2NaiveJohn>, ExtractError> {
+fn values(artifact: &Artifact) -> Result<Vec<Mschapv2>, ExtractError> {
     let mut records = BTreeSet::new();
     for exchange in ppp::exchanges(artifact)? {
         if exchange.challenge.len() != 16 || exchange.response.len() != 49 {
@@ -21,24 +20,38 @@ fn values(artifact: &Artifact) -> Result<Vec<Mschapv2NaiveJohn>, ExtractError> {
                 "MSCHAPv2 response has a non-zero reserved field".to_owned(),
             ));
         }
-        let data = format!(
-            "{}:::{}:{}:{}",
-            exchange.name,
-            format::hex(&exchange.challenge),
-            format::hex(&exchange.response[24..48]),
-            format::hex(&exchange.response[..16])
-        );
-        records.insert(data);
+        let (domain, username) = Mschapv2::split_account(&exchange.name);
+        if username.len() > Mschapv2::MAX_USERNAME || exchange.name.contains([':', '\r', '\n']) {
+            return Err(ExtractError::Invalid(
+                "MSCHAPv2 user name cannot be written as a hash line".to_owned(),
+            ));
+        }
+        let truncated = |_| ExtractError::Invalid("truncated MSCHAPv2 exchange".to_owned());
+        records.insert((
+            domain,
+            username,
+            exchange.challenge[..].try_into().map_err(truncated)?,
+            exchange.response[24..48].try_into().map_err(truncated)?,
+            exchange.response[..16].try_into().map_err(truncated)?,
+        ));
     }
     Ok(records
         .into_iter()
-        .map(|data| Mschapv2NaiveJohn { data })
+        .map(
+            |(domain, username, server_challenge, nt_response, peer_challenge)| Mschapv2 {
+                domain,
+                username,
+                server_challenge,
+                nt_response,
+                peer_challenge,
+            },
+        )
         .collect())
 }
 
-impl Extractor for Mschapv2NaiveExtractor {
+impl Extractor for Mschapv2Extractor {
     fn slug(&self) -> &'static str {
-        Mschapv2NaiveJohn::SLUG
+        Mschapv2::SLUG
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {

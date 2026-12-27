@@ -1,4 +1,4 @@
-type = "mschapv2-naive"
+type = "mschapv2"
 generator = "synthetic PPP MSCHAPv2 challenge/response in a packet capture"
 notes = "Synthetic challenge and response; no real credentials."
 
