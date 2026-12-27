@@ -180,17 +180,21 @@ fn xml_keyfile_key(data: &[u8]) -> Result<Option<[u8; 32]>, ExtractError> {
 }
 
 /// Renders the `*1*64*<key>` suffix when a key file accompanies the database.
-pub(super) fn keyfile_suffix(artifact: &Artifact, xml: bool) -> Result<String, ExtractError> {
+/// Digest of the key file, if one is attached.
+pub(super) fn key_file(artifact: &Artifact, xml: bool) -> Result<Option<[u8; 32]>, ExtractError> {
     let Some(source) = artifact.member("keyfile") else {
-        return Ok(String::new());
+        return Ok(None);
     };
     let data = source
         .read_all()
         .map_err(|error| ExtractError::Invalid(format!("cannot read KeePass keyfile: {error}")))?;
-    Ok(format!(
-        "*1*64*{}",
-        crate::format::hex(keyfile_key(&data, xml)?)
-    ))
+    array(&keyfile_key(&data, xml)?, "key file digest").map(Some)
+}
+
+pub(super) fn array(bytes: &[u8], name: &str) -> Result<[u8; 32], ExtractError> {
+    bytes
+        .try_into()
+        .map_err(|_| ExtractError::Invalid(format!("KeePass {name} is not 32 bytes")))
 }
 
 fn parse_kdb(cursor: &mut Cursor<'_>, artifact: &Artifact) -> Result<Keepass, ExtractError> {
@@ -225,21 +229,16 @@ fn parse_kdb(cursor: &mut Cursor<'_>, artifact: &Artifact) -> Result<Keepass, Ex
         ));
     }
     let data = cursor.bytes(remaining)?;
-    let details = format!(
-        "{}*1*{}*{}{}",
-        crate::format::hex(&contents),
-        data.len(),
-        crate::format::hex(&data),
-        keyfile_suffix(artifact, false)?
-    );
     Ok(Keepass {
         version: 1,
         rounds,
         algorithm,
-        seed: crate::format::hex(&seed),
-        transform_seed: crate::format::hex(&transform_seed),
-        iv: crate::format::hex(&iv),
-        details,
+        master_seed: seed,
+        transform_seed: array(&transform_seed, "transform seed")?,
+        iv,
+        check: array(&contents, "contents hash")?,
+        contents: data,
+        key_file: key_file(artifact, false)?,
     })
 }
 
@@ -340,15 +339,12 @@ fn parse(artifact: &Artifact) -> Result<Keepass, ExtractError> {
         version: 2,
         rounds: round_count,
         algorithm,
-        seed: crate::format::hex(&master_seed),
-        transform_seed: crate::format::hex(&transform_seed),
-        iv: crate::format::hex(&iv),
-        details: format!(
-            "{}*{}{}",
-            crate::format::hex(&stream_start),
-            crate::format::hex(&encrypted),
-            keyfile_suffix(artifact, true)?
-        ),
+        master_seed,
+        transform_seed: array(&transform_seed, "transform seed")?,
+        iv,
+        check: array(&stream_start, "stream start bytes")?,
+        contents: encrypted,
+        key_file: key_file(artifact, true)?,
     })
 }
 

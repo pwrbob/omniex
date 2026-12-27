@@ -648,6 +648,7 @@ pub use jwt::Jwt;
 pub use keccak::Keccak;
 pub use keepass::Keepass;
 pub use keepass4::Keepass4;
+pub(crate) use keepass4::{KDF_AES, KDF_ARGON2D, KDF_ARGON2ID};
 pub use keplr::Keplr;
 pub use keyring::Keyring;
 pub use keystore::Keystore;

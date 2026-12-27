@@ -729,7 +729,6 @@ const PENDING_E2E: &[&str] = &[
     "ethereum-scrypt",
     "fernet",
     "jwt",
-    "odf",
     "office2016-sheetprotection",
     "pwsafe-v2",
 ];

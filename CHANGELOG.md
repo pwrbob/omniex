@@ -7,6 +7,13 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- PDF: version 4 documents (128-bit AES or RC4 crypt filters) are offered to
+  hashcat 10500 and 25400, which load them; they had only a John format. Key
+  length and document ID size are taken into account too, so hashcat is no
+  longer given documents it refuses.
+- KeePass: KeePass 1 databases are offered to hashcat 13400 and 29700. PDF,
+  KeePass 2 to 4 and OpenDocument hashes hold every value, such as the key
+  file digest, in its own field.
 - ENCDataVault: hashcat's `encdv` is merged into `encdatavault-md5` and
   `encdatavault-pbkdf2`, which now convert between the tools. Each has its
   own extractor; a vault with an `enckey.dat` is of the PBKDF2 type.

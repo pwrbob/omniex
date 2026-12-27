@@ -1,163 +1,124 @@
-//! KeePass KDBX v4 hashes, rendered as
-//! `$keepass$*4*<iterations>*<kdf uuid>*<memory>*<kdf version>*<parallelism>*<master seed>*<salt>*<header>*<digest>`.
+//! KeePass KDBX 4 databases, rendered as a `$keepass$*4*` field sequence.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use super::keepass::{key_file, render_key_file};
+use crate::parse::FieldReader;
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
-/// KeePass KDBX v4 hashes.
+/// KeePass KDBX 4 database.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "KeePass KDBX v4",
     slug = "keepass4",
-    hashcat = [34300, 34301], john = ["KeePass"],
+    hashcat = [34300, 34301],
+    john = ["KeePass"],
     modes_fn = keepass4_modes,
 )]
 pub struct Keepass4 {
-    /// Database version (`4`)
-    #[field(role = other, encoding = decimal)]
-    pub version: u8,
-
     /// KDF iteration count
     #[field(role = iterations, encoding = decimal)]
     pub iterations: u32,
 
-    /// KDF UUID
-    #[field(role = other, encoding = ascii)]
-    pub kdf_uuid: String,
+    /// First 4 bytes of the KDF UUID
+    #[field(role = other, encoding = hex)]
+    pub kdf_id: [u8; 4],
 
-    /// Memory usage in bytes
+    /// Argon2 memory in bytes (0 for AES-KDF)
     #[field(role = other, encoding = decimal)]
     pub memory: u64,
 
-    /// KDF format version
+    /// Argon2 version (0 for AES-KDF)
     #[field(role = other, encoding = decimal)]
-    pub kdf_version: u8,
+    pub kdf_version: u32,
 
-    /// Argon2 lanes / AES-KDF param
+    /// Argon2 parallelism (0 for AES-KDF)
     #[field(role = other, encoding = decimal)]
-    pub parallelism: u8,
+    pub parallelism: u32,
 
-    /// Hexadecimal master seed
-    #[field(role = salt, encoding = ascii)]
-    pub master_seed: String,
+    /// 32-byte master seed
+    #[field(role = salt, encoding = hex)]
+    pub master_seed: [u8; 32],
 
-    /// KDF salt (hex)
-    #[field(role = other, encoding = ascii)]
-    pub salt: String,
+    /// 32-byte KDF salt
+    #[field(role = salt, encoding = hex)]
+    pub salt: [u8; 32],
 
-    /// Hexadecimal header bytes
-    #[field(role = other, encoding = ascii)]
-    pub header: String,
+    /// Database header
+    #[field(role = other, encoding = hex)]
+    pub header: Vec<u8>,
 
-    /// 32-byte digest
+    /// HMAC-SHA256 of the header
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 32],
 
-    /// Optional keyfile fields
-    #[field(role = other, encoding = ascii)]
-    pub keyfile: String,
+    /// Key file digest (if one is used)
+    #[field(role = key, encoding = hex)]
+    pub key_file: Option<[u8; 32]>,
 }
 
-pub fn keepass4_modes(value: &Keepass4) -> Vec<crate::Mode> {
-    let mut modes = if value.kdf_uuid.starts_with("c9d9f39a") {
-        vec![crate::Mode::Hashcat(34301)]
-    } else {
-        vec![crate::Mode::Hashcat(34300)]
-    };
-    modes.push(crate::Mode::John("KeePass"));
+const TAG: &str = "$keepass$*4*";
+const MAX_HEADER: usize = 65_536;
+/// Header sizes hashcat reads.
+const HASHCAT_ARGON2_HEADER: usize = 253;
+const HASHCAT_AES_HEADER: std::ops::RangeInclusive<usize> = 200..=256;
+pub(crate) const KDF_AES: [u8; 4] = [0xc9, 0xd9, 0xf3, 0x9a];
+pub(crate) const KDF_ARGON2D: [u8; 4] = [0xef, 0x63, 0x6d, 0xdf];
+pub(crate) const KDF_ARGON2ID: [u8; 4] = [0x9e, 0x29, 0x8b, 0x19];
+
+fn keepass4_modes(value: &Keepass4) -> Vec<Mode> {
+    let mut modes = Vec::new();
+    let length = value.header.len();
+    if value.kdf_id == KDF_AES {
+        if HASHCAT_AES_HEADER.contains(&length) {
+            modes.push(Mode::Hashcat(34301));
+        }
+    } else if length == HASHCAT_ARGON2_HEADER {
+        modes.push(Mode::Hashcat(34300));
+    }
+    modes.extend(Keepass4::DESCRIPTOR.john_modes());
     modes
 }
 
 impl Parse for Keepass4 {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
+        let mut fields = FieldReader::new(input, TAG, '*')?;
+        let iterations = fields.iterations()?;
+        let kdf_id = fields.hex_array("KDF UUID")?;
+        if !matches!(kdf_id, KDF_AES | KDF_ARGON2D | KDF_ARGON2ID) {
+            return Err(fields.error(ParseErrorKind::InvalidCharacter, "unknown KDF UUID"));
         }
-        let rest = parse::strip_prefix(input, "$keepass$*", 0)?;
-        let parts: Vec<&str> = rest.split('*').collect();
-        if parts.len() < 10 {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                rest.len(),
-                "KeePass v4 hashes have at least ten fields",
-            ));
-        }
-        let version = parts[0].parse::<u8>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                10,
-                "invalid KeePass version",
-            )
-        })?;
-        if version != 4 {
-            return Err(parse::error(
-                ParseErrorKind::InvalidCharacter,
-                10,
-                "this type supports KeePass version 4 only",
-            ));
-        }
-        fn number(value: &str, offset: usize, name: &str) -> Result<u64, ParseError> {
-            value.parse::<u64>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    offset,
-                    format!("invalid KeePass {name}"),
-                )
-            })
-        }
-        fn small(value: &str, offset: usize, name: &str) -> Result<u8, ParseError> {
-            u8::try_from(number(value, offset, name)?).map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    offset,
-                    format!("invalid KeePass {name}"),
-                )
-            })
-        }
-
-        let keyfile = parts[10..].join("*");
-
-        Ok(Self {
-            version,
-            iterations: u32::try_from(number(parts[1], 10, "iterations")?).map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    10,
-                    "invalid KeePass iteration count",
-                )
-            })?,
-            kdf_uuid: parts[2].to_owned(),
-            memory: number(parts[3], 10, "memory")?,
-            kdf_version: small(parts[4], 10, "KDF version")?,
-            parallelism: small(parts[5], 10, "parallelism")?,
-            master_seed: parts[6].to_owned(),
-            salt: parts[7].to_owned(),
-            header: parts[8].to_owned(),
-            digest: parse::decode_hex_field::<32>(parts[9], 10, "digest")?,
-            keyfile,
-        })
+        let value = Self {
+            iterations,
+            kdf_id,
+            memory: fields.decimal("memory")?,
+            kdf_version: fields.decimal("KDF version")?,
+            parallelism: fields.decimal("parallelism")?,
+            master_seed: fields.hex_array("master seed")?,
+            salt: fields.hex_array("KDF salt")?,
+            header: fields.hex("header", MAX_HEADER)?,
+            digest: fields.hex_array("header HMAC")?,
+            key_file: key_file(&mut fields)?,
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for Keepass4 {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        let mut value = format!(
-            "$keepass$*{}*{}*{}*{}*{}*{}*{}*{}*{}*{}",
-            self.version,
+        format!(
+            "{TAG}{}*{}*{}*{}*{}*{}*{}*{}*{}{}",
             self.iterations,
-            self.kdf_uuid,
+            crate::format::hex(self.kdf_id),
             self.memory,
             self.kdf_version,
             self.parallelism,
-            self.master_seed,
-            self.salt,
-            self.header,
-            crate::format::hex(self.digest)
-        );
-        if !self.keyfile.is_empty() {
-            value.push('*');
-            value.push_str(&self.keyfile);
-        }
-        value
+            crate::format::hex(self.master_seed),
+            crate::format::hex(self.salt),
+            crate::format::hex(&self.header),
+            crate::format::hex(self.digest),
+            render_key_file(self.key_file)
+        )
     }
 }

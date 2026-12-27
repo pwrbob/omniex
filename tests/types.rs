@@ -1491,7 +1491,7 @@ fn invalid_inputs_return_stable_error_kinds() {
         (
             "pdf".into(),
             "$pdf$*1".into(),
-            ParseErrorKind::InvalidLength,
+            ParseErrorKind::InvalidCharacter,
         ),
     ];
 
@@ -3960,6 +3960,9 @@ fn typed_john_formats_check_their_fields() {
         ("electrum", format!("$electrum$1*{}*{}", hex(16), hex(16)), vec![format!("$electrum$6*{}*{}", hex(16), hex(16)), format!("$electrum$1*{}*{}", hex(15), hex(16)), format!("$electrum$1*{}*{}", hex(16), hex(32)), format!("$electrum$1*{}*{}*{}", hex(16), hex(16), hex(32)), format!("$electrum$4*02{}*{}", hex(32), hex(64)), format!("$electrum$4*04{}*{}*{}", hex(32), hex(64), hex(32))]),
         ("electrum", format!("$electrum$4*02{}*{}*{}", hex(32), hex(64), hex(32)), vec![]),
         ("encdatavault-pbkdf2", format!("$encdv-pbkdf2$1$1${}${}$32${}$1000", hex(8), hex(8), hex(32)), vec![format!("$encdv-pbkdf2$1$1${}${}$31${}$1000", hex(8), hex(8), hex(32)), format!("$encdv-pbkdf2$3$1${}${}$32${}$1000", hex(8), hex(8), hex(32))]),
+        ("pdf", format!("$pdf$5*6*256*-1028*1*16*{}*48*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), vec![format!("$pdf$5*6*256*-1028*1*16*{}*47*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*257*-1028*1*16*{}*48*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*36*-1028*1*16*{}*48*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*256*4294967296*1*16*{}*48*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*256*-1028*2*16*{}*48*{}*48*{}*32*{}*32*{}", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*256*-1028*1*16*{}*48*{}*48*{}*32*{}*32*{}*1", hex(16), hex(48), hex(48), hex(32), hex(32)), format!("$pdf$5*6*256*-1028*1*16*{}*48*{}*48*{}*32*{}", hex(16), hex(48), hex(48), hex(32)), format!("$pdf$5*6*256*-1028*1*129*{}*48*{}*48*{}*32*{}*32*{}", hex(129), hex(48), hex(48), hex(32), hex(32))]),
+        ("keepass4", format!("$keepass$*4*2*ef636ddf*65536*19*2*{}*{}*{}*{}*1*64*{}", hex(32), hex(32), hex(253), hex(32), hex(32)), vec![format!("$keepass$*4*2*00000000*65536*19*2*{}*{}*{}*{}", hex(32), hex(32), hex(253), hex(32)), format!("$keepass$*4*0*ef636ddf*65536*19*2*{}*{}*{}*{}", hex(32), hex(32), hex(253), hex(32)), format!("$keepass$*4*2*ef636ddf*65536*19*2*{}*{}*{}*{}", hex(31), hex(32), hex(253), hex(32)), format!("$keepass$*4*2*ef636ddf*65536*19*2*{}*{}*{}*{}*1*64", hex(32), hex(32), hex(253), hex(32)), format!("$keepass$*4*2*ef636ddf*65536*19*2*{}*{}*{}*{}*1*32*{}", hex(32), hex(32), hex(253), hex(32), hex(32)), format!("$keepass$*4*2*ef636ddf*65536*19*2*{}*{}*{}", hex(32), hex(32), hex(253))]),
+        ("odf", format!("$odf$*1*1*100000*32*{}*16*{}*16*{}*0*{}", hex(32), hex(16), hex(16), hex(1024)), vec![format!("$odf$*1*0*100000*32*{}*16*{}*16*{}*0*{}", hex(32), hex(16), hex(16), hex(1024)), format!("$odf$*2*2*100000*32*{}*16*{}*16*{}*0*{}", hex(32), hex(16), hex(16), hex(1024)), format!("$odf$*1*1*100000*24*{}*16*{}*16*{}*0*{}", hex(32), hex(16), hex(16), hex(1024)), format!("$odf$*1*1*100000*32*{}*16*{}*16*{}*0*{}", hex(20), hex(16), hex(16), hex(1024)), format!("$odf$*1*1*100000*32*{}*17*{}*16*{}*0*{}", hex(32), hex(17), hex(16), hex(1024)), format!("$odf$*1*1*100000*32*{}*16*{}*16*{}*0*{}", hex(32), hex(16), hex(16), hex(1025)), format!("$odf$*1*1*100000*32*{}*16*{}*16*{}*1025*{}", hex(32), hex(16), hex(16), hex(1024))]),
     ];
     let john = RenderOptions {
         tool: Tool::John,
@@ -4200,6 +4203,30 @@ fn ospf_md5_packets_over_256_bytes_are_for_john_only() {
     };
     assert_eq!(modes(256), [Mode::Hashcat(40001), Mode::John("net-md5")]);
     assert_eq!(modes(257), [Mode::John("net-md5")]);
+}
+
+#[test]
+fn pdf_version_and_key_length_select_the_modes() {
+    let pdf = |version: u8, revision: u8, bits: u32, id: usize| {
+        let hex = |bytes: usize| "0a".repeat(bytes);
+        let line = format!(
+            "$pdf${version}*{revision}*{bits}*-4*1*{id}*{}*32*{}*32*{}",
+            hex(id),
+            hex(32),
+            hex(32)
+        );
+        let value = omniex::types::Pdf::parse(&line, &ParseOptions::default()).unwrap();
+        let mut modes = value.modes();
+        assert_eq!(modes.pop(), Some(Mode::John("PDF")));
+        modes
+    };
+    assert_eq!(pdf(1, 2, 40, 16), [10400, 10410].map(Mode::Hashcat));
+    assert_eq!(pdf(1, 2, 40, 36), []);
+    assert_eq!(pdf(1, 3, 40, 16), [Mode::Hashcat(10510)]);
+    assert_eq!(pdf(2, 3, 128, 16), [10500, 25400].map(Mode::Hashcat));
+    assert_eq!(pdf(4, 4, 128, 16), [10500, 25400].map(Mode::Hashcat));
+    assert_eq!(pdf(4, 4, 128, 0), [Mode::Hashcat(10500)]);
+    assert_eq!(pdf(2, 3, 64, 16), []);
 }
 
 #[test]
