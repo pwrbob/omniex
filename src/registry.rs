@@ -165,7 +165,6 @@ pub static REGISTRY: &[&HashTypeDescriptor] = &[
     &Veeam::DESCRIPTOR,
     &SntpMs::DESCRIPTOR,
     &Argon2::DESCRIPTOR,
-    &Encdv::DESCRIPTOR,
     &SecureCrt::DESCRIPTOR,
     &ScramSha256::DESCRIPTOR,
     &FlaskSession::DESCRIPTOR,

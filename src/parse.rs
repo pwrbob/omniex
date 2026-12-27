@@ -1,7 +1,7 @@
 //! Parsing helpers shared by concrete hash types.
 
 use base64::Engine;
-use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE_NO_PAD};
 
 use crate::{ParseError, ParseErrorKind};
 
@@ -116,6 +116,20 @@ pub fn decode_base64(input: &str, base: usize) -> Result<Vec<u8>, ParseError> {
 
             error(ParseErrorKind::InvalidBase64, offset, "invalid base64")
         })
+}
+
+/// Decodes a base64url value without padding.
+pub fn decode_base64url(input: &str, base: usize) -> Result<Vec<u8>, ParseError> {
+    if input.is_empty() {
+        return Err(error(
+            ParseErrorKind::InvalidBase64,
+            base,
+            "base64url value is empty",
+        ));
+    }
+    URL_SAFE_NO_PAD
+        .decode(input)
+        .map_err(|_| error(ParseErrorKind::InvalidBase64, base, "invalid base64url"))
 }
 
 /// Decodes a base64 field of exactly `N` bytes, with a field name in the error

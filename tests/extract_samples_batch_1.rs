@@ -22,9 +22,9 @@ fn artifact(kind: &str, name: &str) -> Artifact {
 }
 
 fn vault(name: &str, companions: &[(&str, &str)]) -> Artifact {
-    let mut entry = artifact("encdv", name);
+    let mut entry = artifact(kind(name), name);
     for (member, file) in companions {
-        entry = entry.with_member(*member, MemorySource::from(contents("encdv", file)));
+        entry = entry.with_member(*member, MemorySource::from(contents(kind(file), file)));
     }
     entry
 }
@@ -54,6 +54,15 @@ fn render(hash: &dyn omniex::HashValue, tool: Tool) -> String {
         ..RenderOptions::default()
     })
     .expect("render extracted hash")
+}
+
+/// Fixture directory and type of a vault file.
+fn kind(name: &str) -> &'static str {
+    if name.contains("pbkdf2") {
+        "encdatavault-pbkdf2"
+    } else {
+        "encdatavault-md5"
+    }
 }
 
 struct Case {
@@ -98,18 +107,26 @@ fn encdv_extracts_every_vault_family() {
     for case in cases {
         let entry = vault(case.name, case.companions);
         assert!(
-            matches!(probe("encdv", &entry), omniex::extract::Probe::Yes(_)),
+            matches!(
+                probe(kind(case.name), &entry),
+                omniex::extract::Probe::Yes(_)
+            ),
             "{}",
             case.name
         );
-        let hashes = extract::by_slug("encdv")
+        let other = match kind(case.name) {
+            "encdatavault-md5" => "encdatavault-pbkdf2",
+            _ => "encdatavault-md5",
+        };
+        assert_eq!(probe(other, &entry), omniex::extract::Probe::No);
+        let hashes = extract::by_slug(kind(case.name))
             .unwrap()
             .extract(&entry)
             .expect("extract ENCDataVault");
         assert_eq!(hashes.len(), 1, "{}", case.name);
         assert_eq!(
             render(hashes[0].as_ref(), Tool::Hashcat),
-            expected("encdv", case.hash),
+            expected(kind(case.name), case.hash),
             "{}",
             case.name
         );
@@ -123,7 +140,7 @@ fn encdv_extracts_every_vault_family() {
 
 #[test]
 fn encdv_probe_requires_a_structural_header() {
-    let extractor = extract::by_slug("encdv").unwrap();
+    let extractor = extract::by_slug("encdatavault-md5").unwrap();
     assert_eq!(
         extractor.probe(&Artifact::from_bytes("empty", Vec::new())),
         omniex::extract::Probe::No
@@ -134,15 +151,18 @@ fn encdv_probe_requires_a_structural_header() {
             .is_err()
     );
 
-    let mut damaged = contents("encdv", "filesystem-v1.dat");
+    let mut damaged = contents("encdatavault-md5", "filesystem-v1.dat");
     damaged[0] ^= 0xff;
     assert_eq!(
         extractor.probe(&Artifact::from_bytes("damaged", damaged)),
         omniex::extract::Probe::No
     );
 
-    let index = artifact("encdv", "index-v3.dat");
-    assert_eq!(probe("encdv", &index), omniex::extract::Probe::No);
+    let index = artifact("encdatavault-md5", "index-v3.dat");
+    assert_eq!(
+        probe("encdatavault-md5", &index),
+        omniex::extract::Probe::No
+    );
     assert!(extractor.extract(&index).is_err());
 }
 
@@ -150,22 +170,29 @@ fn encdv_probe_requires_a_structural_header() {
 fn encdv_rejects_malformed_companions() {
     let short_enckey = Artifact::from_bytes(
         "filesystem-v1-pbkdf2.dat",
-        contents("encdv", "filesystem-v1-pbkdf2.dat"),
+        contents("encdatavault-pbkdf2", "filesystem-v1-pbkdf2.dat"),
     )
     .with_member("enckey", MemorySource::from(vec![0u8; 8]));
-    assert_eq!(probe("encdv", &short_enckey), omniex::extract::Probe::No);
+    assert_eq!(
+        probe("encdatavault-pbkdf2", &short_enckey),
+        omniex::extract::Probe::No
+    );
     assert!(
-        extract::by_slug("encdv")
+        extract::by_slug("encdatavault-pbkdf2")
             .unwrap()
             .extract(&short_enckey)
             .is_err()
     );
 
-    let short_keychain = Artifact::from_bytes("index-v3.dat", contents("encdv", "index-v3.dat"))
-        .with_member("keychain", MemorySource::from(vec![0u8; 64]));
-    assert_eq!(probe("encdv", &short_keychain), omniex::extract::Probe::No);
+    let short_keychain =
+        Artifact::from_bytes("index-v3.dat", contents("encdatavault-md5", "index-v3.dat"))
+            .with_member("keychain", MemorySource::from(vec![0u8; 64]));
+    assert_eq!(
+        probe("encdatavault-md5", &short_keychain),
+        omniex::extract::Probe::No
+    );
     assert!(
-        extract::by_slug("encdv")
+        extract::by_slug("encdatavault-md5")
             .unwrap()
             .extract(&short_keychain)
             .is_err()
@@ -174,12 +201,12 @@ fn encdv_rejects_malformed_companions() {
 
 #[test]
 fn encdv_auto_detects_and_reports_json() {
-    let path = fixture("encdv", "filesystem-v1.dat");
+    let path = fixture("encdatavault-md5", "filesystem-v1.dat");
     let auto = omniex().arg("extract").arg(&path).output().unwrap();
     assert!(auto.status.success());
     assert_eq!(
         String::from_utf8_lossy(&auto.stdout).trim_end(),
-        expected("encdv", "filesystem-v1.hash")
+        expected("encdatavault-md5", "filesystem-v1.hash")
     );
 
     let json = omniex()
@@ -191,10 +218,10 @@ fn encdv_auto_detects_and_reports_json() {
         .unwrap();
     assert!(json.status.success());
     let value: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
-    assert_eq!(value["results"][0]["type"], "encdv");
+    assert_eq!(value["results"][0]["type"], "encdatavault-md5");
     assert_eq!(
         value["results"][0]["hash"],
-        expected("encdv", "filesystem-v1.hash")
+        expected("encdatavault-md5", "filesystem-v1.hash")
     );
 }
 
@@ -202,7 +229,7 @@ fn encdv_auto_detects_and_reports_json() {
 fn encdv_does_not_claim_bestcrypt_containers() {
     assert_eq!(
         probe(
-            "encdv",
+            "encdatavault-md5",
             &artifact("bestcrypt-container", "container-openwall.jbc")
         ),
         omniex::extract::Probe::No
@@ -315,7 +342,7 @@ fn bestcrypt_does_not_claim_encdv_vaults() {
     assert_eq!(
         probe(
             "bestcrypt-container",
-            &artifact("encdv", "filesystem-v1.dat")
+            &artifact("encdatavault-md5", "filesystem-v1.dat")
         ),
         omniex::extract::Probe::No
     );
@@ -359,22 +386,22 @@ fn parse_bestcrypt(hash: &str) -> Box<dyn omniex::HashValue> {
 fn encdv_cli_attaches_a_named_companion() {
     let companion = format!(
         "enckey={}",
-        fixture("encdv", "enckey-v1-pbkdf2.dat").display()
+        fixture("encdatavault-pbkdf2", "enckey-v1-pbkdf2.dat").display()
     );
     let output = omniex()
         .arg("extract")
         .arg("--type")
-        .arg("encdv")
+        .arg("encdatavault-pbkdf2")
         .arg("--tool")
         .arg("hashcat")
         .arg("--companion")
         .arg(companion)
-        .arg(fixture("encdv", "filesystem-v1-pbkdf2.dat"))
+        .arg(fixture("encdatavault-pbkdf2", "filesystem-v1-pbkdf2.dat"))
         .output()
         .unwrap();
     assert!(output.status.success());
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim_end(),
-        expected("encdv", "filesystem-v1-pbkdf2.hash")
+        expected("encdatavault-pbkdf2", "filesystem-v1-pbkdf2.hash")
     );
 }

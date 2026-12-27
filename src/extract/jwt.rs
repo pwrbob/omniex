@@ -43,9 +43,6 @@ fn classify(jwt: &Jwt) -> Probe {
     let Some(algorithm) = header.get("alg").and_then(Value::as_str) else {
         return Probe::No;
     };
-    let signature_length = decode(&jwt.signature)
-        .map(|signature| signature.len())
-        .unwrap_or(0);
     let expected = match algorithm {
         "HS256" => 32,
         "HS384" => 48,
@@ -56,7 +53,7 @@ fn classify(jwt: &Jwt) -> Probe {
             ));
         }
     };
-    if signature_length != expected {
+    if jwt.signature.len() != expected {
         return Probe::No;
     }
     Probe::yes("JWT HMAC header, payload, and signature structure")

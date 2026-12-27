@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::FlaskSession;
-use crate::{HashType, HashValue};
+use crate::{HashType, HashValue, Parse, ParseOptions};
 
 pub struct FlaskSessionExtractor;
 
@@ -36,14 +36,7 @@ fn cookie(candidate: &str) -> Option<FlaskSession> {
     if !(3..=8).contains(&timestamp.len()) || timestamp.iter().all(|byte| *byte == 0) {
         return None;
     }
-    if decode(parts[2])?.len() != 20 {
-        return None;
-    }
-    Some(FlaskSession {
-        payload: parts[0].to_owned(),
-        timestamp: parts[1].to_owned(),
-        signature: parts[2].to_owned(),
-    })
+    FlaskSession::parse(candidate, &ParseOptions::default()).ok()
 }
 
 fn candidates(text: &str) -> Vec<FlaskSession> {
@@ -59,8 +52,7 @@ fn candidates(text: &str) -> Vec<FlaskSession> {
         let Some(hash) = cookie(token) else {
             continue;
         };
-        let rendered = format!("{}.{}.{}", hash.payload, hash.timestamp, hash.signature);
-        if seen.insert(rendered) {
+        if seen.insert(token.to_owned()) {
             hashes.push(hash);
         }
     }

@@ -1405,7 +1405,7 @@ fn invalid_inputs_return_stable_error_kinds() {
         (
             "jwt".into(),
             "header.payload.short".into(),
-            ParseErrorKind::InvalidLength,
+            ParseErrorKind::InvalidBase64,
         ),
         (
             "mojolicious".into(),
@@ -3948,11 +3948,18 @@ fn typed_john_formats_check_their_fields() {
         ("o5logon", "$o5logon$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), vec!["$o5logon$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o5logon$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A".to_owned(), "$o5logon$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o5logon$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A*0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned()]),
         ("o10glogon", "$o10glogon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), vec!["$o10glogon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o10glogon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$".to_owned(), "$o10glogon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned()]),
         ("rakp", format!("$rakp${}${}", hex(62), hex(20)), vec![format!("$rakp${}${}", hex(55), hex(20)), format!("$rakp${}${}", hex(120), hex(20)), format!("$rakp${}${}", hex(62), hex(24))]),
-        ("sappse", format!("$pse$1$2048$8${}$0$$16${}", hex(8), hex(16)), vec![format!("$pse$2$2048$8${}$0$$16${}", hex(8), hex(16)), format!("$pse$1$0$8${}$0$$16${}", hex(8), hex(16)), format!("$pse$1$2048$9${}$0$$16${}", hex(8), hex(16)), format!("$pse$1$2048$8${}$0$$12${}", hex(8), hex(12)), format!("$pse$1$2048$8${}$0$$136${}", hex(8), hex(136))]),
+        ("sappse", format!("$pse$1$2048$8${}$0$$16${}", hex(8), hex(16)), vec![format!("$pse$2$2048$8${}$0$$16${}", hex(8), hex(16)), format!("$pse$1$0$8${}$0$$16${}", hex(8), hex(16)), format!("$pse$1$2048$9${}$0$$16${}", hex(8), hex(16)), format!("$pse$1$2048$8${}$0$$11${}", hex(8), hex(12)), format!("$pse$1$2048$8${}$0$$136${}", hex(8), hex(136))]),
         ("signal", format!("$signal$1$6024${}${}${}${}", hex(16), hex(16), hex(108), hex(20)), vec![format!("$signal$2$6024${}${}${}${}", hex(16), hex(16), hex(108), hex(20)), format!("$signal$1$6024${}${}${}${}", hex(15), hex(16), hex(108), hex(20)), format!("$signal$1$6024${}${}${}${}", hex(16), hex(16), hex(129), hex(20)), format!("$signal$1$6024${}${}${}${}", hex(16), hex(16), hex(16), hex(20))]),
         ("tcp-md5", format!("$tcpmd5${}${}", hex(36), hex(16)), vec![format!("$tcpmd5${}${}", hex(1501), hex(16)), format!("$tcpmd5${}${}", hex(36), hex(20))]),
         ("vtp", format!("$vtp$2$20${}$80${}${}", hex(20), hex(80), hex(16)), vec![format!("$vtp$3$20${}$80${}${}", hex(20), hex(80), hex(16)), format!("$vtp$2$21${}$80${}${}", hex(20), hex(80), hex(16)), format!("$vtp$2$20${}$137${}${}", hex(20), hex(137), hex(16)), format!("$vtp$2$20${}$80$ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff${}", hex(20), hex(16)), format!("$vtp$2$20${}$80${}${}", hex(20), hex(80), hex(15))]),
         ("wowsrp", "$WoWSRP$6D00CD$73616C74*SOLAR".to_owned(), vec!["$WoWSRP$6D00CD$73616C74".to_owned(), "$WoWSRP$66666666666666666666666666666666666666666666666666666666666666666$73616C74*SOLAR".to_owned(), "$WoWSRP$6D00CD$736*SOLAR".to_owned(), "$WoWSRP$6D00CD$73616C74*UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU".to_owned()]),
+        ("kwallet", format!("$kwallet$88${}$1$56${}$50000", hex(65), hex(56)), vec![format!("$kwallet$87${}", hex(65)), format!("$kwallet$56${}", hex(56)), format!("$kwallet$88${}", hex(66)), format!("$kwallet$88${}$2$56${}$50000", hex(65), hex(56)), format!("$kwallet$88${}$1$55${}$50000", hex(65), hex(56)), format!("$kwallet$88${}$1$56${}$0", hex(65), hex(56)), format!("$kwallet$88${}$1$56${}", hex(65), hex(56))]),
+        ("kwallet", format!("$kwallet$88${}", hex(88)), vec![]),
+        ("openbsd-softraid", format!("$openbsd-softraid$16${}${}${}$3", hex(128), hex(2048), hex(20)), vec![format!("$openbsd-softraid$0${}${}${}$3", hex(128), hex(2048), hex(20)), format!("$openbsd-softraid$16${}${}${}$3", hex(127), hex(2048), hex(20)), format!("$openbsd-softraid$16${}${}${}$3", hex(128), hex(2047), hex(20)), format!("$openbsd-softraid$16${}${}${}$2", hex(128), hex(2048), hex(20))]),
+        ("itunes-backup", format!("$itunes_backup$*10*{}*10000*{}*1000*{}", hex(40), hex(20), hex(20)), vec![format!("$itunes_backup$*8*{}*10000*{}**", hex(40), hex(20)), format!("$itunes_backup$*9*{}*10000*{}**", hex(39), hex(20)), format!("$itunes_backup$*9*{}*10000*{}*1000*{}", hex(40), hex(20), hex(20)), format!("$itunes_backup$*10*{}*10000*{}**", hex(40), hex(20)), format!("$itunes_backup$*9*{}*10000*{}", hex(40), hex(20))]),
+        ("electrum", format!("$electrum$1*{}*{}", hex(16), hex(16)), vec![format!("$electrum$6*{}*{}", hex(16), hex(16)), format!("$electrum$1*{}*{}", hex(15), hex(16)), format!("$electrum$1*{}*{}", hex(16), hex(32)), format!("$electrum$1*{}*{}*{}", hex(16), hex(16), hex(32)), format!("$electrum$4*02{}*{}", hex(32), hex(64)), format!("$electrum$4*04{}*{}*{}", hex(32), hex(64), hex(32))]),
+        ("electrum", format!("$electrum$4*02{}*{}*{}", hex(32), hex(64), hex(32)), vec![]),
+        ("encdatavault-pbkdf2", format!("$encdv-pbkdf2$1$1${}${}$32${}$1000", hex(8), hex(8), hex(32)), vec![format!("$encdv-pbkdf2$1$1${}${}$31${}$1000", hex(8), hex(8), hex(32)), format!("$encdv-pbkdf2$3$1${}${}$32${}$1000", hex(8), hex(8), hex(32))]),
     ];
     let john = RenderOptions {
         tool: Tool::John,
@@ -4049,6 +4056,82 @@ fn hashcat_only_formats_check_their_fields() {
             ],
         ),
         (
+            "jwt",
+            format!("eyJhbGciOiJIUzI1NiJ9.e30.{}", "A".repeat(43)),
+            vec![
+                format!("eyJhbGciOiJIUzI1NiJ9.e30.{}", "A".repeat(44)),
+                format!("eyJhbGci*.e30.{}", "A".repeat(43)),
+                format!(".e30.{}", "A".repeat(43)),
+                "eyJhbGciOiJIUzI1NiJ9.e30".to_owned(),
+            ],
+        ),
+        (
+            "flask-session",
+            format!("e30.YjdgRQ.{}", "A".repeat(27)),
+            vec![
+                format!("e30.YjdgRQ.{}", "A".repeat(26)),
+                format!("e30..{}", "A".repeat(27)),
+                format!("{}.YjdgRQ.{}", "A".repeat(121), "A".repeat(27)),
+            ],
+        ),
+        (
+            "mojolicious",
+            format!("mojolicious=e30=---{}", hex(32)),
+            vec![
+                format!("mojolicious=---{}", hex(32)),
+                format!("mojolicious=e30=---{}", hex(31)),
+                format!("mojolicious=e3*=---{}", hex(32)),
+                format!("mojolicious=e30=--{}", hex(32)),
+            ],
+        ),
+        (
+            "veeam",
+            format!("$vbk$*{}*10000*{}", hex(64), hex(16)),
+            vec![
+                format!("$vbk$*{}*10000*{}", hex(63), hex(16)),
+                format!("$vbk$*{}*0*{}", hex(64), hex(16)),
+            ],
+        ),
+        (
+            "securecrt",
+            format!("S:\"Config Passphrase\"=02:{}", hex(64)),
+            vec![
+                format!("S:\"Config Passphrase\"=03:{}", hex(64)),
+                format!("S:\"Config Passphrase\"=02:{}", hex(32)),
+                format!("S:\"Config Passphrase\"=02:{}", hex(63)),
+            ],
+        ),
+        (
+            "iclass",
+            format!(
+                "$iclass${}${}${}${}${}",
+                hex(8),
+                hex(12),
+                hex(4),
+                hex(12),
+                hex(4)
+            ),
+            vec![
+                format!("$iclass${}${}${}${}", hex(8), hex(12), hex(4), hex(12)),
+                format!(
+                    "$iclass${}${}${}${}${}",
+                    hex(7),
+                    hex(12),
+                    hex(4),
+                    hex(12),
+                    hex(4)
+                ),
+                format!(
+                    "$iclass2${}${}${}${}${}",
+                    hex(8),
+                    hex(12),
+                    hex(4),
+                    hex(12),
+                    hex(4)
+                ),
+            ],
+        ),
+        (
             "totp",
             "000123:3600:613004:1234567890:322664:9876543210".to_owned(),
             vec![
@@ -4125,5 +4208,48 @@ fn rakp_digest_selects_the_format() {
         let line = format!("$rakp${}${}", "0a".repeat(60), "0a".repeat(digest));
         let value = omniex::types::Rakp::parse(&line, &ParseOptions::default()).unwrap();
         assert_eq!(value.modes(), [Mode::John(label)]);
+    }
+}
+
+#[test]
+fn tool_limits_select_the_modes() {
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    let cases = [
+        (
+            "openbsd-softraid",
+            format!(
+                "$openbsd-softraid$16${}${}${}$1",
+                hex(128),
+                hex(2048),
+                hex(20)
+            ),
+            vec![Mode::Hashcat(38800), Mode::John("OpenBSD-SoftRAID")],
+        ),
+        (
+            "kwallet",
+            format!("$kwallet$88${}", hex(64)),
+            vec![Mode::Hashcat(36410)],
+        ),
+        (
+            "electrum",
+            format!("$electrum$5*02{}*{}*{}", hex(32), hex(1000), hex(32)),
+            vec![Mode::John("electrum"), Mode::John("electrum-modern-opencl")],
+        ),
+        (
+            "encdatavault-md5",
+            format!("$encdv$1$1${}${}", hex(8), hex(4)),
+            vec![Mode::John("ENCDataVault-MD5")],
+        ),
+        (
+            "encdatavault-md5",
+            format!("$encdv$3$1${}${}${}", hex(8), hex(8), hex(128)),
+            vec![Mode::Hashcat(29940), Mode::John("ENCDataVault-MD5")],
+        ),
+    ];
+    for (slug, line, modes) in cases {
+        let descriptor = registry::by_slug(slug).unwrap();
+        let value = registry::parse(descriptor, &line, &ParseOptions::default())
+            .unwrap_or_else(|error| panic!("`{slug}` rejected `{line}`: {error}"));
+        assert_eq!(value.modes(), modes, "{slug}");
     }
 }

@@ -1,0 +1,14 @@
+type = "encdatavault-md5"
+generator = "ENCDataVault filesystem.dat, index.dat, enckey.dat, and keychain.dat"
+notes = "Real ENCDataVault vault samples from the John test corpus."
+
+[[case]]
+artifact = "filesystem-v1.dat"
+hashcat = "$encdv$1$1$04738b48de9d25d1$63cb5cd9ab06f1e1"
+john = "$encdv$1$1$04738b48de9d25d1$63cb5cd9ab06f1e1"
+
+[[case]]
+artifact = "index-v3.dat"
+companions = { "keychain" = "keychain-v3.dat" }
+hashcat = "$encdv$3$4$077258d7ebc440a9$45fafa3cbc04d125$739f9d85964cef2f63b927ff77f3328cc5192014ae21c29954c322f4e808fe5c8abe64cc150dbcb08cb334f3b5c28357f10d8d5c6a103e2c899402136c14633aaf8a5347959b33b80ade2e3f5698864605940dc1423704999e5da859d6584491bbe940f00f162c75d2766b868ef2b4c6bf599a2e8ccea3f7cdfab193744a8d10"
+john = "$encdv$3$4$077258d7ebc440a9$45fafa3cbc04d125$739f9d85964cef2f63b927ff77f3328cc5192014ae21c29954c322f4e808fe5c8abe64cc150dbcb08cb334f3b5c28357f10d8d5c6a103e2c899402136c14633aaf8a5347959b33b80ade2e3f5698864605940dc1423704999e5da859d6584491bbe940f00f162c75d2766b868ef2b4c6bf599a2e8ccea3f7cdfab193744a8d10"

@@ -79,7 +79,7 @@ fn parse_record(source: &dyn ReadAt, offset: u64) -> Result<ItunesBackup, Extrac
     let dpsl = dpic.and_then(|dpic| {
         find_tag(&data, TAG_DPSL, dpic + 8, dpic + 8 + MAX_SEARCH).map(|dpsl| (dpic, dpsl))
     });
-    let (version, iterations2, extra) = match dpsl {
+    let (second_iterations, second_salt) = match dpsl {
         Some((dpic, dpsl)) => {
             let dpic_value = tag_value(&data, dpic, 4).ok_or_else(|| {
                 ExtractError::Invalid("iTunes backup DPIC is not four bytes".to_owned())
@@ -93,19 +93,24 @@ fn parse_record(source: &dyn ReadAt, offset: u64) -> Result<ItunesBackup, Extrac
                     "iTunes backup DPIC is zero".to_owned(),
                 ));
             }
-            (10, dpic.to_string(), crate::format::hex(dpsl))
+            (Some(dpic), Some(array(dpsl)?))
         }
-        None => (9, String::new(), String::new()),
+        None => (None, None),
     };
 
     Ok(ItunesBackup {
-        version,
-        wrapped_key: crate::format::hex(wrapped_key),
+        wrapped_key: array(wrapped_key)?,
         iterations,
-        salt: crate::format::hex(salt),
-        iterations2,
-        extra,
+        salt: array(salt)?,
+        second_iterations,
+        second_salt,
     })
+}
+
+fn array<const N: usize>(bytes: &[u8]) -> Result<[u8; N], ExtractError> {
+    bytes
+        .try_into()
+        .map_err(|_| ExtractError::Invalid(format!("an iTunes backup value is not {N} bytes")))
 }
 
 fn offsets(source: &dyn ReadAt) -> Result<Vec<u64>, ExtractError> {

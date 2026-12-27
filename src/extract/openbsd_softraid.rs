@@ -145,15 +145,16 @@ fn crypto(block: &Block<'_>, body: usize) -> Result<OpenbsdSoftraid, ExtractErro
         ));
     }
     let data = block.data;
+    let mut salt = [0; 128];
+    salt.copy_from_slice(&data[hint + 12..hint + 140]);
+    let mut checksum = [0; 20];
+    checksum.copy_from_slice(&data[body + 2392..body + 2412]);
     Ok(OpenbsdSoftraid {
         iterations: rounds,
-        data: format!(
-            "{}${}${}${}",
-            crate::format::hex(&data[hint + 12..hint + 140]),
-            crate::format::hex(&data[body + 80..body + 2128]),
-            crate::format::hex(&data[body + 2392..body + 2412]),
-            kdf
-        ),
+        salt,
+        masked_keys: data[body + 80..body + 2128].to_vec(),
+        checksum,
+        kdf: kdf as u8,
     })
 }
 

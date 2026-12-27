@@ -52,9 +52,10 @@ fn ecies(data: &[u8]) -> Option<Electrum> {
     };
     Some(Electrum {
         version,
-        salt: crate::format::hex(&blob[4..37]),
+        iv: None,
+        ephemeral_key: Some(blob[4..37].try_into().ok()?),
         data: payload,
-        mac,
+        mac: Some(mac.try_into().ok()?),
     })
 }
 
@@ -65,7 +66,7 @@ fn seed_hash(seed: &str) -> Result<Electrum, ExtractError> {
     if seed.len() != 64 {
         return Err(invalid("encrypted seed is not 64 bytes"));
     }
-    Ok(block_hash(1, &seed[..16], &seed[16..32]))
+    block_hash(1, &seed[..32])
 }
 
 fn xprv_hash(xprv: &str) -> Result<Electrum, ExtractError> {
@@ -73,7 +74,7 @@ fn xprv_hash(xprv: &str) -> Result<Electrum, ExtractError> {
     if xprv.len() != 128 {
         return Err(invalid("encrypted master private key is not 128 bytes"));
     }
-    Ok(block_hash(2, &xprv[..16], &xprv[16..32]))
+    block_hash(2, &xprv[..32])
 }
 
 /// An imported private key: 80 bytes whose last two blocks are the IV and
@@ -83,16 +84,21 @@ fn imported_hash(key: &str) -> Result<Electrum, ExtractError> {
     if key.len() != 80 {
         return Err(invalid("encrypted private key is not 80 bytes"));
     }
-    Ok(block_hash(3, &key[48..64], &key[64..80]))
+    block_hash(3, &key[48..])
 }
 
-fn block_hash(version: u8, iv: &[u8], data: &[u8]) -> Electrum {
-    Electrum {
+/// Builds the hash of an IV and the ciphertext block after it.
+fn block_hash(version: u8, blocks: &[u8]) -> Result<Electrum, ExtractError> {
+    let (iv, data) = blocks
+        .split_first_chunk()
+        .ok_or_else(|| invalid("encrypted key is too short"))?;
+    Ok(Electrum {
         version,
-        salt: crate::format::hex(iv),
+        iv: Some(*iv),
+        ephemeral_key: None,
         data: data.to_vec(),
-        mac: Vec::new(),
-    }
+        mac: None,
+    })
 }
 
 /// Electrum 1.x wallets are a Python dict literal rather than JSON.

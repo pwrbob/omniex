@@ -1,66 +1,91 @@
-//! OpenBSD softraid FDE hashes, rendered as
-//! `$openbsd-softraid$<iterations or version>$<data>`.
+//! OpenBSD softraid crypto volumes, rendered as
+//! `$openbsd-softraid$<iterations>$<salt>$<keys>$<checksum>$<kdf>`.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::parse::FieldReader;
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
-/// OpenBSD softraid full-disk encryption hashes.
+/// OpenBSD softraid crypto volume.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
-    name = "OpenBSD softraid FDE",
+    name = "OpenBSD softraid",
     slug = "openbsd-softraid",
-    hashcat = [38800, 38810], john = ["OpenBSD-SoftRAID"],
+    hashcat = [38800, 38810],
+    john = ["OpenBSD-SoftRAID"],
     modes_fn = openbsd_softraid_modes,
 )]
 pub struct OpenbsdSoftraid {
-    /// PBKDF2/bcrypt cost
-    #[field(role = other, encoding = decimal)]
+    /// Iteration count or bcrypt-pbkdf rounds
+    #[field(role = iterations, encoding = decimal)]
     pub iterations: u32,
 
-    /// Version-specific fields
-    #[field(role = other, encoding = ascii)]
-    pub data: String,
+    /// 128-byte salt
+    #[field(role = salt, encoding = hex)]
+    pub salt: [u8; 128],
+
+    /// Encrypted disk keys (2048 bytes)
+    #[field(role = ciphertext, encoding = hex)]
+    pub masked_keys: Vec<u8>,
+
+    /// HMAC-SHA1 of the disk keys
+    #[field(role = digest, encoding = hex)]
+    pub checksum: [u8; 20],
+
+    /// Key derivation: 1 (PBKDF2-HMAC-SHA1) or 3 (bcrypt-pbkdf)
+    #[field(role = other, encoding = decimal)]
+    pub kdf: u8,
 }
 
-pub fn openbsd_softraid_modes(value: &OpenbsdSoftraid) -> Vec<crate::Mode> {
-    let mut modes = if value.iterations == 16 {
-        vec![crate::Mode::Hashcat(38810)]
-    } else {
-        vec![crate::Mode::Hashcat(38800)]
-    };
+const TAG: &str = "$openbsd-softraid$";
+const KEYS_LEN: usize = 2048;
+const KDF_PBKDF2: u8 = 1;
+const KDF_BCRYPT: u8 = 3;
+
+fn openbsd_softraid_modes(value: &OpenbsdSoftraid) -> Vec<Mode> {
+    let mut modes = vec![match value.kdf {
+        KDF_PBKDF2 => Mode::Hashcat(38800),
+        _ => Mode::Hashcat(38810),
+    }];
     modes.extend(OpenbsdSoftraid::DESCRIPTOR.john_modes());
     modes
 }
 
 impl Parse for OpenbsdSoftraid {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$openbsd-softraid$", 0)?;
-        let (iterations, data, data_offset) = parse::split_once(rest, '$', 19)?;
-        if data.is_empty() {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                data_offset,
-                "missing OpenBSD softraid data",
+        let mut fields = FieldReader::new(input, TAG, '$')?;
+        let value = Self {
+            iterations: fields.iterations()?,
+            salt: fields.hex_array("salt")?,
+            masked_keys: fields.hex_of_length("masked keys", KEYS_LEN, KEYS_LEN)?,
+            checksum: fields.hex_array("checksum")?,
+            // Lines from before OpenBSD 6.1 do not name the key derivation.
+            kdf: if fields.is_done() {
+                KDF_PBKDF2
+            } else {
+                fields.decimal("key derivation")?
+            },
+        };
+        if !matches!(value.kdf, KDF_PBKDF2 | KDF_BCRYPT) {
+            return Err(fields.error(
+                ParseErrorKind::InvalidCharacter,
+                "key derivation must be 1 (PBKDF2) or 3 (bcrypt-pbkdf)",
             ));
         }
-        Ok(Self {
-            iterations: iterations.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    19,
-                    "invalid OpenBSD softraid iteration count",
-                )
-            })?,
-            data: data.to_owned(),
-        })
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for OpenbsdSoftraid {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!("$openbsd-softraid${}${}", self.iterations, self.data)
+        format!(
+            "{TAG}{}${}${}${}${}",
+            self.iterations,
+            crate::format::hex(self.salt),
+            crate::format::hex(&self.masked_keys),
+            crate::format::hex(self.checksum),
+            self.kdf
+        )
     }
 }

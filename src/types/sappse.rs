@@ -44,11 +44,8 @@ impl Parse for Sappse {
             iv: fields.sized_hex("IV", MAX_IV)?,
             encrypted_pin: fields.sized_hex("encrypted PIN", MAX_PIN)?,
         };
-        if value.encrypted_pin.is_empty() || !value.encrypted_pin.len().is_multiple_of(8) {
-            return Err(fields.error(
-                ParseErrorKind::InvalidLength,
-                "encrypted PIN must be whole 8-byte blocks",
-            ));
+        if value.encrypted_pin.is_empty() {
+            return Err(fields.error(ParseErrorKind::InvalidLength, "encrypted PIN is empty"));
         }
         fields.finish()?;
         Ok(value)

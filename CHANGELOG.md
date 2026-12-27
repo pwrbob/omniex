@@ -7,6 +7,15 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- ENCDataVault: hashcat's `encdv` is merged into `encdatavault-md5` and
+  `encdatavault-pbkdf2`, which now convert between the tools. Each has its
+  own extractor; a vault with an `enckey.dat` is of the PBKDF2 type.
+- KWallet, OpenBSD softraid, iTunes backups, Electrum, JWT, Flask and
+  Mojolicious cookies, Veeam, SecureCRT and iClass hold typed fields. The
+  hashcat mode of a softraid volume follows its key derivation; it was taken
+  from the iteration count, so a PBKDF2 volume with 16 rounds got the bcrypt
+  mode. Electrum and KWallet are offered only to the tools that load the
+  length of their data.
 - Partially typed John formats now hold every value in its own field and are
   checked as John checks them: AFS, BlackBerry ES10, Clipperz, CryptoSafe,
   HSRP, IPB2, Iterated-SHA1, Kerberos 4, `leet`, AH, keyed SHA1 packets,

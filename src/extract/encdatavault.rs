@@ -5,15 +5,20 @@ use std::path::Path;
 use super::{
     Artifact, CompanionSpec, ExtractError, Extracted, Extractor, MemberRole, Probe, ReadAt,
 };
-use crate::types::Encdv;
+use crate::types::{EncDataVaultMd5, EncDataVaultPbkdf2};
 use crate::{HashType, HashValue};
 
 const MAGIC: [u8; 4] = [0xd2, 0xc3, 0xb4, 0xa1];
 const HEADER_SIZE: usize = 28;
 const KEYCHAIN_TAIL_SIZE: usize = 132;
 const KEYCHAIN_SIZE: u32 = 128;
+const MAX_SALT: u64 = 128;
 
-pub struct EncdvExtractor;
+/// Extractor for vaults whose key is derived with MD5.
+pub struct EncDataVaultMd5Extractor;
+
+/// Extractor for vaults with an `enckey.dat`, which selects PBKDF2.
+pub struct EncDataVaultPbkdf2Extractor;
 
 fn label_name(label: &str) -> String {
     Path::new(label)
@@ -81,7 +86,8 @@ fn header(source: &dyn ReadAt) -> Result<Header, ExtractError> {
     })
 }
 
-fn pbkdf2_extra(source: &dyn ReadAt) -> Result<String, ExtractError> {
+/// Reads the PBKDF2 salt and iteration count.
+fn key_derivation(source: &dyn ReadAt) -> Result<(Vec<u8>, u32), ExtractError> {
     let len = source.len();
     if len <= 12 {
         return Err(ExtractError::Invalid(
@@ -107,14 +113,16 @@ fn pbkdf2_extra(source: &dyn ReadAt) -> Result<String, ExtractError> {
         .map_err(|error| {
             ExtractError::Invalid(format!("cannot read ENCDataVault iterations: {error}"))
         })?;
-    Ok(format!(
-        "{length}${}${}",
-        crate::format::hex(&salt),
-        read_u32_be(&iterations, 0)
-    ))
+    let iterations = read_u32_be(&iterations, 0);
+    if length > MAX_SALT || iterations == 0 {
+        return Err(ExtractError::Unsupported(
+            "ENCDataVault salt is over 128 bytes, or there are no iterations".to_owned(),
+        ));
+    }
+    Ok((salt, iterations))
 }
 
-fn keychain_extra(source: &dyn ReadAt) -> Result<String, ExtractError> {
+fn keychain_tail(source: &dyn ReadAt) -> Result<Vec<u8>, ExtractError> {
     if source.len() < KEYCHAIN_TAIL_SIZE as u64 {
         return Err(ExtractError::Invalid(
             "ENCDataVault keychain.dat is too small".to_owned(),
@@ -131,10 +139,17 @@ fn keychain_extra(source: &dyn ReadAt) -> Result<String, ExtractError> {
             "ENCDataVault keychain length is invalid".to_owned(),
         ));
     }
-    Ok(crate::format::hex(&tail[4..]))
+    Ok(tail[4..].to_vec())
 }
 
-fn parse(artifact: &Artifact) -> Result<Encdv, ExtractError> {
+struct Vault {
+    version: u8,
+    header: Header,
+    key_derivation: Option<(Vec<u8>, u32)>,
+    keychain: Option<Vec<u8>>,
+}
+
+fn vault(artifact: &Artifact) -> Result<Vault, ExtractError> {
     let filesystem = member_named(artifact, "filesystem");
     let index = member_named(artifact, "index");
     let keychain = member_named(artifact, "keychain");
@@ -149,32 +164,55 @@ fn parse(artifact: &Artifact) -> Result<Encdv, ExtractError> {
     };
     let header = header(source)?;
 
-    let mut extra = String::new();
-    let scheme = if let Some(enckey) = member_named(artifact, "enckey") {
-        extra = pbkdf2_extra(enckey)?;
-        "encdv-pbkdf2"
-    } else {
-        "encdv"
+    let key_derivation = match member_named(artifact, "enckey") {
+        Some(enckey) => Some(key_derivation(enckey)?),
+        None => None,
     };
-
-    if version == 3 {
+    let keychain = if version == 3 {
         let keychain = keychain.ok_or_else(|| {
             ExtractError::Unsupported("ENCDataVault keychain.dat is required".to_owned())
         })?;
-        let keychain = keychain_extra(keychain)?;
-        if !extra.is_empty() {
-            extra.push('$');
-        }
-        extra.push_str(&keychain);
-    }
-
-    Ok(Encdv {
-        scheme: scheme.to_owned(),
+        Some(keychain_tail(keychain)?)
+    } else {
+        None
+    };
+    Ok(Vault {
         version,
-        parameter: header.parameter,
-        salt: header.salt,
-        check: header.check,
-        extra,
+        header,
+        key_derivation,
+        keychain,
+    })
+}
+
+fn md5_vault(artifact: &Artifact) -> Result<EncDataVaultMd5, ExtractError> {
+    let vault = vault(artifact)?;
+    if vault.key_derivation.is_some() {
+        return Err(ExtractError::Unsupported(
+            "the ENCDataVault has an enckey.dat; use `--type encdatavault-pbkdf2`".to_owned(),
+        ));
+    }
+    Ok(EncDataVaultMd5 {
+        version: vault.version,
+        algorithm: vault.header.parameter,
+        nonce: vault.header.salt,
+        header: vault.header.check.to_vec(),
+        keychain: vault.keychain,
+    })
+}
+
+fn pbkdf2_vault(artifact: &Artifact) -> Result<EncDataVaultPbkdf2, ExtractError> {
+    let vault = vault(artifact)?;
+    let (salt, iterations) = vault.key_derivation.ok_or_else(|| {
+        ExtractError::Unsupported("the ENCDataVault has no enckey.dat".to_owned())
+    })?;
+    Ok(EncDataVaultPbkdf2 {
+        version: vault.version,
+        algorithm: vault.header.parameter,
+        nonce: vault.header.salt,
+        header: vault.header.check.to_vec(),
+        salt,
+        iterations,
+        keychain: vault.keychain,
     })
 }
 
@@ -189,23 +227,34 @@ const COMPANIONS: &[CompanionSpec] = &[
     ),
 ];
 
-impl Extractor for EncdvExtractor {
-    fn companions(&self) -> &'static [CompanionSpec] {
-        COMPANIONS
-    }
+macro_rules! vault_extractor {
+    ($name:ident, $ty:ty, $parse:ident) => {
+        impl Extractor for $name {
+            fn companions(&self) -> &'static [CompanionSpec] {
+                COMPANIONS
+            }
 
-    fn slug(&self) -> &'static str {
-        Encdv::SLUG
-    }
+            fn slug(&self) -> &'static str {
+                <$ty>::SLUG
+            }
 
-    fn probe(&self, artifact: &Artifact) -> Probe {
-        match parse(artifact) {
-            Ok(_) => Probe::yes("ENCDataVault encrypted vault header"),
-            Err(_) => Probe::No,
+            fn probe(&self, artifact: &Artifact) -> Probe {
+                match $parse(artifact) {
+                    Ok(_) => Probe::yes("ENCDataVault encrypted vault header"),
+                    Err(_) => Probe::No,
+                }
+            }
+
+            fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
+                Ok(vec![Box::new($parse(artifact)?) as Box<dyn HashValue>])
+            }
         }
-    }
-
-    fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(vec![Box::new(parse(artifact)?) as Box<dyn HashValue>])
-    }
+    };
 }
+
+vault_extractor!(EncDataVaultMd5Extractor, EncDataVaultMd5, md5_vault);
+vault_extractor!(
+    EncDataVaultPbkdf2Extractor,
+    EncDataVaultPbkdf2,
+    pbkdf2_vault
+);

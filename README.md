@@ -17,8 +17,8 @@ that understands both hashcat and John the Ripper serializations.
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-206%2F206-8957e5)
-![exact extractors](https://img.shields.io/badge/exact_extractors-178%2F229-8957e5)
-![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_619_cases-8957e5)
+![exact extractors](https://img.shields.io/badge/exact_extractors-179%2F230-8957e5)
+![external samples](https://img.shields.io/badge/external_samples-66_formats_%2F_619_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
 that describes a hash is implemented, and every artifact format on the
@@ -27,9 +27,9 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 registry and its conformance vectors.
 
 - Over 470 hash types covering 720 hashcat modes and 293 John labels.
-- 229 extractors for 206 artifact formats, 178 of which recognise their input
+- 230 extractors for 206 artifact formats, 179 of which recognise their input
   without being told the type.
-- 619 pinned external files across 65 formats extracted in CI from 23 upstream
+- 619 pinned external files across 66 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
 - One struct per logical hash type, so parsing, rendering, describing, and
   extracting agree by construction.
@@ -704,16 +704,15 @@ checked against that command in CI.
 | `wordpress-bcrypt` | WordPress bcrypt(hmac-sha384) | 35500 | - |
 | `gost12512crypt` | gost12512crypt | 35600 | `streebog512crypt` |
 | `mega` | MEGA password-protected link | 33400 | - |
-| `kwallet` | KDE KWallet | 36400, 36410 | `kwallet` |
+| `kwallet` | KWallet | 36400, 36410 | `kwallet` |
 | `racf-passphrase` | RACF DES Passphrase | 37400 | - |
 | `racf-kdfaes-passphrase` | RACF KDFAES Passphrase | 37500 | - |
 | `geli` | FreeBSD GELI | 38700 | `geli` |
-| `openbsd-softraid` | OpenBSD softraid FDE | 38800, 38810 | `OpenBSD-SoftRAID` |
+| `openbsd-softraid` | OpenBSD softraid | 38800, 38810 | `OpenBSD-SoftRAID` |
 | `fscrypt` | Google fscrypt | 38900 | - |
 | `veeam` | Veeam VBK | 31200 | - |
 | `sntp-ms` | MS SNTP | 31300 | `timeroast` |
 | `argon2` | Argon2 | 34000, 70000 | `Argon2` |
-| `encdv` | ENCsecurity DataVault | 29910, 29920, 29930, 29940 | - |
 | `securecrt` | SecureCRT MasterPassphrase v2 | 31400 | - |
 | `scram-sha256` | SCRAM-SHA-256 (PostgreSQL, MongoDB) | 40053, 40055 | `SCRAM-PBKDF2-SHA256` |
 | `flask-session` | Flask Session Cookie | 40056 | - |
@@ -773,8 +772,8 @@ checked against that command in CI.
 | `md5ns` | md5ns | - | `md5ns` |
 | `monero` | Monero | - | `Monero` |
 | `dragonfly-crypt` | DragonFly BSD SHA-2 crypt | - | `dragonfly3-32, dragonfly3-64, dragonfly4-32, dragonfly4-64` |
-| `encdatavault-md5` | ENCSecurity DataVault (MD5) | - | `ENCDataVault-MD5` |
-| `encdatavault-pbkdf2` | ENCSecurity DataVault (PBKDF2) | - | `ENCDataVault-PBKDF2` |
+| `encdatavault-md5` | ENCSecurity DataVault (MD5) | 29930, 29940 | `ENCDataVault-MD5` |
+| `encdatavault-pbkdf2` | ENCSecurity DataVault (PBKDF2) | 29910, 29920 | `ENCDataVault-PBKDF2` |
 | `epi` | EPiServer SID | - | `EPI` |
 | `net-ah` | IPsec AH HMAC-MD5-96 | - | `net-ah` |
 | `net-sha1` | Keyed SHA1 packet authentication | - | `net-sha1` |
