@@ -1,38 +1,81 @@
-//! Keyring hashes, rendered as a `$keyring$` field sequence.
+//! GNOME Keyring files, rendered as
+//! `$keyring$<salt>*<iterations>*<data length>*<inlined>*<data>`.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::parse::FieldReader;
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
-/// GNOME keyring hashes.
+/// GNOME Keyring file.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "Keyring", slug = "keyring", hashcat = [], john = ["keyring"])]
+#[hash(
+    name = "GNOME Keyring",
+    slug = "keyring",
+    hashcat = [],
+    john = ["keyring"],
+    modes_fn = keyring_modes,
+)]
 pub struct Keyring {
-    /// Version-specific fields
-    #[field(role = other, encoding = ascii)]
-    pub fields: String,
+    /// 8-byte salt
+    #[field(role = salt, encoding = hex)]
+    pub salt: [u8; 8],
+
+    /// SHA256 iteration count
+    #[field(role = iterations, encoding = decimal)]
+    pub iterations: u32,
+
+    /// Inlined flag (always 0)
+    #[field(role = other, encoding = decimal)]
+    pub inlined: u32,
+
+    /// Encrypted items (whole AES blocks)
+    #[field(role = ciphertext, encoding = hex)]
+    pub data: Vec<u8>,
+}
+
+const TAG: &str = "$keyring$";
+/// Half of John's line buffer.
+const JOHN_MAX_DATA: usize = 608;
+
+fn keyring_modes(value: &Keyring) -> Vec<Mode> {
+    if value.data.len() > JOHN_MAX_DATA {
+        return Vec::new();
+    }
+    Keyring::DESCRIPTOR.john_modes().collect()
 }
 
 impl Parse for Keyring {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$keyring$", 0)?;
-        if rest.is_empty() {
-            return Err(parse::error(
+        let mut fields = FieldReader::new(input, TAG, '*')?;
+        let salt = fields.hex_array("salt")?;
+        let iterations = fields.iterations()?;
+        let length: usize = fields.decimal("data length")?;
+        let value = Self {
+            salt,
+            iterations,
+            inlined: fields.decimal("inlined flag")?,
+            data: fields.hex_of_length("data", length, usize::MAX)?,
+        };
+        if value.data.is_empty() || !value.data.len().is_multiple_of(16) {
+            return Err(fields.error(
                 ParseErrorKind::InvalidLength,
-                9,
-                "missing Keyring fields",
+                "data must be whole 16-byte blocks",
             ));
         }
-        Ok(Self {
-            fields: rest.to_owned(),
-        })
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for Keyring {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!("$keyring${}", self.fields)
+        format!(
+            "{TAG}{}*{}*{}*{}*{}",
+            crate::format::hex(self.salt),
+            self.iterations,
+            self.data.len(),
+            self.inlined,
+            crate::format::hex(&self.data)
+        )
     }
 }

@@ -703,7 +703,7 @@ checked against that command in CI.
 | `microsoft-online` | Microsoft Online Account | 33700 | - |
 | `wordpress-bcrypt` | WordPress bcrypt(hmac-sha384) | 35500 | - |
 | `gost12512crypt` | gost12512crypt | 35600 | `streebog512crypt` |
-| `mega` | mega.nz | 33400 | - |
+| `mega` | MEGA password-protected link | 33400 | - |
 | `kwallet` | KDE KWallet | 36400, 36410 | `kwallet` |
 | `racf-passphrase` | RACF DES Passphrase | 37400 | - |
 | `racf-kdfaes-passphrase` | RACF KDFAES Passphrase | 37500 | - |
@@ -789,14 +789,14 @@ checked against that command in CI.
 | `sybase-prop` | Sybase-PROP | - | `Sybase-PROP` |
 | `tezos` | Tezos | - | `tezos` |
 | `vdi` | VDI | - | `vdi` |
-| `keystore` | Keystore | - | `keystore` |
+| `keystore` | Java KeyStore (JKS) | - | `keystore` |
 | `chap` | CHAP | - | `chap` |
 | `cardano-byron` | Cardano Byron secret key | - | `cardano` |
 | `eigrp` | EIGRP | - | `eigrp` |
 | `hdaa` | HTTP digest access authentication (MD5) | - | `hdaa` |
 | `hsrp` | HSRP | - | `hsrp` |
 | `krb4` | Kerberos 4 | - | `krb4` |
-| `krb5-legacy` | Kerberos 5 legacy | - | `krb5` |
+| `krb5-legacy` | Kerberos 5 TGT (DES3) | - | `krb5` |
 | `rakp` | RAKP | - | `RAKP-MD5, RAKP-SHA1, RAKP-SHA256` |
 | `wowsrp` | WoWSRP | - | `WoWSRP` |
 | `andotp` | andOTP | - | `andOTP` |
@@ -808,7 +808,7 @@ checked against that command in CI.
 | `encfs` | EncFS | - | `EncFS` |
 | `enpass` | Enpass | - | `enpass` |
 | `keplr` | Keplr | - | `keplr` |
-| `keyring` | Keyring | - | `keyring` |
+| `keyring` | GNOME Keyring | - | `keyring` |
 | `armory` | Armory | - | `armory` |
 | `formspring` | FormSpring | - | `FormSpring` |
 | `gost94crypt` | gost94crypt | - | `gost94crypt` |

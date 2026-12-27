@@ -178,7 +178,7 @@ mod kgb;
 mod known_hosts;
 mod knx_ip_secure;
 mod krb4;
-mod krb5_john;
+mod krb5_legacy;
 mod krb5asrep23;
 mod krb5asrep3;
 mod krb5asrep_aes;
@@ -661,11 +661,15 @@ pub use keepass4::Keepass4;
 pub use keplr::Keplr;
 pub use keyring::Keyring;
 pub use keystore::Keystore;
+pub(crate) use keystore::{
+    MAX_DATA as KEYSTORE_MAX_DATA, TARGET_KEY as KEYSTORE_TARGET_KEY,
+    TARGET_STORE as KEYSTORE_TARGET_STORE,
+};
 pub use kgb::Kgb;
 pub use known_hosts::KnownHosts;
 pub use knx_ip_secure::KnxIpSecure;
 pub use krb4::Krb4;
-pub use krb5_john::Krb5John;
+pub use krb5_legacy::Krb5Legacy;
 pub use krb5asrep_aes::Krb5AsrepAes;
 pub use krb5asrep3::Krb5AsRep3;
 pub use krb5asrep23::Krb5AsRep23;
@@ -724,6 +728,7 @@ pub use mikrotik::Mikrotik;
 pub use modx_evolution::ModxEvolution;
 pub use mojolicious::Mojolicious;
 pub use monero::Monero;
+pub(crate) use monero::{MAX_DATA as MONERO_MAX_DATA, MIN_DATA as MONERO_MIN_DATA};
 pub use money::Money;
 pub use mongodb_john::MongodbJohn;
 pub use mongodb_scram::MongodbScram;

@@ -113,9 +113,14 @@ fn hash(data: &[u8]) -> Result<Option<Fscrypt>, ExtractError> {
     else {
         return Ok(None);
     };
-    if salt.len() != 16 || iv.len() != 16 || encrypted.len() != 32 || mac.len() != 32 {
+    let (Ok(salt), Ok(iv), Ok(encrypted_key), Ok(mac)) = (
+        salt.try_into(),
+        iv.try_into(),
+        encrypted.try_into(),
+        mac.try_into(),
+    ) else {
         return Ok(None);
-    }
+    };
     let parallelism = if integer(&costs, 5).unwrap_or(0) != 0 {
         parallelism
     } else {
@@ -125,16 +130,19 @@ fn hash(data: &[u8]) -> Result<Option<Fscrypt>, ExtractError> {
         .map_err(|_| ExtractError::Invalid("fscrypt time cost is too large".to_owned()))?;
     let memory = u32::try_from(memory)
         .map_err(|_| ExtractError::Invalid("fscrypt memory cost is too large".to_owned()))?;
-    let parallelism = u32::try_from(parallelism)
+    let parallelism = u8::try_from(parallelism)
         .map_err(|_| ExtractError::Invalid("fscrypt parallelism is too large".to_owned()))?;
+    if time == 0 || memory == 0 || parallelism == 0 {
+        return Err(ExtractError::Invalid("a fscrypt cost is zero".to_owned()));
+    }
     Ok(Some(Fscrypt {
-        data: format!(
-            "{time}*{memory}*{parallelism}*{}*{}*{}*{}",
-            omniex::format::hex(salt),
-            omniex::format::hex(iv),
-            omniex::format::hex(encrypted),
-            omniex::format::hex(mac)
-        ),
+        iterations: time,
+        memory,
+        parallelism,
+        salt,
+        iv,
+        encrypted_key,
+        mac,
     }))
 }
 

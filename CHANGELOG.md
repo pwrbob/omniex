@@ -9,7 +9,8 @@ version is zero, a minor release may change the CLI or a serialization.
 
 - Types whose hash was one opaque string now hold typed fields and check them
   as the tools do: HTTP digest access authentication (`hdaa`), EncFS, Enpass,
-  EIGRP and django-scrypt. John's `dmd5` is merged into `sasl-digest-md5`,
+  EIGRP, django-scrypt, fscrypt, GELI, Keplr, GNOME Keyring, Java keystores,
+  Monero, the Kerberos `krb5` ticket, MEGA links and TOTP. John's `dmd5` is merged into `sasl-digest-md5`,
   which gains an optional authorization identity. `lotus-notes` and John's
   `dominosec` and `dominosec8` become `lotus6` and `lotus8`, one per
   algorithm, with the salt, iteration count and digest decoded.

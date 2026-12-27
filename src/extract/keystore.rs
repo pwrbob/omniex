@@ -1,7 +1,7 @@
 //! Java KeyStore container password extraction.
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
-use crate::types::Keystore;
+use crate::types::{KEYSTORE_MAX_DATA, KEYSTORE_TARGET_KEY, KEYSTORE_TARGET_STORE, Keystore};
 use crate::{HashType, HashValue};
 
 const JKS_MAX_BYTES: u64 = 16 * 1024 * 1024;
@@ -118,33 +118,36 @@ fn values(artifact: &Artifact) -> Result<Vec<Keystore>, ExtractError> {
         }
     }
 
-    let body_length = reader.pos;
-    let mac = reader.take(20)?;
+    let body = data[..reader.pos].to_vec();
+    let digest = reader
+        .take(20)?
+        .try_into()
+        .map_err(|_| ExtractError::Invalid("truncated keystore MAC".to_owned()))?;
     if reader.pos != data.len() {
         return Err(ExtractError::Invalid(
             "trailing bytes after the keystore MAC".to_owned(),
         ));
     }
+    if body.len() > KEYSTORE_MAX_DATA {
+        return Err(ExtractError::Unsupported(format!(
+            "the keystore is over {KEYSTORE_MAX_DATA} bytes"
+        )));
+    }
 
-    let body = crate::format::hex(&data[..body_length]);
-    let mac = crate::format::hex(mac);
-    let mut values = Vec::with_capacity(keys.len() + 1);
     // The store-integrity MAC is keyed by the store password alone, so a
     // keystore with only trusted certificates is still crackable.
-    let store = match keys.first() {
-        Some(first) => format!("1${}${}", first.len(), crate::format::hex(first)),
-        None => "0$0$".to_owned(),
+    let store = Keystore {
+        target: KEYSTORE_TARGET_STORE,
+        data: body,
+        digest,
+        key: keys.first().map(|key| key.to_vec()),
     };
-    values.push(Keystore {
-        fields: format!("0${body_length}${body}${mac}${store}"),
-    });
+    let mut values = vec![store.clone()];
     for key in keys {
         values.push(Keystore {
-            fields: format!(
-                "1${body_length}${body}${mac}$1${}${}",
-                key.len(),
-                crate::format::hex(key)
-            ),
+            target: KEYSTORE_TARGET_KEY,
+            key: Some(key.to_vec()),
+            ..store.clone()
         });
     }
     Ok(values)

@@ -3714,6 +3714,79 @@ fn typed_john_formats_check_their_fields() {
                 "(HsjFebq0Kh9kH7aAZYc7kY30mC30mC3KmC30mCluagXrvWKj)".to_owned(),
             ],
         ),
+        (
+            "keplr",
+            format!("$keplr${}*{}*{}", hex(32), hex(100), hex(32)),
+            vec![
+                format!("$keplr${}*{}*{}", hex(31), hex(100), hex(32)),
+                format!("$keplr${}*{}*{}", hex(32), hex(257), hex(32)),
+                format!("$keplr${}*{}*{}", hex(32), hex(100), hex(33)),
+                format!("$keplr${}*{}", hex(32), hex(100)),
+            ],
+        ),
+        (
+            "keyring",
+            format!("$keyring${}*3221*16*0*{}", hex(8), hex(16)),
+            vec![
+                format!("$keyring${}*3221*16*0*{}", hex(7), hex(16)),
+                format!("$keyring${}*0*16*0*{}", hex(8), hex(16)),
+                format!("$keyring${}*3221*32*0*{}", hex(8), hex(16)),
+                format!("$keyring${}*3221*15*0*{}", hex(8), hex(15)),
+                format!("$keyring${}*3221*16*x*{}", hex(8), hex(16)),
+            ],
+        ),
+        (
+            "keystore",
+            format!("$keystore$0$24${}${}$1$40${}", hex(24), hex(20), hex(40)),
+            vec![
+                format!("$keystore$2$24${}${}$1$40${}", hex(24), hex(20), hex(40)),
+                format!("$keystore$0$23${}${}$1$40${}", hex(24), hex(20), hex(40)),
+                format!("$keystore$0$24${}${}$1$40${}", hex(24), hex(19), hex(40)),
+                format!("$keystore$0$24${}${}$2$40${}", hex(24), hex(20), hex(40)),
+                format!("$keystore$1$24${}${}$0$0$", hex(24), hex(20)),
+                format!("$keystore$0$24${}${}$0$4${}", hex(24), hex(20), hex(4)),
+            ],
+        ),
+        (
+            "keystore",
+            format!("$keystore$0$24${}${}$0$0$", hex(24), hex(20)),
+            vec![],
+        ),
+        (
+            "monero",
+            format!("$monero$1*{}", hex(32)),
+            vec![
+                format!("$monero$2*{}", hex(32)),
+                format!("$monero$0*{}", hex(31)),
+                format!("$monero$0*{}", hex(4097)),
+            ],
+        ),
+        (
+            "krb5-legacy",
+            format!("$krb5$user$REALM${}", hex(228)),
+            vec![
+                format!("$krb5$user$REALM${}", hex(227)),
+                format!("$krb5$$REALM${}", hex(228)),
+                format!("$krb5$user$${}", hex(228)),
+                format!(
+                    "$krb5$user$RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR${}",
+                    hex(228)
+                ),
+            ],
+        ),
+        (
+            "geli",
+            format!("$geli$0$7$22$128$0$1$256${}${}", hex(64), hex(384)),
+            vec![
+                format!("$geli$1$7$22$128$0$1$256${}${}", hex(64), hex(384)),
+                format!("$geli$0$8$22$128$0$1$256${}${}", hex(64), hex(384)),
+                format!("$geli$0$7$2$128$0$1$256${}${}", hex(64), hex(384)),
+                format!("$geli$0$7$22$192$0$1$256${}${}", hex(64), hex(384)),
+                format!("$geli$0$7$22$128$0$1$2147483648${}${}", hex(64), hex(384)),
+                format!("$geli$0$7$22$128$0$1$256${}${}", hex(63), hex(384)),
+                format!("$geli$0$7$22$128$0$1$256${}${}", hex(64), hex(383)),
+            ],
+        ),
     ];
     let john = RenderOptions {
         tool: Tool::John,
@@ -3725,6 +3798,74 @@ fn typed_john_formats_check_their_fields() {
         let value = registry::parse(descriptor, &valid, &opts)
             .unwrap_or_else(|error| panic!("`{slug}` rejected `{valid}`: {error}"));
         assert_eq!(value.render(&john).unwrap(), valid, "{slug}");
+        for input in invalid {
+            assert!(
+                registry::parse(descriptor, &input, &opts).is_err(),
+                "`{slug}` accepted `{input}`"
+            );
+        }
+    }
+}
+
+#[test]
+fn hashcat_only_formats_check_their_fields() {
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    let mega = |kind: u8, key: usize| {
+        let mut data = vec![2, kind];
+        data.resize(2 + 6 + 32 + key + 32, 7);
+        format!(
+            "P!{}",
+            base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, data)
+        )
+    };
+    let fscrypt = |costs: &str, salt: usize| {
+        format!(
+            "$fscrypt${costs}*{}*{}*{}*{}",
+            hex(salt),
+            hex(16),
+            hex(32),
+            hex(32)
+        )
+    };
+    let cases = [
+        (
+            "mega",
+            mega(0, 16),
+            vec![mega(0, 32), mega(1, 16), mega(2, 16)],
+        ),
+        (
+            "mega",
+            mega(1, 32),
+            vec!["P!".to_owned(), "P!a*".to_owned()],
+        ),
+        (
+            "fscrypt",
+            fscrypt("3*16384*4", 16),
+            vec![
+                fscrypt("0*16384*4", 16),
+                fscrypt("3*0*4", 16),
+                fscrypt("3*16384*256", 16),
+                fscrypt("3*16384*4", 15),
+            ],
+        ),
+        (
+            "totp",
+            "000123:3600:613004:1234567890:322664:9876543210".to_owned(),
+            vec![
+                "597056".to_owned(),
+                "59705:3600".to_owned(),
+                "597056:3600:613004:3629".to_owned(),
+                "597056:x".to_owned(),
+                "111111:30:111111:60:111111:90:111111:120:111111:150".to_owned(),
+            ],
+        ),
+    ];
+    for (slug, valid, invalid) in cases {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        let opts = ParseOptions::default();
+        let value = registry::parse(descriptor, &valid, &opts)
+            .unwrap_or_else(|error| panic!("`{slug}` rejected `{valid}`: {error}"));
+        assert_eq!(value.render(&RenderOptions::default()).unwrap(), valid);
         for input in invalid {
             assert!(
                 registry::parse(descriptor, &input, &opts).is_err(),

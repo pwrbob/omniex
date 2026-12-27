@@ -248,7 +248,7 @@ pub static REGISTRY: &[&HashTypeDescriptor] = &[
     &Hdaa::DESCRIPTOR,
     &Hsrp::DESCRIPTOR,
     &Krb4::DESCRIPTOR,
-    &Krb5John::DESCRIPTOR,
+    &Krb5Legacy::DESCRIPTOR,
     &Rakp::DESCRIPTOR,
     &Wowsrp::DESCRIPTOR,
     &Andotp::DESCRIPTOR,
