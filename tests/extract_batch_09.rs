@@ -437,6 +437,42 @@ fn snmpv3_extracts_raw_and_captured_messages() {
 }
 
 #[test]
+fn snmpv3_reports_messages_too_long_for_the_tools() {
+    fn tlv(tag: u8, body: &[u8]) -> Vec<u8> {
+        let mut out = vec![tag, 0x82];
+        out.extend(u16::try_from(body.len()).unwrap().to_be_bytes());
+        out.extend(body);
+        out
+    }
+    let message = |padding: usize| {
+        let global = [tlv(2, &[1]), tlv(2, &[1]), tlv(4, &[1]), tlv(2, &[3])].concat();
+        let security = [
+            tlv(4, &[7; 8]),
+            tlv(2, &[1]),
+            tlv(2, &[1]),
+            tlv(4, b"user"),
+            tlv(4, &[9; 12]),
+            tlv(4, &[]),
+        ]
+        .concat();
+        let body = [
+            tlv(2, &[3]),
+            tlv(0x30, &global),
+            tlv(4, &tlv(0x30, &security)),
+            tlv(4, &vec![0; padding]),
+        ]
+        .concat();
+        Artifact::from_bytes("message", tlv(0x30, &body))
+    };
+    let extractor = snmpv3::Snmpv3Extractor;
+    assert_eq!(extractor.extract(&message(100)).unwrap().len(), 1);
+    let Err(ExtractError::Unsupported(reason)) = extractor.extract(&message(1500)) else {
+        panic!("an oversized message must be reported");
+    };
+    assert!(reason.contains("1500 bytes"), "{reason}");
+}
+
+#[test]
 fn snmpv3_probe_boundaries() {
     let extractor = snmpv3::Snmpv3Extractor;
     assert!(matches!(
