@@ -56,7 +56,7 @@ fn structured_hashes_are_recognized_by_one_type_only() {
     let structured = [
         "mongodb-scram",
         "mongodb-scram-sha256",
-        "mschapv2-naive",
+        "mschapv2",
         "uuid-v3",
         "uuid-v5",
     ];

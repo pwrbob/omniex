@@ -5,9 +5,11 @@ mod common;
 use common::{VECTORS, vector_for};
 use omniex::types::{
     ArubaSha1, Blake2b512, DjangoSha1, Episerver, Hmac, JuniperScreenos, LdapSha1, LdapSsha1,
-    MacosSha1, Md4, Md5Crypt, Mssql2000, OracleSha1, Phpass, SaltedMd5,
+    MacosSha1, Md4, Md5Crypt, Mschapv2, Mssql2000, OracleSha1, Phpass, SaltedMd5,
 };
-use omniex::{Mode, ModeCompat, Parse, ParseErrorKind, ParseOptions, RenderOptions, registry};
+use omniex::{
+    Mode, ModeCompat, Parse, ParseErrorKind, ParseOptions, Render, RenderOptions, registry,
+};
 
 #[test]
 fn every_type_describes_every_field() {
@@ -2361,15 +2363,46 @@ fn structured_john_formats_reject_other_serializations() {
 }
 
 #[test]
-fn john_only_plain_serialized_types_reject_empty_input() {
-    for slug in ["mschapv2-naive"] {
-        let descriptor = registry::by_slug(slug).expect("registered");
-        for input in ["", "user:domain"] {
-            assert!(
-                registry::parse(descriptor, input, &ParseOptions::default()).is_err(),
-                "`{slug}` accepted `{input}`"
-            );
-        }
+fn mschapv2_separates_the_domain_and_challenges() {
+    let server = "d07054459a1fdbc266a006f0220e6fac";
+    let nt = "33c8331a9b03b7e003f09dd253d740a2bead544143cc8bde";
+    let peer = "3545cb1d89b507a5de104435e81b14a4";
+    let parse = |line: &str| Mschapv2::parse(line, &ParseOptions::default());
+    let render = |line: &str| {
+        parse(line)
+            .expect("parses")
+            .render_value(&RenderOptions::default())
+    };
+    let tail = format!("{server}:{nt}:{peer}");
+
+    let value = parse(&format!("LAB\\alice:::{tail}")).expect("parses");
+    assert_eq!(value.domain.as_deref(), Some("LAB"));
+    assert_eq!(value.username, "alice");
+    assert_eq!(value.server_challenge[..2], [0xd0, 0x70]);
+    assert_eq!(value.nt_response[..2], [0x33, 0xc8]);
+    assert_eq!(value.peer_challenge[..2], [0x35, 0x45]);
+
+    for account in ["alice", "LAB\\alice", "\\alice", "LAB\\a\\b"] {
+        let line = format!("{account}:::{tail}");
+        assert_eq!(render(&line), line);
+    }
+    assert_eq!(
+        render(&format!("alice::LAB:{tail}")),
+        format!("LAB\\alice:::{tail}")
+    );
+    assert!(parse(&format!("{}:::{tail}", "a".repeat(256))).is_ok());
+
+    for line in [
+        String::new(),
+        "user:domain".to_owned(),
+        format!("alice:x::{tail}"),
+        format!("LAB\\alice::LAB:{tail}"),
+        format!("{}:::{tail}", "a".repeat(257)),
+        format!("alice:::{server}:{nt}:short"),
+        format!("alice:::{server}:{peer}:{nt}"),
+        format!("alice:::short:{nt}:{peer}"),
+    ] {
+        assert!(parse(&line).is_err(), "accepted `{line}`");
     }
 }
 

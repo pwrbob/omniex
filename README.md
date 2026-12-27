@@ -826,7 +826,7 @@ checked against that command in CI.
 | `apple-dmg-v2-3des` | Apple DMG (header v2, 3DES key blob) | - | `dmg` |
 | `dominosec` | dominosec | - | `dominosec` |
 | `dominosec8` | dominosec8 | - | `dominosec8` |
-| `mschapv2-naive` | mschapv2-naive | - | `mschapv2-naive, MSCHAPv2` |
+| `mschapv2` | MSCHAPv2 | - | `mschapv2-naive, MSCHAPv2` |
 | `ospf` | ospf | - | `ospf` |
 | `padlock` | Padlock | - | `Padlock` |
 | `palshop` | Palshop | - | `Palshop` |

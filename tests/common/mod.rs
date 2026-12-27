@@ -5291,7 +5291,7 @@ pub const VECTORS: &[Vector] = &[
         )],
     },
     Vector {
-        slug: "mschapv2-naive",
+        slug: "mschapv2",
         hashcat: &[],
         john: &[
             john!(

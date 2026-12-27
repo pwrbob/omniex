@@ -278,7 +278,7 @@ pub static REGISTRY: &[&HashTypeDescriptor] = &[
     &AppleDmgV2Des::DESCRIPTOR,
     &DominosecJohn::DESCRIPTOR,
     &Dominosec8John::DESCRIPTOR,
-    &Mschapv2NaiveJohn::DESCRIPTOR,
+    &Mschapv2::DESCRIPTOR,
     &OspfJohn::DESCRIPTOR,
     &PadlockJohn::DESCRIPTOR,
     &PalshopJohn::DESCRIPTOR,

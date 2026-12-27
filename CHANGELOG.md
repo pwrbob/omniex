@@ -7,6 +7,13 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- MSCHAPv2: `mschapv2-naive` is renamed `mschapv2` and holds the domain, user
+  name, server challenge, NT response and peer challenge as separate fields
+  instead of the whole line. The challenges were named the wrong way round
+  in parse errors. A user name over 256 bytes, which John does not load, is
+  rejected, and a domain in the third field is written as `DOMAIN\user`. The
+  extractor refuses a user name with a colon or line break, which would
+  break the hash line.
 - NetNTLMv1: `netlm`, `nethalflm` and `netntlm-naive` are merged into
   `netntlmv1`, which reads the same line. The NT response is optional, so an
   LM-only exchange parses. hashcat and John's `netntlm` and `netntlm-naive`

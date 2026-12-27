@@ -173,7 +173,7 @@ This file documents the extractors currently registered in
 - `krb5pa23`, `krb5pa-aes` - Kerberos AS-REQ pre-authentication exchanges.
 - `krb4` - Kerberos 4 exchanges.
 - `netntlmv1`, `netntlmv2` - NTLMSSP NetNTLM exchanges.
-- `mschapv2-naive`, `chap` - MSCHAPv2 and CHAP exchanges.
+- `mschapv2`, `chap` - MSCHAPv2 and CHAP exchanges.
 - `iscsi-chap` - iSCSI CHAP exchanges.
 - `snmpv3` - SNMPv3 authenticated messages.
 - `radius` - RADIUS shared-secret exchanges.
