@@ -21,11 +21,11 @@ impl Parse for BesderMd5 {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        if input.len() != 8 {
+        if input.len() != 8 || !input.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
                 input.len(),
-                "Besder Authentication MD5 digests are eight characters",
+                "Besder Authentication MD5 digests are 8 letters and digits",
             ));
         }
         Ok(Self {

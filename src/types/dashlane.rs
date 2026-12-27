@@ -1,38 +1,48 @@
-//! Dashlane hashes, rendered as a `$dashlane$` field sequence.
+//! Dashlane vaults, rendered as `$dashlane$1*<salt>*<length>*<data>`.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::parse::FieldReader;
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
-/// Dashlane hashes.
+/// Dashlane vault.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "Dashlane", slug = "dashlane", hashcat = [], john = ["dashlane"])]
+#[hash(
+    name = "Dashlane",
+    slug = "dashlane",
+    hashcat = [],
+    john = ["dashlane"],
+)]
 pub struct Dashlane {
-    /// Version-specific fields
-    #[field(role = other, encoding = ascii)]
-    pub fields: String,
+    /// 32-byte salt
+    #[field(role = salt, encoding = hex)]
+    pub salt: [u8; 32],
+
+    /// Encrypted vault (at most 512 bytes)
+    #[field(role = ciphertext, encoding = hex)]
+    pub data: Vec<u8>,
 }
+
+const TAG: &str = "$dashlane$1*";
+const MAX_DATA: usize = 512;
 
 impl Parse for Dashlane {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$dashlane$", 0)?;
-        if rest.is_empty() {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                10,
-                "missing Dashlane fields",
-            ));
-        }
-        Ok(Self {
-            fields: rest.to_owned(),
-        })
+        let mut fields = FieldReader::new(input, TAG, '*')?;
+        let value = Self {
+            salt: fields.hex_array("salt")?,
+            data: fields.sized_hex("data", MAX_DATA)?,
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for Dashlane {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!("$dashlane${}", self.fields)
+        format!(
+            "{TAG}{}*{}*{}",
+            crate::format::hex(self.salt),
+            self.data.len(),
+            crate::format::hex(&self.data)
+        )
     }
 }

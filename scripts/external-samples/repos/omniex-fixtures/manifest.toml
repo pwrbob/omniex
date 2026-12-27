@@ -162,8 +162,8 @@ format = "john"
 
 [[case]]
 name = "vmx"
-path = "tests/fixtures/artifacts/vmx/sample.vmx"
-slug = "vmx-keysafe"
+path = "tests/fixtures/artifacts/vmware-vmx/sample.vmx"
+slug = "vmware-vmx"
 reference = "john:vmx2john.py"
 format = "john"
 

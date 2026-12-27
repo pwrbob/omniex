@@ -25,9 +25,9 @@ fn omniex() -> Command {
 
 #[test]
 fn vmx_probe_requires_a_supported_key_safe() {
-    let extractor = extract::by_slug("vmx-keysafe").expect("VMX extractor");
+    let extractor = extract::by_slug("vmware-vmx").expect("VMX extractor");
     assert!(matches!(
-        extractor.probe(&artifact("vmx", "sample.vmx")),
+        extractor.probe(&artifact("vmware-vmx", "sample.vmx")),
         Probe::Yes(reason) if reason == "VMware VMX encryption.keySafe"
     ));
     assert_eq!(
@@ -41,7 +41,7 @@ fn vmx_probe_requires_a_supported_key_safe() {
 
 #[test]
 fn vmx_rejects_a_multibyte_character_after_a_percent_escape() {
-    let extractor = extract::by_slug("vmx-keysafe").expect("VMX extractor");
+    let extractor = extract::by_slug("vmware-vmx").expect("VMX extractor");
     let data = Artifact::from_bytes(
         "escape.vmx",
         "encryption.keySafe = \"%\u{20ac}\"".as_bytes().to_vec(),
@@ -52,9 +52,9 @@ fn vmx_rejects_a_multibyte_character_after_a_percent_escape() {
 
 #[test]
 fn vmx_extracts_the_john_serialization() {
-    let extractor = extract::by_slug("vmx-keysafe").expect("VMX extractor");
+    let extractor = extract::by_slug("vmware-vmx").expect("VMX extractor");
     let hashes = extractor
-        .extract(&artifact("vmx", "sample.vmx"))
+        .extract(&artifact("vmware-vmx", "sample.vmx"))
         .expect("extract");
     assert_eq!(
         hashes[0]
@@ -63,7 +63,7 @@ fn vmx_extracts_the_john_serialization() {
                 ..RenderOptions::default()
             })
             .unwrap(),
-        std::fs::read_to_string(fixture("vmx", "sample.hash"))
+        std::fs::read_to_string(fixture("vmware-vmx", "sample.john"))
             .unwrap()
             .trim_end()
     );
@@ -72,9 +72,9 @@ fn vmx_extracts_the_john_serialization() {
 
 #[test]
 fn vdi_probe_requires_a_supported_key_store() {
-    let extractor = extract::by_slug("vdi").expect("VDI extractor");
+    let extractor = extract::by_slug("virtualbox").expect("VDI extractor");
     assert!(matches!(
-        extractor.probe(&artifact("vdi", "sample.vbox")),
+        extractor.probe(&artifact("virtualbox", "sample.vbox")),
         Probe::Yes(reason) if reason == "VirtualBox encrypted key store"
     ));
     assert_eq!(
@@ -85,9 +85,9 @@ fn vdi_probe_requires_a_supported_key_store() {
 
 #[test]
 fn vdi_extracts_the_john_serialization() {
-    let extractor = extract::by_slug("vdi").expect("VDI extractor");
+    let extractor = extract::by_slug("virtualbox").expect("VDI extractor");
     let hashes = extractor
-        .extract(&artifact("vdi", "sample.vbox"))
+        .extract(&artifact("virtualbox", "sample.vbox"))
         .expect("extract");
     assert_eq!(
         hashes[0]
@@ -96,7 +96,7 @@ fn vdi_extracts_the_john_serialization() {
                 ..RenderOptions::default()
             })
             .unwrap(),
-        std::fs::read_to_string(fixture("vdi", "sample.hash"))
+        std::fs::read_to_string(fixture("virtualbox", "sample.hash"))
             .unwrap()
             .trim_end()
     );
@@ -107,11 +107,11 @@ fn vdi_extracts_the_john_serialization() {
 fn virtualbox_extracts_the_hashcat_serialization() {
     let extractor = extract::by_slug("virtualbox").expect("VirtualBox extractor");
     let hashes = extractor
-        .extract(&artifact("vdi", "sample.vbox"))
+        .extract(&artifact("virtualbox", "sample.vbox"))
         .expect("extract");
     assert_eq!(
         hashes[0].render(&RenderOptions::default()).unwrap(),
-        std::fs::read_to_string(fixture("vdi", "sample.vbox.hash"))
+        std::fs::read_to_string(fixture("virtualbox", "sample.hashcat"))
             .unwrap()
             .trim_end()
     );
@@ -122,14 +122,14 @@ fn virtualbox_extracts_the_hashcat_serialization() {
 fn vmx_and_vdi_auto_detect_in_the_cli() {
     let vmx = omniex()
         .arg("extract")
-        .arg(fixture("vmx", "sample.vmx"))
-        .args(["--type", "vmx-keysafe", "--tool", "john"])
+        .arg(fixture("vmware-vmx", "sample.vmx"))
+        .args(["--type", "vmware-vmx", "--tool", "john"])
         .output()
         .unwrap();
     assert!(vmx.status.success());
     let json = omniex()
         .arg("extract")
-        .arg(fixture("vmx", "sample.vmx"))
+        .arg(fixture("vmware-vmx", "sample.vmx"))
         .args(["--type", "vmware-vmx", "--format", "json"])
         .output()
         .unwrap();
@@ -137,18 +137,10 @@ fn vmx_and_vdi_auto_detect_in_the_cli() {
     let value: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(value["results"][0]["type"], "vmware-vmx");
 
-    let ambiguous = omniex()
-        .arg("extract")
-        .arg(fixture("vdi", "sample.vbox"))
-        .output()
-        .unwrap();
-    assert_eq!(ambiguous.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&ambiguous.stderr).contains("ambiguous artifact"));
-
-    for (slug, format) in [("vdi", "john"), ("virtualbox", "hashcat")] {
+    for (slug, format) in [("virtualbox", "john"), ("virtualbox", "hashcat")] {
         let output = omniex()
             .args(["extract", "--type", slug, "--tool", format])
-            .arg(fixture("vdi", "sample.vbox"))
+            .arg(fixture("virtualbox", "sample.vbox"))
             .output()
             .unwrap();
         assert!(output.status.success(), "{slug}");
@@ -157,7 +149,7 @@ fn vmx_and_vdi_auto_detect_in_the_cli() {
 
 #[test]
 fn vmx_and_vdi_reject_truncated_input() {
-    let vmx = extract::by_slug("vmx-keysafe").expect("VMX extractor");
+    let vmx = extract::by_slug("vmware-vmx").expect("VMX extractor");
     assert!(
         vmx.extract(&Artifact::from_bytes(
             "bad.vmx",
@@ -165,7 +157,7 @@ fn vmx_and_vdi_reject_truncated_input() {
         ))
         .is_err()
     );
-    let vdi = extract::by_slug("vdi").expect("VDI extractor");
+    let vdi = extract::by_slug("virtualbox").expect("VDI extractor");
     assert!(
         vdi.extract(&Artifact::from_bytes(
             "bad.vbox",

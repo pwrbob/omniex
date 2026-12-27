@@ -113,18 +113,23 @@ fn parse(artifact: &Artifact) -> Result<Bks, ExtractError> {
     let hmac = reader.take(20)?;
     let hmac_key_size = if version == 1 { 20 } else { 160 };
 
-    Ok(Bks {
-        fields: format!(
-            "0${}${}${}${}${}${}${}",
-            version,
-            hmac_key_size,
-            iterations,
-            salt.len(),
-            crate::format::hex(salt),
-            crate::format::hex(store),
-            crate::format::hex(hmac)
-        ),
-    })
+    let store = Bks {
+        format: 0,
+        version: version as u8,
+        key_size: hmac_key_size,
+        iterations,
+        salt: salt.to_vec(),
+        data: store.to_vec(),
+        digest: hmac
+            .try_into()
+            .map_err(|_| ExtractError::Invalid("truncated BKS HMAC".to_owned()))?,
+    };
+    if !store.fits() {
+        return Err(ExtractError::Unsupported(
+            "the BKS salt or keystore is too long".to_owned(),
+        ));
+    }
+    Ok(store)
 }
 
 impl Extractor for BksExtractor {

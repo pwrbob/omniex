@@ -11,7 +11,6 @@ use crate::{HashType, HashValue};
 pub struct TezosExtractor;
 
 const ALPHABET: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-const ITERATIONS: u32 = 2048;
 const MAX_DEPTH: usize = 16;
 
 const K: [u32; 64] = [
@@ -180,7 +179,7 @@ fn base58_decode(input: &str) -> Option<Vec<u8>> {
     Some(decoded)
 }
 
-fn raw_address(address: &str) -> Option<String> {
+fn raw_address(address: &str) -> Option<[u8; 20]> {
     let data = base58_decode(address)?;
     if data.len() != 27 || data[0] != 6 || data[1] != 0xa1 || data[2] != 0x9f {
         return None;
@@ -189,7 +188,7 @@ fn raw_address(address: &str) -> Option<String> {
     if checksum[..4] != data[23..27] {
         return None;
     }
-    Some(crate::format::hex(&data[1..23]))
+    data[3..23].try_into().ok()
 }
 
 fn mnemonic(value: &Value) -> Option<String> {
@@ -234,9 +233,18 @@ fn object(map: &Map<String, Value>) -> Result<Option<Tezos>, ExtractError> {
     }
     let raw = raw_address(address)
         .ok_or_else(|| ExtractError::Invalid("invalid Tezos address checksum".to_owned()))?;
-    Ok(Some(Tezos {
-        fields: format!("1*{ITERATIONS}*{mnemonic}*{email}*{address}*{raw}"),
-    }))
+    let wallet = Tezos {
+        mnemonic: mnemonic.to_string(),
+        email: email.to_owned(),
+        address: address.to_owned(),
+        raw_address: raw,
+    };
+    if !wallet.fits() {
+        return Err(ExtractError::Unsupported(
+            "the Tezos mnemonic, email or address is too long or contains `*`".to_owned(),
+        ));
+    }
+    Ok(Some(wallet))
 }
 
 fn collect(value: &Value, depth: usize, hashes: &mut Vec<Tezos>) -> Result<(), ExtractError> {

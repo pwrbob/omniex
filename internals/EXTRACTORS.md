@@ -54,9 +54,7 @@ This file documents the extractors currently registered in
 - `bitshares-v2` - BitShares 2 SQLite wallets (the last two blocks of each `encryption_key`) and backup files, as `bitshares2john` reads them.
 - `multibit` - MultiBit Classic `.key` files.
 - `multibit-hd` - MultiBit HD `.wallet.aes` files.
-- `vdi` - VirtualBox VDI key stores from `.vbox` configuration files.
-- `vmx-keysafe` - VMware VMX encryption keySafe entries.
-- `virtualbox` - VirtualBox hashcat disk metadata from `.vbox` files.
+- `virtualbox` - VirtualBox disk key stores from `.vbox` configuration files.
 - `pgpdisk` - PGP Virtual Disk headers and user records.
 - `pgpwde` - PGP Whole Disk Encryption user records.
 - `ldap-sha1` - LDAP `{SHA}` attributes in LDIF exports.
@@ -161,7 +159,7 @@ This file documents the extractors currently registered in
 - `filevault2` - FileVault 2 volumes.
 - `apfs` - APFS volumes.
 - `fscrypt` - Google fscrypt policy and key material.
-- `vmware-vmx` - VMware VMX hashcat metadata.
+- `vmware-vmx` - VMware VMX encryption keySafe entries.
 - `signal` - Signal backups.
 - `telegram` - Telegram local data.
 - `sqlcipher` - SQLCipher databases.

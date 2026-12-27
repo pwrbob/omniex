@@ -890,7 +890,7 @@ def run_case(manifest: Manifest, case: Case, sources: dict[str, Path], offline: 
             extra_env=case.env,
         )
         normalize = case.normalize or (
-            "bks" if case.slug in {"bks", "vmx-keysafe", "sappse"} else "hash"
+            "bks" if case.slug in {"bks", "vmware-vmx", "sappse"} else "hash"
         )
 
     reference_lines = normalize_reference(reference_text, normalize)

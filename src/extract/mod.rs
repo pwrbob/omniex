@@ -869,8 +869,7 @@ mod racf;
 mod shadow;
 mod sql;
 mod sqlite;
-mod vdi;
-mod vmx;
+mod virtualbox;
 mod winzip;
 
 mod armory;
@@ -1072,9 +1071,7 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &ldap::LdapSsha1Extractor,
     &ldap::LdapSsha256Extractor,
     &ldap::LdapSsha512Extractor,
-    &vdi::VdiExtractor,
-    &vdi::VirtualboxExtractor,
-    &vmx::VmxExtractor,
+    &virtualbox::VirtualboxExtractor,
     &winzip::WinZipExtractor,
     &monero::MoneroExtractor,
     &metamask::MetamaskExtractor,

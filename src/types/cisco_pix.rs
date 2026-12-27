@@ -1,9 +1,9 @@
-//! Cisco-PIX MD5, rendered as the 16-character crypt string.
+//! Cisco PIX MD5 hashes, rendered as 16 characters of crypt(3) base64.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
-/// Cisco-PIX MD5 password hash.
+/// Cisco PIX hash (unsalted MD5, truncated).
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "Cisco-PIX MD5",
@@ -12,43 +12,27 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     john = ["pix-md5"],
 )]
 pub struct CiscoPix {
-    /// 16-character crypt string
+    /// 16-character digest
     #[field(role = digest, encoding = ascii)]
-    pub crypt: String,
+    pub digest: String,
 }
+
+const LEN: usize = 16;
 
 impl Parse for CiscoPix {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        if input.len() != 16 {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                0,
-                "Cisco-PIX hash must be 16 characters",
-            ));
-        }
-        if !input.bytes().all(is_crypt_character) {
-            return Err(parse::error(
-                ParseErrorKind::InvalidCharacter,
-                0,
-                "Cisco-PIX hash must use the crypt alphabet",
-            ));
-        }
-
+        parse::check_crypt64(input, 0, LEN, "digest")?;
         Ok(Self {
-            crypt: input.to_owned(),
+            digest: input.to_owned(),
         })
     }
 }
 
 impl Render for CiscoPix {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        self.crypt.clone()
+        self.digest.clone()
     }
-}
-
-fn is_crypt_character(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'/')
 }

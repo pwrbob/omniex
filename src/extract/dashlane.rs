@@ -79,18 +79,15 @@ impl Extractor for DashlaneExtractor {
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
         let data = data(artifact)?;
-        let salt = crate::format::hex(&data[..32]);
-        let (version, data) = if data[32..].starts_with(b"KWC3") {
-            (1, &data[36..])
-        } else {
-            (0, &data[32..])
-        };
+        let (salt, rest) = data
+            .split_first_chunk()
+            .ok_or_else(|| ExtractError::Invalid("truncated Dashlane salt".to_owned()))?;
+        let vault = rest.strip_prefix(b"KWC3").ok_or_else(|| {
+            ExtractError::Unsupported("only Dashlane `KWC3` vaults can be attacked".to_owned())
+        })?;
         Ok(vec![Box::new(Dashlane {
-            fields: format!(
-                "{version}*{salt}*{}*{}",
-                data.len(),
-                crate::format::hex(data)
-            ),
+            salt: *salt,
+            data: vault.to_vec(),
         }) as Box<dyn HashValue>])
     }
 }

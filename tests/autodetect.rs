@@ -42,9 +42,8 @@ const TOLERATED: &[&str] = &[
     "pwsafe-v3/sample.psafe3",
     "racf-kdfaes-passphrase/records.txt",
     "racf/CRACF.TXT",
-    "vdi/sample.vbox",
+    "virtualbox/sample.vbox",
     "vmware-vmx/sample.vmx",
-    "vmx-keysafe/sample.vmx",
     "wpa-pmkid/pmkid.pcap",
     "wpa-pmkid-legacy/pmkid.pcap",
 ];

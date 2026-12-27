@@ -1,38 +1,58 @@
-//! gost-yescrypt hashes, rendered as a complete `$gy$` crypt string.
+//! gost-yescrypt hashes, rendered as `$gy$<parameters>$<salt>$<digest>`.
 
 use crate::parse;
+use crate::parse::FieldReader;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
-/// gost-yescrypt hashes.
+/// gost-yescrypt hash.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "gost-yescrypt", slug = "gost-yescrypt", hashcat = [36200])]
+#[hash(
+    name = "gost-yescrypt",
+    slug = "gost-yescrypt",
+    hashcat = [36200],
+)]
 pub struct GostYescrypt {
-    /// Complete crypt string
+    /// Encoded cost parameters (e.g. `j9T`)
+    #[field(role = iterations, encoding = ascii)]
+    pub parameters: String,
+
+    /// Encoded salt (at most 86 characters)
     #[field(role = salt, encoding = ascii)]
-    pub crypt: String,
+    pub salt: String,
+
+    /// 43-character digest
+    #[field(role = digest, encoding = ascii)]
+    pub digest: String,
 }
+
+const TAG: &str = "$gy$";
+const MAX_SALT: usize = 86;
+const DIGEST_LEN: usize = 43;
 
 impl Parse for GostYescrypt {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
+        let mut fields = FieldReader::new(input, TAG, '$')?;
+        let parameters = fields.text("parameters")?;
+        if parameters.is_empty() {
+            return Err(fields.error(ParseErrorKind::InvalidLength, "missing cost parameters"));
         }
-        let rest = parse::strip_prefix(input, "$gy$", 0)?;
-        if rest.is_empty() {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                4,
-                "missing gost-yescrypt settings",
-            ));
-        }
+        parse::check_crypt64(parameters, fields.offset(), parameters.len(), "parameters")?;
+        let salt = fields.text("salt")?;
+        parse::check_text_length(salt, fields.offset(), MAX_SALT, "salt")?;
+        parse::check_crypt64(salt, fields.offset(), salt.len(), "salt")?;
+        let digest = fields.text("digest")?;
+        parse::check_crypt64(digest, fields.offset(), DIGEST_LEN, "digest")?;
+        fields.finish()?;
         Ok(Self {
-            crypt: input.to_owned(),
+            parameters: parameters.to_owned(),
+            salt: salt.to_owned(),
+            digest: digest.to_owned(),
         })
     }
 }
 
 impl Render for GostYescrypt {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        self.crypt.clone()
+        format!("{TAG}{}${}${}", self.parameters, self.salt, self.digest)
     }
 }

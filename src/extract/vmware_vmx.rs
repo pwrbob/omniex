@@ -1,4 +1,4 @@
-//! VMware VMX hashcat metadata extraction.
+//! VMware VMX key safe extraction.
 
 use std::str;
 
@@ -106,17 +106,12 @@ fn parse(artifact: &Artifact) -> Result<VmwareVmx, ExtractError> {
     let cipherdata = STANDARD
         .decode(cipherdata)
         .map_err(|_| ExtractError::Invalid("invalid VMX cipher data base64".to_owned()))?;
-    let digest: [u8; 32] = cipherdata
-        .get(..32)
-        .and_then(|value| value.try_into().ok())
-        .ok_or_else(|| ExtractError::Invalid("truncated VMX cipher data".to_owned()))?;
-
-    Ok(VmwareVmx {
-        version: 0,
-        iterations,
-        salt,
-        digest,
-    })
+    // John reads the whole dictionary of a password-only key safe; hashcat
+    // needs its first block only.
+    VmwareVmx::from_data(iterations, salt, &cipherdata)
+        .or_else(|| VmwareVmx::from_data(iterations, salt, cipherdata.get(..32)?))
+        .filter(|_| iterations > 0)
+        .ok_or_else(|| ExtractError::Invalid("truncated VMX cipher data".to_owned()))
 }
 
 impl Extractor for VmwareVmxExtractor {

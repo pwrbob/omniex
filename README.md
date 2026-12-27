@@ -16,8 +16,8 @@ that understands both hashcat and John the Ripper serializations.
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
-![extractor formats](https://img.shields.io/badge/extractor_formats-208%2F208-8957e5)
-![exact extractors](https://img.shields.io/badge/exact_extractors-180%2F231-8957e5)
+![extractor formats](https://img.shields.io/badge/extractor_formats-206%2F206-8957e5)
+![exact extractors](https://img.shields.io/badge/exact_extractors-178%2F229-8957e5)
 ![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_619_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
@@ -27,7 +27,7 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 registry and its conformance vectors.
 
 - Over 470 hash types covering 720 hashcat modes and 293 John labels.
-- 231 extractors for 208 artifact formats, 180 of which recognise their input
+- 229 extractors for 206 artifact formats, 178 of which recognise their input
   without being told the type.
 - 619 pinned external files across 65 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
@@ -406,7 +406,7 @@ Registered extractors and their supported serializations are documented in
 | Windows | 7 |
 | Unix and directory credentials | 11 |
 | Apple and macOS | 11 |
-| Disk and filesystem encryption | 23 |
+| Disk and filesystem encryption | 21 |
 | Archives and documents | 15 |
 | Keys and certificate containers | 8 |
 | Password managers | 22 |
@@ -609,7 +609,7 @@ checked against that command in CI.
 | `telegram` | Telegram | 22301, 22600, 24500 | `telegram` |
 | `multibit` | MultiBit Classic .key (MD5) | 22500 | `multibit` |
 | `sqlcipher` | SQLCipher | 24600 | - |
-| `vmware-vmx` | VMware VMX | 27400 | - |
+| `vmware-vmx` | VMware VMX | 27400 | `vmx` |
 | `aws-sigv4` | Amazon AWS Signature Version 4 | 28700 | - |
 | `radmin3` | Radmin3 | 29200 | - |
 | `wpa-pmkid-legacy` | WPA-PMKID (legacy) | 16800, 16801 | - |
@@ -620,7 +620,7 @@ checked against that command in CI.
 | `solarwinds` | SolarWinds Orion | 21500, 21501 | `solarwinds` |
 | `snmpv3` | SNMPv3 HMAC | 25000, 25100, 25200, 26700, 26800, 26900, 27300 | `SNMP` |
 | `bitcoin-wif` | Bitcoin WIF private key | 28501, 28502, 28503, 28504, 28505, 28506, 30901, 30902, 30903, 30904, 30905, 30906 | - |
-| `virtualbox` | VirtualBox | 27500, 27600 | - |
+| `virtualbox` | VirtualBox | 27500, 27600 | `vdi` |
 | `truecrypt` | TrueCrypt | 29311, 29312, 29313, 29321, 29322, 29323, 29331, 29332, 29333, 29341, 29342, 29343 | `tc_ripemd160, tc_ripemd160boot, tc_sha512, tc_whirlpool, tc_aes_xts, TrueCrypt-opencl` |
 | `truecrypt-legacy` | TrueCrypt (legacy) | 6211, 6212, 6213, 6221, 6222, 6223, 6231, 6232, 6233, 6241, 6242, 6243 | - |
 | `veracrypt` | VeraCrypt | 29411, 29412, 29413, 29421, 29422, 29423, 29431, 29432, 29433, 29441, 29442, 29443, 29451, 29452, 29453, 29461, 29462, 29463, 29471, 29472, 29473, 29481, 29482, 29483, 29491, 29492, 29493 | - |
@@ -785,7 +785,6 @@ checked against that command in CI.
 | `putty` | PuTTY | - | `PuTTY` |
 | `sybase-prop` | Sybase-PROP | - | `Sybase-PROP` |
 | `tezos` | Tezos | - | `tezos` |
-| `vdi` | VDI | - | `vdi` |
 | `keystore` | Java KeyStore (JKS) | - | `keystore` |
 | `chap` | CHAP | - | `chap` |
 | `cardano-byron` | Cardano Byron secret key | - | `cardano` |
@@ -826,7 +825,6 @@ checked against that command in CI.
 | `rsvp` | RSVP | - | `rsvp` |
 | `siemens-s7` | Siemens S7 | - | `Siemens-S7` |
 | `streebog256crypt` | streebog256crypt | - | `streebog256crypt` |
-| `vmx-keysafe` | VMX keySafe | - | `vmx` |
 | `signal` | Signal | - | `Signal` |
 | `sl3` | SL3 | - | `SL3` |
 | `vtp` | VTP | - | `vtp` |

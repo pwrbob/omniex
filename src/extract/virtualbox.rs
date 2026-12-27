@@ -8,14 +8,12 @@ use byteorder::{ByteOrder, LittleEndian};
 use roxmltree::Document;
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
-use crate::parse;
-use crate::types::{Vdi, Virtualbox};
+use crate::types::Virtualbox;
 use crate::{HashType, HashValue};
 
-pub struct VdiExtractor;
 pub struct VirtualboxExtractor;
 
-fn parse(artifact: &Artifact) -> Result<Vdi, ExtractError> {
+fn parse(artifact: &Artifact) -> Result<Virtualbox, ExtractError> {
     let data = artifact.primary().read_all().map_err(|error| {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
     })?;
@@ -55,9 +53,7 @@ fn parse(artifact: &Artifact) -> Result<Vdi, ExtractError> {
     }
     let algo = &rest[..32];
     let kdf = &rest[32..64];
-    let gen_keylen = LittleEndian::read_u32(&rest[64..68]);
     let final_hash = &rest[68..100];
-    let keylen = LittleEndian::read_u32(&rest[100..104]);
     let salt2 = &rest[104..136];
     let salt2_iter = LittleEndian::read_u32(&rest[136..140]);
     let salt1 = &rest[140..172];
@@ -78,33 +74,31 @@ fn parse(artifact: &Artifact) -> Result<Vdi, ExtractError> {
         ));
     }
 
-    Ok(Vdi {
-        fields: format!(
-            "{}$sha256${salt1_iter}${salt2_iter}${gen_keylen}${keylen}${}${}${}${}",
-            &algorithm.to_ascii_lowercase()[..10],
-            crate::format::hex(salt1),
-            crate::format::hex(salt2),
-            crate::format::hex(enc_pass),
-            crate::format::hex(final_hash)
-        ),
+    // The cipher names the size of the disk key, and the salts are always the
+    // size of the digest.
+    let key_size = if algorithm == "AES-XTS128-PLAIN64" {
+        32
+    } else {
+        64
+    };
+    if enc_pass.len() != key_size || salt1_iter == 0 || salt2_iter == 0 {
+        return Err(ExtractError::Invalid(
+            "VirtualBox key store does not match its cipher".to_owned(),
+        ));
+    }
+    let array = |bytes: &[u8]| -> Result<[u8; 32], ExtractError> {
+        bytes
+            .try_into()
+            .map_err(|_| ExtractError::Invalid("truncated VirtualBox key store".to_owned()))
+    };
+    Ok(Virtualbox {
+        iterations: salt1_iter,
+        salt: array(salt1)?,
+        encrypted_key: enc_pass.to_vec(),
+        second_iterations: salt2_iter,
+        second_salt: array(salt2)?,
+        digest: array(final_hash)?,
     })
-}
-
-impl Extractor for VdiExtractor {
-    fn slug(&self) -> &'static str {
-        Vdi::SLUG
-    }
-
-    fn probe(&self, artifact: &Artifact) -> Probe {
-        match parse(artifact) {
-            Ok(_) => Probe::yes("VirtualBox encrypted key store"),
-            _ => Probe::No,
-        }
-    }
-
-    fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(vec![Box::new(parse(artifact)?) as Box<dyn HashValue>])
-    }
 }
 
 impl Extractor for VirtualboxExtractor {
@@ -120,33 +114,6 @@ impl Extractor for VirtualboxExtractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let vdi = parse(artifact)?;
-        let fields = vdi.fields.split('$').collect::<Vec<_>>();
-        if fields.len() != 10 {
-            return Err(ExtractError::Invalid(
-                "invalid VirtualBox fields".to_owned(),
-            ));
-        }
-        let number = |value: &str| {
-            value
-                .parse::<u32>()
-                .map_err(|_| ExtractError::Invalid("invalid VirtualBox numeric field".to_owned()))
-        };
-        let key_size = u8::try_from(number(fields[5])?)
-            .map_err(|_| ExtractError::Invalid("invalid VirtualBox key size".to_owned()))?;
-        Ok(vec![Box::new(Virtualbox {
-            version: 0,
-            iterations: number(fields[2])?,
-            salt: parse::decode_hex_field::<32>(fields[6], 0, "salt")
-                .map_err(|error| ExtractError::Invalid(error.to_string()))?,
-            key_size,
-            ciphertext: parse::decode_hex(fields[8], 0)
-                .map_err(|error| ExtractError::Invalid(error.to_string()))?,
-            second_iterations: number(fields[3])?,
-            second_salt: parse::decode_hex_field::<32>(fields[7], 0, "second salt")
-                .map_err(|error| ExtractError::Invalid(error.to_string()))?,
-            digest: parse::decode_hex_field::<32>(fields[9], 0, "digest")
-                .map_err(|error| ExtractError::Invalid(error.to_string()))?,
-        }) as Box<dyn HashValue>])
+        Ok(vec![Box::new(parse(artifact)?) as Box<dyn HashValue>])
     }
 }

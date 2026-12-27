@@ -35,7 +35,7 @@ fn every_type_describes_every_field() {
         ("mysql323", &["digest"]),
         ("phpass", &["prefix", "iterations", "salt", "digest"]),
         ("md5crypt", &["rounds", "salt", "digest"]),
-        ("juniper-ive", &["signature"]),
+        ("juniper-ive", &["iv", "ciphertext"]),
         ("juniper-screenos", &["digest", "salt"]),
         ("blake2b-512", &["digest"]),
         ("salted-blake2b-512", &["digest", "salt"]),
@@ -49,14 +49,14 @@ fn every_type_describes_every_field() {
         ("salted-sha512", &["digest", "salt"]),
         ("ldap-ssha256", &["digest", "salt"]),
         ("episerver-net4", &["salt", "digest"]),
-        ("descrypt", &["crypt"]),
+        ("descrypt", &["salt", "digest"]),
         ("apr1", &["rounds", "salt", "digest"]),
         ("ldap-ssha512", &["digest", "salt"]),
         ("macos-sha512", &["salt", "digest"]),
         ("mssql-2012", &["salt", "digest"]),
         ("sha512crypt", &["rounds", "salt", "digest"]),
         ("dcc2", &["iterations", "username", "digest"]),
-        ("cisco-pix", &["crypt"]),
+        ("cisco-pix", &["digest"]),
         ("cisco-asa", &["crypt", "salt"]),
         ("phps", &["salt", "digest"]),
         ("lm", &["digest"]),
@@ -88,7 +88,7 @@ fn every_type_describes_every_field() {
             "netntlmv2",
             &["username", "domain", "challenge", "nt_proof", "blob"],
         ),
-        ("cisco-ios4", &["signature"]),
+        ("cisco-ios4", &["digest"]),
         ("samsung-android", &["digest", "salt"]),
         ("ripemd", &["digest"]),
         ("whirlpool", &["digest"]),
@@ -1350,7 +1350,7 @@ fn invalid_inputs_return_stable_error_kinds() {
         (
             "fernet".into(),
             "short".into(),
-            ParseErrorKind::InvalidLength,
+            ParseErrorKind::InvalidBase64,
         ),
         (
             "cisco-ios9".into(),
@@ -1651,7 +1651,8 @@ fn structured_fields_are_decoded_not_kept_as_whole_strings() {
     assert_eq!(&hmail.salt, b"8fe7ca");
 
     let descrypt = omniex::types::DesCrypt::parse("24leDr0hHfb3A", &opts).unwrap();
-    assert_eq!(descrypt.crypt, "24leDr0hHfb3A");
+    assert_eq!(descrypt.salt, "24");
+    assert_eq!(descrypt.digest, "leDr0hHfb3A");
 
     let apr1 = omniex::types::Apr1::parse("$apr1$62722340$zGjeAwVP2KwY6MtumUI1N/", &opts).unwrap();
     assert_eq!(apr1.salt, "62722340");
@@ -1708,7 +1709,7 @@ fn structured_fields_are_decoded_not_kept_as_whole_strings() {
     assert_eq!(dcc2.username, "6848");
 
     let pix = omniex::types::CiscoPix::parse("dRRVnUmUHXOTt9nk", &opts).unwrap();
-    assert_eq!(pix.crypt, "dRRVnUmUHXOTt9nk");
+    assert_eq!(pix.digest, "dRRVnUmUHXOTt9nk");
 
     let asa = omniex::types::CiscoAsa::parse("YjDBNr.A0AN7DA8s:4684", &opts).unwrap();
     assert_eq!(asa.salt, "4684");
@@ -2177,26 +2178,6 @@ fn fernet_rejects_invalid_binary_structure() {
             .collect::<Vec<_>>(),
     );
     assert!(Fernet::parse(&wrong_ciphertext_size, &opts).is_err());
-}
-
-#[test]
-fn john_only_serialized_types_require_their_prefix() {
-    let cases = [("vmx-keysafe", "$vmx$")];
-
-    for (slug, prefix) in cases {
-        let descriptor = registry::by_slug(slug).expect("registered");
-        for input in ["", "not-a-hash"] {
-            assert!(
-                registry::parse(descriptor, input, &ParseOptions::default()).is_err(),
-                "`{slug}` accepted `{input}`"
-            );
-        }
-        let value = format!("{prefix}payload");
-        assert!(
-            registry::parse(descriptor, &value, &ParseOptions::default()).is_ok(),
-            "`{slug}` rejected `{value}`"
-        );
-    }
 }
 
 #[test]
@@ -3938,6 +3919,17 @@ fn typed_john_formats_check_their_fields() {
         ("streebog256crypt", "$gost12256hash$rounds=1000$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), vec!["$gost12256hash$rounds=x$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12256hash$rounds=0$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12256hash$sssssssssssssssss$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12256hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12256hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-".to_owned(), "$gost12256hash$salt".to_owned()]),
         ("gost12512crypt", "$gost12512hash$rounds=1000$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), vec!["$gost12512hash$rounds=x$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12512hash$rounds=0$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12512hash$sssssssssssssssss$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12512hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12512hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-".to_owned(), "$gost12512hash$salt".to_owned()]),
         ("sm3crypt", "$sm3$rounds=1000$salt$...........................................".to_owned(), vec!["$sm3$rounds=x$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$sm3$sssssssssssssssss$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$sm3$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa+".to_owned()]),
+        ("virtualbox", format!("$vdi$aes-xts128$sha256$2000$3000$32$32${}${}${}${}", hex(32), hex(32), hex(32), hex(32)), vec![format!("$vdi$aes-xts192$sha256$2000$3000$32$32${}${}${}${}", hex(32), hex(32), hex(32), hex(32)), format!("$vdi$aes-xts128$sha1$2000$3000$32$32${}${}${}${}", hex(32), hex(32), hex(32), hex(32)), format!("$vdi$aes-xts128$sha256$2000$3000$64$32${}${}${}${}", hex(32), hex(32), hex(32), hex(32)), format!("$vdi$aes-xts128$sha256$0$3000$32$32${}${}${}${}", hex(32), hex(32), hex(32), hex(32)), format!("$vdi$aes-xts128$sha256$2000$3000$32$32${}${}${}${}${}", hex(32), hex(32), hex(32), hex(32), hex(1)), format!("$vbox$0$2000${}$9${}$3000${}${}", hex(32), hex(32), hex(32), hex(32)), format!("$vbox$1$2000${}$8${}$3000${}${}", hex(32), hex(32), hex(32), hex(32))]),
+        ("vmware-vmx", format!("$vmx$1$0$0$10000${}${}", hex(16), hex(116)), vec![format!("$vmx$1$1$0$10000${}${}", hex(16), hex(116)), format!("$vmx$1$0$0$10000${}${}", hex(15), hex(116)), format!("$vmx$1$0$0$10000${}${}", hex(16), hex(32)), format!("$vmx$0$10000${}${}", hex(16), hex(33)), format!("$vmx$0$0${}${}", hex(16), hex(32))]),
+        ("strip", format!("$strip$*{}", hex(1024)), vec![format!("$strip$*{}", hex(1023)), format!("$strip${}", hex(1024))]),
+        ("sybase-prop", format!("0x2905{}", hex(28)), vec![format!("0x2905{}", hex(27)), format!("2905{}", hex(28))]),
+        ("tezos", format!("$tezos$1*2048*put guide*a@example.org*tz1abc*a19f{}", hex(20)), vec![format!("$tezos$2*2048*put guide*a@example.org*tz1abc*a19f{}", hex(20)), format!("$tezos$1*2048*put guide*a@example.org*tz1abc*b19f{}", hex(20)), format!("$tezos$1*2048*wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww*a@example.org*tz1abc*a19f{}", hex(20)), format!("$tezos$1*2048*put guide*a@example.org*tz1abc*a19f{}", hex(21))]),
+        ("adxcrypt", "$adxcrypt$54886955".to_owned(), vec!["$adxcrypt$5488695".to_owned(), "$adxcrypt$5488695g".to_owned()]),
+        ("bfegg", "+9F93o1OxwgK1".to_owned(), vec!["+9F93o1OxwgK".to_owned(), "9F93o1OxwgK1a".to_owned(), "+9F93o1OxwgK*".to_owned()]),
+        ("bks", format!("$bks$1$2$160$1141$20${}${}${}", hex(20), hex(40), hex(20)), vec![format!("$bks$2$2$160$1141$20${}${}${}", hex(20), hex(40), hex(20)), format!("$bks$0$3$160$1141$20${}${}${}", hex(20), hex(40), hex(20)), format!("$bks$0$1$20$1141$21${}${}${}", hex(21), hex(40), hex(20)), format!("$bks$0$1$20$1141$20${}${}${}", hex(20), hex(8193), hex(20)), format!("$bks$0$1$20$1141$20${}${}${}", hex(20), hex(40), hex(19))]),
+        ("dashlane", format!("$dashlane$1*{}*96*{}", hex(32), hex(96)), vec![format!("$dashlane$0*{}*96*{}", hex(32), hex(96)), format!("$dashlane$1*{}*96*{}", hex(31), hex(96)), format!("$dashlane$1*{}*95*{}", hex(32), hex(96)), format!("$dashlane$1*{}*513*{}", hex(32), hex(513))]),
+        ("dahua-md5", "$dahua$4WzwxXxM".to_owned(), vec!["$dahua$4WzwxXx".to_owned(), "$dahua$4Wzwx-xM".to_owned()]),
+        ("bsdi-crypt", "_J9..rasmBYk8r9AiWNc".to_owned(), vec!["_....rasmBYk8r9AiWNc".to_owned(), "J9..rasmBYk8r9AiWNca".to_owned(), "_J9..rasmBYk8r9AiWN-".to_owned()]),
     ];
     let john = RenderOptions {
         tool: Tool::John,
@@ -4000,6 +3992,40 @@ fn hashcat_only_formats_check_their_fields() {
             ],
         ),
         (
+            "cisco-ios4",
+            "2btjjy78REtmYkkW0csHUbJZOstRXoWdX1mGrmmfeHI".to_owned(),
+            vec![
+                "2btjjy78REtmYkkW0csHUbJZOstRXoWdX1mGrmmfeH".to_owned(),
+                "2btjjy78REtmYkkW0csHUbJZOstRXoWdX1mGrmmfeH+".to_owned(),
+            ],
+        ),
+        (
+            "yescrypt",
+            "$y$j9T$oJqQoBLMgF5$77xERSZazujSxPgj6nYmzH5r0O2HelZJUyfW.ta7vxD".to_owned(),
+            vec![
+                "$y$$oJqQoBLMgF5$77xERSZazujSxPgj6nYmzH5r0O2HelZJUyfW.ta7vxD".to_owned(),
+                "$y$j9T$oJqQoBLMgF5$77xERSZazujSxPgj6nYmzH5r0O2HelZJUyfW.ta7vx".to_owned(),
+                "$gy$j9T$oJqQoBLMgF5$77xERSZazujSxPgj6nYmzH5r0O2HelZJUyfW.ta7vxD".to_owned(),
+            ],
+        ),
+        (
+            "bip39",
+            "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozt:m/49'/0h/{0-9}/{1,2,3}'/0".to_owned(),
+            vec![
+                "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozu:m/49'".to_owned(),
+                "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozt:49'".to_owned(),
+                "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozt:m/".to_owned(),
+                "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozt:m/{5-1}".to_owned(),
+                "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozt:m/{0-4096}".to_owned(),
+                "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozt:m/{1,x}".to_owned(),
+                "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozt:mm".to_owned(),
+                format!(
+                    "abandon about:33747aCmUp8PkWmWWY8epR1Cph8Tf9Aozt:m{}",
+                    "/0".repeat(17)
+                ),
+            ],
+        ),
+        (
             "totp",
             "000123:3600:613004:1234567890:322664:9876543210".to_owned(),
             vec![
@@ -4024,4 +4050,36 @@ fn hashcat_only_formats_check_their_fields() {
             );
         }
     }
+}
+
+#[test]
+fn bitcoin_address_kind_selects_the_modes() {
+    let modes = |address: &str| {
+        omniex::types::BitcoinWif::parse(address, &ParseOptions::default())
+            .unwrap()
+            .modes()
+    };
+    assert_eq!(
+        modes("1Jv6EonXm9x4Dw4QjEPAhGfmzFxTL7b3Zj"),
+        [28501, 28502, 30901, 30902].map(Mode::Hashcat)
+    );
+    assert_eq!(
+        modes("bc1qxd76a5zamfyw0g2d2rxkdh0zt9m0uzmxmwjf0q"),
+        [28503, 28504, 30903, 30904].map(Mode::Hashcat)
+    );
+    assert_eq!(
+        modes("3H1YvmSdrjEfj9LvtiKJ8XiYq5htJRuejA"),
+        [28505, 28506, 30905, 30906].map(Mode::Hashcat)
+    );
+}
+
+#[test]
+fn vmware_data_converts_to_hashcat_but_not_back() {
+    let opts = ParseOptions::default();
+    let vector = vector_for(registry::by_slug("vmware-vmx").unwrap()).unwrap();
+    let value = omniex::types::VmwareVmx::parse(&vector.john[0].text(), &opts).unwrap();
+    assert_eq!(value.modes().len(), 2);
+    let line = value.render(&RenderOptions::default()).unwrap();
+    let value = omniex::types::VmwareVmx::parse(&line, &opts).unwrap();
+    assert_eq!(value.modes(), [Mode::Hashcat(27400)]);
 }

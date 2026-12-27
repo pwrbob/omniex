@@ -7,6 +7,15 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- VirtualBox and VMware: `vdi` is merged into `virtualbox` and `vmx-keysafe`
+  into `vmware-vmx`. Both convert John's line to hashcat's, and VirtualBox
+  converts back too.
+- Bitcoin addresses: `bitcoin-wif` and `bip39` check the address checksum,
+  and `bitcoin-wif` offers only the hashcat modes for the kind of address.
+  `bip39` checks its derivation path; the address field is now `target`.
+- `cisco-ios4` refused digests with a `.`, because it read them as standard
+  base64. The Dashlane extractor refuses vaults without the `KWC3` marker,
+  which John does not load.
 - RACF: `racf-kdfaes-legacy` is merged into `racf-kdfaes`, and both KDFAES
   types show the memory and repetition factors.
 - `sm3crypt` read its digest as standard base64 and refused one with a `.`.
@@ -24,8 +33,9 @@ version is zero, a minor release may change the CLI or a serialization.
   as the tools do: HTTP digest access authentication (`hdaa`), EncFS, Enpass,
   EIGRP, django-scrypt, fscrypt, GELI, Keplr, GNOME Keyring, Java keystores,
   Monero, the Kerberos `krb5` ticket, MEGA links, TOTP, `openssl enc`,
-  OpenVMS, OSPF, Padlock, Palshop, PGP WDE, PuTTY, restic, RSVP, Siemens S7
-  and `streebog256crypt`. John's `dmd5` is merged into `sasl-digest-md5`,
+  OpenVMS, OSPF, Padlock, Palshop, PGP WDE, PuTTY, restic, RSVP, Siemens S7,
+  `streebog256crypt`, STRIP, Sybase-PROP, Tezos, BKS, Dashlane, XCA, Fernet,
+  Juniper IVE, descrypt, BSDi crypt and the yescrypt types. John's `dmd5` is merged into `sasl-digest-md5`,
   which gains an optional authorization identity. `lotus-notes` and John's
   `dominosec` and `dominosec8` become `lotus6` and `lotus8`, one per
   algorithm, with the salt, iteration count and digest decoded.
