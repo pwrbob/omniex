@@ -7,6 +7,14 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- Types whose hash was one opaque string now hold typed fields and check them
+  as the tools do: HTTP digest access authentication (`hdaa`), EncFS, Enpass,
+  EIGRP and django-scrypt. John's `dmd5` is merged into `sasl-digest-md5`,
+  which gains an optional authorization identity. `lotus-notes` and John's
+  `dominosec` and `dominosec8` become `lotus6` and `lotus8`, one per
+  algorithm, with the salt, iteration count and digest decoded.
+- The EIGRP extractor could panic on a truncated record, and the Enpass
+  extractor accepted files too short to be a database.
 - 1Password: `agilekeychain` is merged into `onepassword-agile` and
   `cloudkeychain` into `onepassword-cloud`, which read and write both tools'
   lines, so one extraction serves hashcat and John and the vault files are no

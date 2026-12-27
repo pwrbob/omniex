@@ -1,0 +1,7 @@
+type = "lotus6"
+generator = "tests/fixtures/artifacts/lotus8/generate.py"
+artifact = "user.id"
+hashcat = "(GDJ0nDZI8l8RJzlRbemg)"
+john = "(GDJ0nDZI8l8RJzlRbemg)"
+expected = "expected.hash"
+notes = "Synthetic Notes user ID file holding a Domino 6 password digest, which is a hashcat example digest and not a real identity."

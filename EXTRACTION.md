@@ -167,7 +167,7 @@ README badge counts checked lines in this file.
 ## Mobile and application stores
 
 - [x] Lotus Notes/Domino 5 user ID files (`lotus5`)
-- [x] Lotus Notes/Domino 6/8 user ID files (`lotus-notes`)
+- [x] Lotus Notes/Domino 6/8 user ID files (`lotus6`, `lotus8`)
 - [x] FileZilla Server XML configuration (`filezilla-server`)
 - [x] Android backups (`android-backup`)
 - [x] Signal backups (`signal`)
@@ -222,7 +222,7 @@ README badge counts checked lines in this file.
 ## Textual credential exports
 
 - [x] AS/400 password hash exports (`as400-des`, `as400-ssha1`)
-- [x] Lotus Notes/Domino 6/8 hash exports (`lotus-notes`)
+- [x] Lotus Notes/Domino 6/8 hash exports (`lotus6`, `lotus8`)
 - [x] OpenVMS password hash exports (`openvms`)
 - [x] Oracle 11g, 12c, and OTM hash exports (`oracle11`, `oracle12c`, `oracle-otm`)
 - [x] RACF KDFAES and passphrase exports (`racf-kdfaes`, `racf-passphrase`)

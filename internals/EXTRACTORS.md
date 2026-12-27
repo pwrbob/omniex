@@ -84,7 +84,7 @@ This file documents the extractors currently registered in
 - `oracle-h`, `oracle-t` - Oracle password hashes in SQL dumps.
 - `scram-sha256` - PostgreSQL SCRAM verifiers in SQL dumps.
 - `as400-des`, `as400-ssha1` - AS/400 hash exports.
-- `lotus-notes` - Lotus Notes/Domino 6/8 hash exports.
+- `lotus6`, `lotus8` - Lotus Notes/Domino 6 and 8 hash exports and user ID files.
 - `openvms` - OpenVMS hash exports.
 - `oracle11`, `oracle12c`, `oracle-otm` - Oracle hash exports.
 - `racf-kdfaes`, `racf-passphrase` - RACF KDFAES and passphrase exports.

@@ -1094,7 +1094,7 @@ fn invalid_inputs_return_stable_error_kinds() {
         ),
         (
             "sasl-digest-md5".into(),
-            "$sasl$too$few".into(),
+            "$sasl$DIGEST-MD5$realm$user".into(),
             ParseErrorKind::InvalidLength,
         ),
         (
@@ -2182,9 +2182,6 @@ fn fernet_rejects_invalid_binary_structure() {
 #[test]
 fn john_only_serialized_types_require_their_prefix() {
     let cases = [
-        ("django-scrypt", "scrypt$"),
-        ("dominosec", "("),
-        ("dominosec8", "("),
         ("ospf", "$ospf$"),
         ("padlock", "$padlock$"),
         ("palshop", "$palshop$"),
@@ -3604,4 +3601,135 @@ fn xmpp_scram_is_offered_only_where_the_salt_fits() {
     assert_eq!(parse(64).unwrap().modes().len(), 2);
     assert_eq!(parse(65).unwrap().modes(), vec![Mode::Hashcat(40052)]);
     assert!(parse(257).is_err());
+}
+
+/// Lines John or hashcat would refuse, checked per type.
+#[test]
+fn typed_john_formats_check_their_fields() {
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    let cases: Vec<(&str, String, Vec<String>)> = vec![
+        (
+            "sasl-digest-md5",
+            format!(
+                "$DIGEST-MD5$user$realm$nonce$imap/host$cnonce$00000001$auth$authzid${}",
+                hex(16)
+            ),
+            vec![
+                format!(
+                    "$DIGEST-MD5$user$realm$nonce$imap/host$cnonce$00000001$other${}",
+                    hex(16)
+                ),
+                format!(
+                    "$DIGEST-MD5$user$realm$nonce$imap/host$cnonce$00000001$auth${}",
+                    hex(15)
+                ),
+                format!(
+                    "$DIGEST-MD5$user$realm$nonce$imap/host$cnonce$1x$auth${}",
+                    hex(16)
+                ),
+                format!(
+                    "$DIGEST-MD5$user$realm$nonce$cnonce$00000001$auth${}",
+                    hex(16)
+                ),
+            ],
+        ),
+        (
+            "hdaa",
+            format!(
+                "$response${}$user$realm$GET$/$nonce$00000001$cnonce$auth",
+                hex(16)
+            ),
+            vec![
+                format!("$response${}$user$realm$GET$/", hex(16)),
+                format!("$response${}$user$realm$GET$/$nonce$00000001", hex(16)),
+                format!(
+                    "$response${}$user$realm$GET$/$nonce$1$cnonce$auth$more",
+                    hex(16)
+                ),
+                format!("$response${}$user$realm$GET$/$nonce", hex(15)),
+                format!(
+                    "$response${}${}$realm$GET$/$nonce",
+                    hex(16),
+                    "u".repeat(480)
+                ),
+            ],
+        ),
+        (
+            "encfs",
+            format!("$encfs$192*181474*0*20*{}*44*{}", hex(20), hex(44)),
+            vec![
+                format!("$encfs$64*181474*0*20*{}*44*{}", hex(20), hex(44)),
+                format!("$encfs$320*181474*0*20*{}*44*{}", hex(20), hex(44)),
+                format!("$encfs$192*181474*0*19*{}*44*{}", hex(20), hex(44)),
+                format!("$encfs$192*181474*0*41*{}*44*{}", hex(41), hex(44)),
+                format!("$encfs$192*181474*0*20*{}*129*{}", hex(20), hex(129)),
+            ],
+        ),
+        (
+            "enpass",
+            format!("$enpass$1$100000${}", hex(1024)),
+            vec![
+                format!("$enpass$2$100000${}", hex(1024)),
+                format!("$enpass$1$0${}", hex(1024)),
+                format!("$enpass$1$100000${}", hex(1023)),
+            ],
+        ),
+        (
+            "eigrp",
+            format!("$eigrp$3${}$1${}$1$10.0.0.1${}", hex(40), hex(12), hex(32)),
+            vec![
+                format!("$eigrp$1${}$0$x${}", hex(40), hex(16)),
+                format!("$eigrp$2${}$2$x${}", hex(40), hex(16)),
+                format!("$eigrp$2${}$0$x${}", hex(1025), hex(16)),
+                format!("$eigrp$2${}$0$x${}", hex(40), hex(20)),
+                format!("$eigrp$2${}$0$x$1$1.1${}", hex(40), hex(16)),
+            ],
+        ),
+        (
+            "django-scrypt",
+            format!("scrypt$NBGmaGIXijJW$14$8$1$64${}==", "A".repeat(86)),
+            vec![
+                format!("scrypt${}$14$8$1$64${}==", "s".repeat(33), "A".repeat(86)),
+                format!("scrypt$salt$x$8$1$64${}==", "A".repeat(86)),
+                format!("scrypt$salt$14$8$1$32${}==", "A".repeat(86)),
+                "scrypt$salt$14$8$1$64$AAAA".to_owned(),
+            ],
+        ),
+        (
+            "lotus6",
+            "(GqnUDNNGNUz5HRoelmLU)".to_owned(),
+            vec![
+                "(HqnUDNNGNUz5HRoelmLU)".to_owned(),
+                "(GqnUDNNGNUz5HRoelmL)".to_owned(),
+                "(GqnUDNNGNUz5HRoelm*U)".to_owned(),
+                "(GqnUDNNGNUz5HRoelmLUU".to_owned(),
+            ],
+        ),
+        (
+            "lotus8",
+            "(HsjFebq0Kh9kH7aAZYc7kY30mC30mC3KmC30mCluagXrvWKj1)".to_owned(),
+            vec![
+                "(GsjFebq0Kh9kH7aAZYc7kY30mC30mC3KmC30mCluagXrvWKj1)".to_owned(),
+                "(HsjFebq0Kh9kH7aAZYc7kYzzzzzzzzzzzzzzzzluagXrvWKj1)".to_owned(),
+                "(HsjFebq0Kh9kH7aAZYc7kY30mC30mC3KmC30mCluagXrvWKj)".to_owned(),
+            ],
+        ),
+    ];
+    let john = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    for (slug, valid, invalid) in cases {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        let opts = ParseOptions::default();
+        let value = registry::parse(descriptor, &valid, &opts)
+            .unwrap_or_else(|error| panic!("`{slug}` rejected `{valid}`: {error}"));
+        assert_eq!(value.render(&john).unwrap(), valid, "{slug}");
+        for input in invalid {
+            assert!(
+                registry::parse(descriptor, &input, &opts).is_err(),
+                "`{slug}` accepted `{input}`"
+            );
+        }
+    }
 }

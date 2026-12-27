@@ -17,7 +17,7 @@ that understands both hashcat and John the Ripper serializations.
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-208%2F208-8957e5)
-![exact extractors](https://img.shields.io/badge/exact_extractors-182%2F233-8957e5)
+![exact extractors](https://img.shields.io/badge/exact_extractors-183%2F234-8957e5)
 ![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
@@ -27,7 +27,7 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 registry and its conformance vectors.
 
 - Over 480 hash types covering 720 hashcat modes and 293 John labels.
-- 233 extractors for 208 artifact formats, 182 of which recognise their input
+- 234 extractors for 208 artifact formats, 183 of which recognise their input
   without being told the type.
 - 623 pinned external files across 65 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
@@ -645,7 +645,8 @@ checked against that command in CI.
 | `lotus5` | Lotus Notes/Domino 5 | 8600 | `lotus5` |
 | `iwork` | Apple iWork | 23300 | `iwork` |
 | `windows-hello` | Windows Hello PIN/Password | 28100 | - |
-| `lotus-notes` | Lotus Notes/Domino 6/8 | 8700, 9100 | - |
+| `lotus6` | Lotus Notes/Domino 6 | 8700 | `dominosec` |
+| `lotus8` | Lotus Notes/Domino 8 | 9100 | `dominosec8` |
 | `axcrypt1` | AxCrypt 1 | 13200 | `AxCrypt` |
 | `axcrypt-sha1` | AxCrypt 1 in-memory SHA1 | 13300 | `Raw-SHA1-AxCrypt` |
 | `bestcrypt-volume` | BestCrypt Volume Encryption | 23900, 24000 | `BestCryptVE4` |
@@ -791,9 +792,8 @@ checked against that command in CI.
 | `keystore` | Keystore | - | `keystore` |
 | `chap` | CHAP | - | `chap` |
 | `cardano-byron` | Cardano Byron secret key | - | `cardano` |
-| `dmd5` | SASL DIGEST-MD5 | - | `dmd5` |
 | `eigrp` | EIGRP | - | `eigrp` |
-| `hdaa` | HDAA | - | `hdaa` |
+| `hdaa` | HTTP digest access authentication (MD5) | - | `hdaa` |
 | `hsrp` | HSRP | - | `hsrp` |
 | `krb4` | Kerberos 4 | - | `krb4` |
 | `krb5-legacy` | Kerberos 5 legacy | - | `krb5` |
@@ -821,8 +821,6 @@ checked against that command in CI.
 | `django-scrypt` | django-scrypt | - | `django-scrypt` |
 | `apple-dmg-v1` | Apple DMG (header v1) | - | `dmg` |
 | `apple-dmg-v2-3des` | Apple DMG (header v2, 3DES key blob) | - | `dmg` |
-| `dominosec` | dominosec | - | `dominosec` |
-| `dominosec8` | dominosec8 | - | `dominosec8` |
 | `mschapv2` | MSCHAPv2 | - | `mschapv2-naive, MSCHAPv2` |
 | `ospf` | ospf | - | `ospf` |
 | `padlock` | Padlock | - | `Padlock` |
@@ -977,7 +975,7 @@ checked against that command in CI.
 | `cram-md5-dovecot` | CRAM-MD5 Dovecot | 16400 | - |
 | `tacacs-plus` | TACACS+ | 16100 | `tacacs-plus` |
 | `pop3-apop` | POP3 APOP | 37601 | - |
-| `sasl-digest-md5` | SASL DIGEST-MD5 | 37600 | - |
+| `sasl-digest-md5` | SASL DIGEST-MD5 | 37600 | `dmd5` |
 | `ospf-md5` | OSPFv2/RIPv2 MD5 authentication | 40001 | - |
 | `mysql-caching-sha2` | MySQL caching_sha2_password challenge-response | 40006 | - |
 | `coldfusion10` | ColdFusion 10+ | 12600 | - |

@@ -2,7 +2,7 @@
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::{
-    As400Des, As400Ssha1, LotusNotes, Openvms, Oracle11, Oracle12c, OracleOtm, RacfKdfaes,
+    As400Des, As400Ssha1, Lotus6, Lotus8, Openvms, Oracle11, Oracle12c, OracleOtm, RacfKdfaes,
     RacfPassphrase, SybaseProp,
 };
 use crate::{HashType, HashValue, Parse, ParseOptions};
@@ -24,8 +24,9 @@ const AS400_OPAQUE_OFFSET: usize = 96;
 const AS400_OPAQUE_END: usize = 288;
 const AS400_DIGEST_OFFSET: usize = 1980;
 const AS400_DIGEST_END: usize = 2000;
-const LOTUS_G_LEN: usize = 19;
-const LOTUS_H_LEN: usize = 48;
+/// Whole length of `(G...)` and `(H...)`.
+const LOTUS_G_LEN: usize = 22;
+const LOTUS_H_LEN: usize = 51;
 
 fn data(artifact: &Artifact) -> Result<Vec<u8>, ExtractError> {
     artifact.primary().read_all().map_err(|error| {
@@ -227,52 +228,22 @@ fn as400_ssha1(data: &[u8]) -> Vec<As400Ssha1> {
     hashes
 }
 
-fn lotus64(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/')
-}
-
-fn lotus_shape(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    if bytes.first() != Some(&b'(') || bytes.last() != Some(&b')') {
-        return false;
-    }
-    let width = match bytes.get(1) {
-        Some(b'G') => LOTUS_G_LEN,
-        Some(b'H') => LOTUS_H_LEN,
-        _ => return false,
-    };
-    bytes.len() == width + 3 && bytes[2..2 + width].iter().all(|byte| lotus64(*byte))
-}
-
-fn lotus_notes(data: &[u8]) -> Vec<LotusNotes> {
-    let mut hashes: Vec<LotusNotes> = text_hashes::<LotusNotes>(data)
-        .into_iter()
-        .filter(|hash| lotus_shape(&hash.value))
-        .collect();
-    let mut seen: Vec<String> = hashes.iter().map(|hash| hash.value.clone()).collect();
-    for (index, byte) in data.iter().enumerate() {
-        if *byte != b'(' {
+/// Finds the parenthesized digests of one Domino version in any file.
+fn lotus<T: Parse + PartialEq>(data: &[u8], version: u8, len: usize) -> Vec<T> {
+    let opts = ParseOptions::default();
+    let mut hashes = Vec::new();
+    for window in data.windows(len) {
+        if window[0] != b'(' || window[1] != version {
             continue;
         }
-        let width = match data.get(index + 1) {
-            Some(b'G') => LOTUS_G_LEN,
-            Some(b'H') => LOTUS_H_LEN,
-            _ => continue,
-        };
-        let start = index + 2;
-        let end = start + width;
-        let Some(payload) = data.get(start..end) else {
-            continue;
-        };
-        if !payload.iter().all(|byte| lotus64(*byte)) || data.get(end) != Some(&b')') {
-            continue;
+        let parsed = std::str::from_utf8(window)
+            .ok()
+            .and_then(|text| T::parse(text, &opts).ok());
+        if let Some(hash) = parsed
+            && !hashes.contains(&hash)
+        {
+            hashes.push(hash);
         }
-        let value = String::from_utf8_lossy(&data[index..=end]).into_owned();
-        if seen.contains(&value) {
-            continue;
-        }
-        seen.push(value.clone());
-        hashes.push(LotusNotes { value });
     }
     hashes
 }
@@ -399,35 +370,41 @@ impl Extractor for As400Ssha1Extractor {
     }
 }
 
-/// Extractor for Lotus Notes/Domino 6 and 8 hashes in text dumps and user ID
-/// files. Only a complete `(G...)` or `(H...)` password digest is accepted.
-pub struct LotusNotesExtractor;
+macro_rules! lotus_extractor {
+    ($name:ident, $ty:ty, $version:literal, $len:expr) => {
+        /// Extractor for the password digests of one Lotus Notes/Domino version
+        /// in text dumps and user ID files.
+        pub struct $name;
 
-impl Extractor for LotusNotesExtractor {
-    fn slug(&self) -> &'static str {
-        LotusNotes::SLUG
-    }
-
-    fn probe(&self, artifact: &Artifact) -> Probe {
-        match data(artifact) {
-            Ok(data) if !lotus_notes(&data).is_empty() => {
-                Probe::yes("Lotus Notes/Domino password digest")
+        impl Extractor for $name {
+            fn slug(&self) -> &'static str {
+                <$ty>::SLUG
             }
-            _ => Probe::No,
-        }
-    }
 
-    fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let data = data(artifact)?;
-        let hashes = lotus_notes(&data);
-        if hashes.is_empty() {
-            return Err(ExtractError::Unsupported(
-                "no Lotus Notes/Domino password digests found".to_owned(),
-            ));
+            fn probe(&self, artifact: &Artifact) -> Probe {
+                match data(artifact) {
+                    Ok(data) if !lotus::<$ty>(&data, $version, $len).is_empty() => {
+                        Probe::yes("Lotus Notes/Domino password digest")
+                    }
+                    _ => Probe::No,
+                }
+            }
+
+            fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
+                let hashes = lotus::<$ty>(&data(artifact)?, $version, $len);
+                if hashes.is_empty() {
+                    return Err(ExtractError::Unsupported(
+                        "no Lotus Notes/Domino password digests found".to_owned(),
+                    ));
+                }
+                Ok(boxed(hashes))
+            }
         }
-        Ok(boxed(hashes))
-    }
+    };
 }
+
+lotus_extractor!(Lotus6Extractor, Lotus6, b'G', LOTUS_G_LEN);
+lotus_extractor!(Lotus8Extractor, Lotus8, b'H', LOTUS_H_LEN);
 
 dump_extractor!(OpenvmsExtractor, Openvms);
 dump_extractor!(Oracle11Extractor, Oracle11);
