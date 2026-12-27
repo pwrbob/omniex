@@ -16,6 +16,12 @@ ENV CARGO_HOME=/opt/cargo
 ENV RUSTUP_HOME=/opt/rustup
 ENV PATH=/opt/cargo/bin:${PATH}
 
+# apt drops privileges to its _apt sandbox user (UID 42) for downloads. Under
+# rootless Podman with a single mapped UID, that UID cannot be mapped and every
+# fetch fails with "seteuid 42 failed". The build runs as root anyway, so keep
+# root for the sandbox; this only affects package installation in the image.
+RUN echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99sandbox-root
+
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         bzip2 \

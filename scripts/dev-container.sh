@@ -26,8 +26,16 @@ if [[ -t 0 && -t 1 ]]; then
     tty_args=(--interactive --tty)
 fi
 
-exec docker run --rm --init "${tty_args[@]}" \
-    --user "$(id -u):$(id -g)" \
+# Rootless Podman maps the container's root to the invoking user, so files in
+# /work keep the right owner without --user; a numeric --user would instead
+# need a subordinate ID. --init is left out too, because it fails when the
+# container cannot have a private PID namespace.
+run_args=(--init --user "$(id -u):$(id -g)")
+if [[ "$(docker info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" == true ]]; then
+    run_args=()
+fi
+
+exec docker run --rm "${run_args[@]}" "${tty_args[@]}" \
     --env HOME=/tmp \
     --env OMNIEX_IN_CONTAINER=1 \
     --volume "$root:/work" \
