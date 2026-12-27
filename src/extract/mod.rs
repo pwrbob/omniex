@@ -834,7 +834,6 @@ mod bks;
 mod blockchain;
 mod bounded;
 mod cardano_byron;
-mod cloudkeychain;
 mod container;
 mod dashlane;
 mod ecryptfs;
@@ -1001,7 +1000,6 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &bisq::BisqExtractor,
     &blockchain::BlockchainExtractor,
     &cardano_byron::CardanoByronExtractor,
-    &cloudkeychain::CloudkeychainExtractor,
     &dashlane::DashlaneExtractor,
     &apple_dmg_v1::AppleDmgV1Extractor,
     &apple_dmg_v2_3des::AppleDmgV2DesExtractor,
@@ -1086,7 +1084,6 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &multibit::MultibitHdExtractor,
     &multibit::MultibitKeyExtractor,
     &odf::OdfExtractor,
-    &onepassword_agile::AgileKeychainExtractor,
     &onepassword_agile::OnepasswordAgileExtractor,
     &openbsd_softraid::OpenbsdSoftraidExtractor,
     &pgpdisk::PgpdiskExtractor,

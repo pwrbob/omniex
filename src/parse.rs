@@ -240,6 +240,177 @@ pub fn split_fields(
     Ok(fields)
 }
 
+/// Reads the separated fields of a hash line in order, keeping track of the
+/// offsets that parse errors report.
+#[derive(Debug, Clone)]
+pub struct FieldReader<'a> {
+    rest: Option<&'a str>,
+    separator: char,
+    next: usize,
+    offset: usize,
+}
+
+impl<'a> FieldReader<'a> {
+    /// Starts after the required `tag`, which may be empty.
+    pub fn new(input: &'a str, tag: &str, separator: char) -> Result<Self, ParseError> {
+        if input.is_empty() {
+            return Err(empty());
+        }
+        let rest = strip_prefix(input, tag, 0)?;
+        Ok(Self {
+            rest: Some(rest),
+            separator,
+            next: tag.len(),
+            offset: tag.len(),
+        })
+    }
+
+    /// Whether every field has been read.
+    #[must_use]
+    pub fn is_done(&self) -> bool {
+        self.rest.is_none()
+    }
+
+    /// Offset of the field read last.
+    #[must_use]
+    pub fn offset(&self) -> usize {
+        self.offset
+    }
+
+    /// Builds an error at the field read last.
+    #[must_use]
+    pub fn error(&self, kind: ParseErrorKind, message: impl Into<String>) -> ParseError {
+        error(kind, self.offset, message)
+    }
+
+    /// Reads one field as text.
+    pub fn text(&mut self, field: &str) -> Result<&'a str, ParseError> {
+        let Some(rest) = self.rest else {
+            return Err(error(
+                ParseErrorKind::InvalidLength,
+                self.next,
+                format!("missing {field}"),
+            ));
+        };
+        self.offset = self.next;
+        let (text, rest) = match rest.split_once(self.separator) {
+            Some((text, rest)) => (text, Some(rest)),
+            None => (rest, None),
+        };
+        self.rest = rest;
+        self.next += text.len() + rest.map_or(0, |_| self.separator.len_utf8());
+        Ok(text)
+    }
+
+    /// Reads everything that is left, separators included.
+    pub fn remainder(&mut self, field: &str) -> Result<&'a str, ParseError> {
+        let Some(rest) = self.rest.take() else {
+            return Err(error(
+                ParseErrorKind::InvalidLength,
+                self.next,
+                format!("missing {field}"),
+            ));
+        };
+        self.offset = self.next;
+        self.next += rest.len();
+        Ok(rest)
+    }
+
+    /// Reads a field that must equal `value`.
+    pub fn expect(&mut self, value: &str, field: &str) -> Result<(), ParseError> {
+        if self.text(field)? == value {
+            return Ok(());
+        }
+        Err(self.error(
+            ParseErrorKind::InvalidCharacter,
+            format!("{field} must be `{value}`"),
+        ))
+    }
+
+    /// Reads an unsigned decimal field.
+    pub fn decimal<T: std::str::FromStr>(&mut self, field: &str) -> Result<T, ParseError> {
+        let text = self.text(field)?;
+        decimal(text, self.offset, field)
+    }
+
+    /// Reads a decimal field that must be at most `max`.
+    pub fn decimal_max(&mut self, field: &str, max: u32) -> Result<u32, ParseError> {
+        let value = self.decimal(field)?;
+        if value > max {
+            return Err(self.error(
+                ParseErrorKind::InvalidLength,
+                format!("{field} must be at most {max}"),
+            ));
+        }
+        Ok(value)
+    }
+
+    /// Reads an iteration count, which must be at least 1.
+    pub fn iterations(&mut self) -> Result<u32, ParseError> {
+        let text = self.text("iteration count")?;
+        iterations(text, self.offset)
+    }
+
+    /// Reads a hexadecimal field of at most `max` bytes.
+    pub fn hex(&mut self, field: &str, max: usize) -> Result<Vec<u8>, ParseError> {
+        let bytes = decode_hex(self.text(field)?, self.offset)?;
+        if bytes.len() > max {
+            return Err(self.error(
+                ParseErrorKind::InvalidLength,
+                format!("{field} must be at most {max} bytes"),
+            ));
+        }
+        Ok(bytes)
+    }
+
+    /// Reads a hexadecimal field of exactly `N` bytes.
+    pub fn hex_array<const N: usize>(&mut self, field: &str) -> Result<[u8; N], ParseError> {
+        let text = self.text(field)?;
+        decode_hex_field(text, self.offset, field)
+    }
+
+    /// Reads a byte count followed by a hexadecimal field of that length.
+    pub fn sized_hex(&mut self, field: &str, max: usize) -> Result<Vec<u8>, ParseError> {
+        let length: usize = self.decimal(&format!("{field} length"))?;
+        self.hex_of_length(field, length, max)
+    }
+
+    /// Reads a hexadecimal field whose length an earlier field gave.
+    pub fn hex_of_length(
+        &mut self,
+        field: &str,
+        length: usize,
+        max: usize,
+    ) -> Result<Vec<u8>, ParseError> {
+        let bytes = self.hex(field, max)?;
+        if bytes.len() != length {
+            return Err(self.error(
+                ParseErrorKind::InvalidLength,
+                format!("{field} is {} bytes, not {length}", bytes.len()),
+            ));
+        }
+        Ok(bytes)
+    }
+
+    /// Reads a byte count of `N` followed by a hexadecimal field of `N` bytes.
+    pub fn sized_hex_array<const N: usize>(&mut self, field: &str) -> Result<[u8; N], ParseError> {
+        self.expect(&N.to_string(), &format!("{field} length"))?;
+        self.hex_array(field)
+    }
+
+    /// Rejects fields after the last one that was read.
+    pub fn finish(self) -> Result<(), ParseError> {
+        match self.rest {
+            None => Ok(()),
+            Some(_) => Err(error(
+                ParseErrorKind::InvalidLength,
+                self.next,
+                "unexpected field at the end",
+            )),
+        }
+    }
+}
+
 /// Validates the byte length of a text field.
 pub fn check_text_length(
     value: &str,

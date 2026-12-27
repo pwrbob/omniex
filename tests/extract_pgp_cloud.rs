@@ -1,4 +1,4 @@
-//! PGP WDE, PGP Disk, and 1Password cloudkeychain extraction.
+//! PGP WDE and PGP Disk extraction, and malformed 1Password profiles.
 
 use std::path::{Path, PathBuf};
 
@@ -72,35 +72,10 @@ fn pgpdisk_probe_and_extract() {
 }
 
 #[test]
-fn cloudkeychain_probe_and_extract() {
-    let extractor = extract::by_slug("cloudkeychain").expect("cloudkeychain extractor");
-    assert!(matches!(
-        extractor.probe(&artifact("cloudkeychain", "default/profile.js")),
-        Probe::Yes(reason) if reason == "1Password cloudkeychain profile"
-    ));
-    let hashes = extractor
-        .extract(&artifact("cloudkeychain", "default/profile.js"))
-        .expect("extract");
-    assert_eq!(
-        hashes[0]
-            .render(&RenderOptions {
-                tool: Tool::John,
-                ..RenderOptions::default()
-            })
-            .unwrap(),
-        std::fs::read_to_string(fixture("cloudkeychain", "sample.hash"))
-            .unwrap()
-            .trim_end()
-    );
-    assert!(hashes[0].modes().contains(&Mode::John("cloudkeychain")));
-}
-
-#[test]
 fn new_extractors_auto_detect_or_require_type() {
     for (kind, name, slug) in [
         ("pgpwde", "sample.img", "pgpwde"),
         ("pgpdisk", "sample.pgd", "pgpdisk"),
-        ("cloudkeychain", "default/profile.js", "cloudkeychain"),
     ] {
         let output = omniex()
             .args(["extract", "--type", slug, "--tool", "john"])
@@ -113,10 +88,8 @@ fn new_extractors_auto_detect_or_require_type() {
 
 #[test]
 fn onepassword_profiles_reject_reversed_braces() {
-    for slug in ["cloudkeychain", "onepassword-cloud"] {
-        let extractor = extract::by_slug(slug).expect("1Password extractor");
-        let reversed = Artifact::from_bytes("profile.js", b"note } then {".to_vec());
-        assert_eq!(extractor.probe(&reversed), Probe::No, "{slug}");
-        assert!(extractor.extract(&reversed).is_err(), "{slug}");
-    }
+    let extractor = extract::by_slug("onepassword-cloud").expect("1Password extractor");
+    let reversed = Artifact::from_bytes("profile.js", b"note } then {".to_vec());
+    assert_eq!(extractor.probe(&reversed), Probe::No);
+    assert!(extractor.extract(&reversed).is_err());
 }

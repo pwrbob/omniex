@@ -16,8 +16,8 @@ that understands both hashcat and John the Ripper serializations.
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
-![extractor formats](https://img.shields.io/badge/extractor_formats-209%2F209-8957e5)
-![exact extractors](https://img.shields.io/badge/exact_extractors-184%2F235-8957e5)
+![extractor formats](https://img.shields.io/badge/extractor_formats-208%2F208-8957e5)
+![exact extractors](https://img.shields.io/badge/exact_extractors-182%2F233-8957e5)
 ![external samples](https://img.shields.io/badge/external_samples-65_formats_%2F_623_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
@@ -27,7 +27,7 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 registry and its conformance vectors.
 
 - Over 480 hash types covering 720 hashcat modes and 293 John labels.
-- 235 extractors for 209 artifact formats, 184 of which recognise their input
+- 233 extractors for 208 artifact formats, 182 of which recognise their input
   without being told the type.
 - 623 pinned external files across 65 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
@@ -409,7 +409,7 @@ Registered extractors and their supported serializations are documented in
 | Disk and filesystem encryption | 23 |
 | Archives and documents | 15 |
 | Keys and certificate containers | 8 |
-| Password managers | 23 |
+| Password managers | 22 |
 | Browsers | 3 |
 | Wallets and cryptocurrency stores | 24 |
 | Mobile and application stores | 10 |
@@ -639,8 +639,8 @@ checked against that command in CI.
 | `multibit-wallet` | MultiBit Classic .wallet (scrypt) | 27700 | - |
 | `pem-private-key` | PKCS#8 Private Keys | 24410, 24420 | - |
 | `pkcs12` | PKCS#12 | 24430, 24440 | - |
-| `onepassword-agile` | 1Password, agilekeychain | 6600 | - |
-| `onepassword-cloud` | 1Password, cloudkeychain | 8200 | - |
+| `onepassword-agile` | 1Password, agilekeychain | 6600 | `agilekeychain` |
+| `onepassword-cloud` | 1Password, cloudkeychain | 8200 | `cloudkeychain` |
 | `lastpass` | LastPass | 6800 | - |
 | `lotus5` | Lotus Notes/Domino 5 | 8600 | `lotus5` |
 | `iwork` | Apple iWork | 23300 | `iwork` |
@@ -809,14 +809,12 @@ checked against that command in CI.
 | `enpass` | Enpass | - | `enpass` |
 | `keplr` | Keplr | - | `keplr` |
 | `keyring` | Keyring | - | `keyring` |
-| `agilekeychain` | agilekeychain | - | `agilekeychain` |
 | `armory` | Armory | - | `armory` |
 | `formspring` | FormSpring | - | `FormSpring` |
 | `gost94crypt` | gost94crypt | - | `gost94crypt` |
 | `iterated-sha256` | Iterated-SHA256 | - | `Iterated-SHA256` |
 | `lotus85` | Lotus Notes 8.5 | - | `lotus85` |
 | `po` | PO | - | `po` |
-| `cloudkeychain` | cloudkeychain | - | `cloudkeychain` |
 | `bestcrypt-container` | BestCrypt container | - | `BestCrypt` |
 | `bitshares-v2` | BitShares 2 wallet | - | `bitshares` |
 | `bitwarden-encrypted-key` | Bitwarden encrypted key | - | `Bitwarden` |

@@ -34,7 +34,6 @@ const TOLERATED: &[&str] = &[
     "mssql-2012/dump.sql",
     "onepassword-agile/encryptionKeys.js",
     "onepassword-cloud/profile.js",
-    "cloudkeychain/default/profile.js",
     "openssl-enc/secret-b64.enc",
     "pfx/bundle-sha1.p12",
     "pfx/bundle-sha256.p12",

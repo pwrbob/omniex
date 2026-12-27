@@ -26,8 +26,7 @@ This file documents the extractors currently registered in
 - `pwsafe` - Password Safe v3 databases in the John serialization.
 - `pwsafe-v3` - Password Safe v3 database headers for hashcat `40011`.
 - `encfs` - EncFS `.encfs6.xml` configurations (John only).
-- `agilekeychain` - 1Password agilekeychain `encryptionKeys.js` files in the John serialization.
-- `onepassword-agile` - 1Password agilekeychain keys for hashcat `6600`.
+- `onepassword-agile` - 1Password agilekeychain `encryptionKeys.js` files, one hash per key.
 - `monero` - Monero `.keys` wallet files (John only).
 - `bks` - Bouncy Castle BKS v1/v2 keystores (John only).
 - `dashlane` - Dashlane `.aes` databases and secure archives (John only).
@@ -58,7 +57,6 @@ This file documents the extractors currently registered in
 - `vdi` - VirtualBox VDI key stores from `.vbox` configuration files.
 - `vmx-keysafe` - VMware VMX encryption keySafe entries.
 - `virtualbox` - VirtualBox hashcat disk metadata from `.vbox` files.
-- `cloudkeychain` - 1Password cloudkeychain `profile.js` files.
 - `pgpdisk` - PGP Virtual Disk headers and user records.
 - `pgpwde` - PGP Whole Disk Encryption user records.
 - `ldap-sha1` - LDAP `{SHA}` attributes in LDIF exports.
@@ -119,7 +117,7 @@ This file documents the extractors currently registered in
 - `keepass4` - KeePass KDBX v4 databases.
 - `pwsafe-v2` - Password Safe v2 databases.
 - `clipperz` - Clipperz exports.
-- `onepassword-cloud` - 1Password cloudkeychain hashcat serialization.
+- `onepassword-cloud` - 1Password cloudkeychain `profile.js` files.
 - `onepassword-mobile` - 1Password mobile account records.
 - `bitwarden-master-hash` - Bitwarden local data (`data.json`): the master password hash.
 - `lastpass` - LastPass LPB64 vaults, inline-prefixed browser exports, and SQLite `LastPassData` tables with a companion username.

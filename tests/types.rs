@@ -2182,8 +2182,6 @@ fn fernet_rejects_invalid_binary_structure() {
 #[test]
 fn john_only_serialized_types_require_their_prefix() {
     let cases = [
-        ("agilekeychain", "$agilekeychain$"),
-        ("cloudkeychain", "$cloudkeychain$"),
         ("django-scrypt", "scrypt$"),
         ("dominosec", "("),
         ("dominosec8", "("),

@@ -7,6 +7,11 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- 1Password: `agilekeychain` is merged into `onepassword-agile` and
+  `cloudkeychain` into `onepassword-cloud`, which read and write both tools'
+  lines, so one extraction serves hashcat and John and the vault files are no
+  longer ambiguous. An agile keychain gives one hash per key. Keys without a
+  salt or of another size, which neither tool can attack, are refused.
 - SCRAM: `postgres-scram-sha256`, `mongodb-scram-sha256` and John's
   `scram-pbkdf2-sha256`, which kept its line as one string, are merged into
   `scram-sha256`, and `scram-pbkdf2-sha1-mongodb` into `mongodb-scram`. A

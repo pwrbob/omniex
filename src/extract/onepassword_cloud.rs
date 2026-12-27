@@ -1,4 +1,4 @@
-//! 1Password cloudkeychain hashcat serialization extraction.
+//! 1Password cloudkeychain profile extraction.
 
 use std::str;
 
@@ -35,8 +35,10 @@ fn profile(artifact: &Artifact) -> Result<OnepasswordCloud, ExtractError> {
     let salt = STANDARD
         .decode(salt)
         .map_err(|_| ExtractError::Invalid("invalid 1Password salt base64".to_owned()))?;
-    if salt.is_empty() {
-        return Err(ExtractError::Invalid("1Password salt is empty".to_owned()));
+    if salt.is_empty() || salt.len() > 32 {
+        return Err(ExtractError::Invalid(
+            "1Password salt is not 1 to 32 bytes".to_owned(),
+        ));
     }
     let iterations = document
         .get("iterations")
