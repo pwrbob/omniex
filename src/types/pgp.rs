@@ -2,9 +2,11 @@
 //! `$gpg$*<version>*<encrypted size>*<key size>*<encrypted data>*<s2k fields>*<cipher>*<iv size>*<iv>*<iterations>*<salt>`
 //! for secret keys or
 //! `$gpg$*0*<encrypted size>*<encrypted data>*<s2k fields>*<cipher>*<iterations>*<salt>`
-//! for symmetrically encrypted files.
+//! for symmetrically encrypted files. A simple string-to-key has no iterations
+//! and salt, and a key protected only by a checksum is followed by the sizes
+//! and values of the public numbers that John tests a password with.
 
-use crate::parse;
+use crate::parse::FieldReader;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
 /// OpenPGP passphrase hashes for secret keys and symmetrically encrypted files.
@@ -32,7 +34,7 @@ pub struct Pgp {
     #[field(role = ciphertext, encoding = hex)]
     pub encrypted_data: Vec<u8>,
 
-    /// String-to-key type (`3`)
+    /// String-to-key type (0 simple, 1 salted, 3 iterated)
     #[field(role = other, encoding = decimal)]
     pub s2k_type: u8,
 
@@ -56,27 +58,59 @@ pub struct Pgp {
     #[field(role = other, encoding = hex)]
     pub iv: Vec<u8>,
 
-    /// String-to-key iterations
+    /// String-to-key iterations (none if simple)
     #[field(role = iterations, encoding = decimal)]
-    pub iterations: u32,
+    pub iterations: Option<u32>,
 
-    /// 8-byte salt
+    /// 8-byte salt (none if simple)
     #[field(role = salt, encoding = hex)]
-    pub salt: Vec<u8>,
+    pub salt: Option<[u8; 8]>,
+
+    /// RSA modulus or prime p (checksum-protected keys)
+    #[field(role = other, encoding = hex)]
+    pub modulus: Option<Vec<u8>>,
+
+    /// DSA subgroup order q (checksum-protected keys)
+    #[field(role = other, encoding = hex)]
+    pub order: Option<Vec<u8>>,
+
+    /// DSA or ElGamal generator g (checksum-protected keys)
+    #[field(role = other, encoding = hex)]
+    pub generator: Option<Vec<u8>>,
+
+    /// DSA or ElGamal public value y (checksum-protected keys)
+    #[field(role = other, encoding = hex)]
+    pub public_value: Option<Vec<u8>>,
+}
+
+const RSA: u8 = 1;
+const ELGAMAL: u8 = 16;
+const DSA: u8 = 17;
+/// A secret key protected by a SHA-1 hash.
+const USAGE_SHA1: u8 = 254;
+const S2K_SIMPLE: u8 = 0;
+const S2K_ITERATED: u8 = 3;
+
+impl Pgp {
+    /// John's limit for a public number.
+    const MAX_NUMBER: usize = 512;
+    /// Usage of a secret key protected by a two-byte checksum.
+    const USAGE_CHECKSUM: u8 = 255;
 }
 
 pub fn pgp_modes(value: &Pgp) -> Vec<crate::Mode> {
     use crate::Mode;
 
-    let hashcat = if value.algorithm == 0 {
+    let iterated = value.s2k_type == S2K_ITERATED;
+    let hashcat = if value.algorithm == 0 || value.s2k_mode != USAGE_SHA1 || value.salt.is_none() {
         None
     } else {
         match (value.cipher, value.s2k_hash) {
             (3, 2) => Some(17040),
             (7 | 9, 2) if value.iv.len() == 12 => Some(17050),
-            (7 | 9, 2) if matches!(value.algorithm, 1..=3) => Some(17010),
-            (7 | 9, 10) if matches!(value.algorithm, 1..=3) => Some(17020),
-            (7 | 9, 8) if matches!(value.algorithm, 1..=3) => Some(17030),
+            (7 | 9, 2) if iterated && matches!(value.algorithm, 1..=3) => Some(17010),
+            (7 | 9, 10) if iterated && matches!(value.algorithm, 1..=3) => Some(17020),
+            (7 | 9, 8) if iterated && matches!(value.algorithm, 1..=3) => Some(17030),
             _ => None,
         }
     };
@@ -87,141 +121,119 @@ pub fn pgp_modes(value: &Pgp) -> Vec<crate::Mode> {
 
 impl Parse for Pgp {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "$gpg$*", 0)?;
-        let fields = match rest.split('*').count() {
-            9 => parse::split_fields(rest, '*', 9)?,
-            12 => parse::split_fields(rest, '*', 12)?,
-            _ => {
-                return Err(parse::error(
-                    ParseErrorKind::InvalidLength,
-                    input.len(),
-                    "expected 9 or 12 GPG fields",
-                ));
-            }
-        };
-        fn number(value: &str, offset: usize, name: &str) -> Result<u32, ParseError> {
-            value.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    offset,
-                    format!("invalid GPG {name}"),
-                )
-            })
-        }
-
-        let symmetric = fields.len() == 9;
-        let data = if symmetric { 2 } else { 3 };
-        let encrypted_data = parse::decode_hex(fields[data].0, fields[data].1)?;
-        if encrypted_data.len() != number(fields[1].0, fields[1].1, "encrypted size")? as usize {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                fields[data].1,
-                "GPG encrypted data length does not match its header",
-            ));
-        }
-
-        let algorithm =
-            u8::try_from(number(fields[0].0, fields[0].1, "algorithm")?).map_err(|_| {
-                parse::error(ParseErrorKind::InvalidCharacter, 6, "invalid GPG algorithm")
-            })?;
-        if symmetric && algorithm != 0 {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                input.len(),
-                "GPG secret-key hash is missing fields",
-            ));
-        }
-        let (modulus_size, iv_size, iv) = if symmetric {
-            (0, 0, Vec::new())
+        let mut fields = FieldReader::new(input, "$gpg$*", '*')?;
+        let algorithm = fields.decimal("GPG algorithm")?;
+        let symmetric = algorithm == 0;
+        let encrypted_size: u32 = fields.decimal("GPG encrypted size")?;
+        let modulus_size = if symmetric {
+            0
         } else {
+            fields.decimal("GPG modulus size")?
+        };
+        let encrypted_data =
+            fields.hex_of_length("GPG encrypted data", encrypted_size as usize, input.len())?;
+        let s2k_type = fields.decimal("GPG string-to-key type")?;
+        let s2k_mode = fields.decimal("GPG string-to-key usage")?;
+        let s2k_hash = fields.decimal("GPG string-to-key hash")?;
+        let cipher = fields.decimal("GPG cipher")?;
+        let (iv_size, iv) = if symmetric {
+            (0, Vec::new())
+        } else {
+            let size: u8 = fields.decimal("GPG IV size")?;
             (
-                number(fields[2].0, fields[2].1, "modulus size")?,
-                u8::try_from(number(fields[8].0, fields[8].1, "iv size")?).map_err(|_| {
-                    parse::error(
-                        ParseErrorKind::InvalidCharacter,
-                        fields[8].1,
-                        "invalid iv size",
-                    )
-                })?,
-                parse::decode_hex(fields[9].0, fields[9].1)?,
+                size,
+                fields.hex_of_length("GPG IV", usize::from(size), usize::from(u8::MAX))?,
             )
         };
-        let s2k = if symmetric { 3 } else { 4 };
-        let cipher = s2k + 3;
-        let tail = if symmetric { s2k + 4 } else { s2k + 6 };
-
-        Ok(Self {
+        let simple = s2k_type == S2K_SIMPLE;
+        if simple && s2k_mode == Self::USAGE_CHECKSUM {
+            return Err(fields.error(
+                ParseErrorKind::Unsupported,
+                "John reads no simple string-to-key with a checksum",
+            ));
+        }
+        let (iterations, salt) = if simple {
+            (None, None)
+        } else {
+            (
+                Some(fields.decimal("GPG iterations")?),
+                Some(fields.hex_array("GPG salt")?),
+            )
+        };
+        let [has_modulus, has_order, has_generator] = public_numbers(algorithm, s2k_mode);
+        let mut number = |present: bool, name: &str| {
+            present
+                .then(|| fields.sized_hex(name, Self::MAX_NUMBER))
+                .transpose()
+        };
+        let value = Self {
             algorithm,
-            encrypted_size: number(fields[1].0, fields[1].1, "encrypted size")?,
+            encrypted_size,
             modulus_size,
             encrypted_data,
-            s2k_type: u8::try_from(number(fields[s2k].0, fields[s2k].1, "s2k type")?).map_err(
-                |_| {
-                    parse::error(
-                        ParseErrorKind::InvalidCharacter,
-                        fields[s2k].1,
-                        "invalid s2k type",
-                    )
-                },
-            )?,
-            s2k_mode: u8::try_from(number(fields[s2k + 1].0, fields[s2k + 1].1, "s2k mode")?)
-                .map_err(|_| {
-                    parse::error(
-                        ParseErrorKind::InvalidCharacter,
-                        fields[s2k + 1].1,
-                        "invalid s2k mode",
-                    )
-                })?,
-            s2k_hash: number(fields[s2k + 2].0, fields[s2k + 2].1, "s2k hash")?,
-            cipher: u8::try_from(number(fields[cipher].0, fields[cipher].1, "cipher")?).map_err(
-                |_| {
-                    parse::error(
-                        ParseErrorKind::InvalidCharacter,
-                        fields[cipher].1,
-                        "invalid cipher",
-                    )
-                },
-            )?,
+            s2k_type,
+            s2k_mode,
+            s2k_hash,
+            cipher,
             iv_size,
             iv,
-            iterations: number(fields[tail].0, fields[tail].1, "iterations")?,
-            salt: parse::decode_hex(fields[tail + 1].0, fields[tail + 1].1)?,
-        })
+            iterations,
+            salt,
+            modulus: number(has_modulus, "GPG modulus")?,
+            order: number(has_order, "GPG subgroup order")?,
+            generator: number(has_generator, "GPG generator")?,
+            public_value: number(has_generator, "GPG public value")?,
+        };
+        fields.finish()?;
+        Ok(value)
+    }
+}
+
+/// Whether the modulus, the subgroup order, and the generator with the public
+/// value follow the salt.
+fn public_numbers(algorithm: u8, usage: u8) -> [bool; 3] {
+    if usage != Pgp::USAGE_CHECKSUM {
+        return [false; 3];
+    }
+    match algorithm {
+        RSA => [true, false, false],
+        ELGAMAL => [true, false, true],
+        DSA => [true, true, true],
+        _ => [false; 3],
     }
 }
 
 impl Render for Pgp {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        if self.algorithm == 0 {
-            return format!(
-                "$gpg$*0*{}*{}*{}*{}*{}*{}*{}*{}",
-                self.encrypted_size,
-                crate::format::hex(&self.encrypted_data),
-                self.s2k_type,
-                self.s2k_mode,
-                self.s2k_hash,
-                self.cipher,
-                self.iterations,
-                crate::format::hex(&self.salt)
-            );
+        let mut line = format!("$gpg$*{}*{}", self.algorithm, self.encrypted_size);
+        if self.algorithm != 0 {
+            line += &format!("*{}", self.modulus_size);
         }
-        format!(
-            "$gpg$*{}*{}*{}*{}*{}*{}*{}*{}*{}*{}*{}*{}",
-            self.algorithm,
-            self.encrypted_size,
-            self.modulus_size,
+        line += &format!(
+            "*{}*{}*{}*{}*{}",
             crate::format::hex(&self.encrypted_data),
             self.s2k_type,
             self.s2k_mode,
             self.s2k_hash,
-            self.cipher,
-            self.iv_size,
-            crate::format::hex(&self.iv),
-            self.iterations,
-            crate::format::hex(&self.salt)
-        )
+            self.cipher
+        );
+        if self.algorithm != 0 {
+            line += &format!("*{}*{}", self.iv_size, crate::format::hex(&self.iv));
+        }
+        if let (Some(iterations), Some(salt)) = (self.iterations, self.salt) {
+            line += &format!("*{iterations}*{}", crate::format::hex(salt));
+        }
+        for number in [
+            &self.modulus,
+            &self.order,
+            &self.generator,
+            &self.public_value,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            line += &format!("*{}*{}", number.len(), crate::format::hex(number));
+        }
+        line
     }
 }

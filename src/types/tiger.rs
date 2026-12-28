@@ -1,7 +1,7 @@
 //! Tiger, rendered as a bare hexadecimal digest.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// A single Tiger digest.
 ///
@@ -37,18 +37,9 @@ pub fn tiger_modes(value: &Tiger) -> Vec<crate::Mode> {
 
 impl Parse for Tiger {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let digest = parse::decode_hex(input, 0)?;
-        if !matches!(digest.len(), 16 | 20 | 24) {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                0,
-                "Tiger digests have an unsupported length",
-            ));
-        }
-        Ok(Self { digest })
+        Ok(Self {
+            digest: parse::sized_digest(input, &[("$tiger$", &[24]), ("", &[16, 20, 24])])?,
+        })
     }
 }
 

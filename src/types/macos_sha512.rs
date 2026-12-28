@@ -25,18 +25,19 @@ impl Parse for MacosSha512 {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        if input.len() != 136 {
+        let (hash, base) = parse::strip_tag(input, &["$LION$"]);
+        if hash.len() != 136 {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
-                0,
+                base,
                 "macOS SHA512 hash must be 136 hexadecimal digits",
             ));
         }
-        parse::check_ascii(input, 0, "hash")?;
+        parse::check_ascii(hash, base, "hash")?;
 
         Ok(Self {
-            salt: parse::decode_hex_field::<4>(&input[..8], 0, "salt")?,
-            digest: parse::decode_hex_field::<64>(&input[8..], 8, "digest")?,
+            salt: parse::decode_hex_field::<4>(&hash[..8], base, "salt")?,
+            digest: parse::decode_hex_field::<64>(&hash[8..], base + 8, "digest")?,
         })
     }
 }

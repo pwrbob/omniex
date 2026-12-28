@@ -1,7 +1,8 @@
 //! SAP CODVN F/G hashes, rendered as `<user>$<digest>`.
 
+use super::sap_bcode::split_user;
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// SAP CODVN F/G (PASSCODE) hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -22,7 +23,9 @@ pub struct SapPasscode {
 }
 
 pub fn sap_passcode_modes(value: &SapPasscode) -> Vec<crate::Mode> {
-    let mut modes = if value.digest[12..] == [0; 8] {
+    let mut modes = if value.user.contains('$') {
+        Vec::new()
+    } else if value.digest[12..] == [0; 8] {
         vec![crate::Mode::Hashcat(7801)]
     } else {
         vec![crate::Mode::Hashcat(7800)]
@@ -36,14 +39,7 @@ impl Parse for SapPasscode {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        let (user, rest, rest_offset) = parse::split_once(input, '$', 0)?;
-        if user.is_empty() || user.len() > 40 {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                0,
-                "SAP user names are between 1 and 40 characters",
-            ));
-        }
+        let (user, rest, rest_offset) = split_user(input)?;
         Ok(Self {
             user: user.to_owned(),
             digest: parse::decode_hex_field::<20>(rest, rest_offset, "digest")?,

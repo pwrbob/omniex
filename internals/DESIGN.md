@@ -363,8 +363,8 @@ keyring that starts with public keys and contains secret keys later is still
 recognized. It emits the `pgp` type. For RSA keys the value reports the matching hashcat mode from `17010`, `17020`, `17030`,
 `17040`, and `17050`, selected by string-to-key hash and cipher. ECC keys report
 John's `gpg` format only because hashcat 8.0.0 does not load their two-digit
-public-key algorithm. Simple string-to-key secrets are rejected because their
-serialization omits the salt and iteration count that the current type models.
+public-key algorithm. The extractor rejects simple and salted string-to-key
+secrets, although the type reads both.
 
 ## Scope
 

@@ -1,9 +1,11 @@
-//! John MongoDB hashes, rendered as `$mongodb$<version>$<user>$<digest>`.
+//! MongoDB MONGODB-CR hashes, rendered as `$mongodb$0$<user>$<digest>` for the
+//! stored password hash and `$mongodb$1$<user>$<salt>$<digest>` for a sniffed
+//! login.
 
-use crate::parse;
+use crate::parse::{self, FieldReader};
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
-/// MongoDB hashes in the John serialization.
+/// MongoDB MONGODB-CR hashes, used before SCRAM.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(
     name = "MongoDB legacy",
@@ -12,47 +14,54 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     john = ["MongoDB"]
 )]
 pub struct MongodbJohn {
-    /// Format version
-    #[field(role = other, encoding = decimal)]
-    pub version: u8,
-
-    /// User name
+    /// User name (at most 127 bytes)
     #[field(role = username, encoding = ascii)]
     pub username: String,
+
+    /// 8-byte server nonce (network logins only)
+    #[field(role = salt, encoding = hex)]
+    pub salt: Option<[u8; 8]>,
 
     /// 16-byte digest
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 16],
 }
 
+const TAG: &str = "$mongodb$";
+const MAX_USERNAME: usize = 127;
+
 impl Parse for MongodbJohn {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
+        let mut fields = FieldReader::new(input, TAG, '$')?;
+        let kind: u32 = fields.decimal("MongoDB hash type")?;
+        if kind > 1 {
+            return Err(fields.error(
+                ParseErrorKind::Unsupported,
+                "the MongoDB hash type must be 0 or 1",
+            ));
         }
-        let rest = parse::strip_prefix(input, "$mongodb$", 0)?;
-        let fields = parse::split_fields(rest, '$', 3)?;
-        Ok(Self {
-            version: fields[0].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    9,
-                    "invalid MongoDB version",
-                )
-            })?,
-            username: fields[1].0.to_owned(),
-            digest: parse::decode_hex_field::<16>(fields[2].0, fields[2].1, "digest")?,
-        })
+        let username = fields.text("user name")?;
+        parse::check_text_length(username, fields.offset(), MAX_USERNAME, "user name")?;
+        let value = Self {
+            username: username.to_owned(),
+            salt: (kind == 1).then(|| fields.hex_array("salt")).transpose()?,
+            digest: fields.hex_array("digest")?,
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for MongodbJohn {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!(
-            "$mongodb${}${}${}",
-            self.version,
-            self.username,
-            crate::format::hex(self.digest)
-        )
+        let digest = crate::format::hex(self.digest);
+        match self.salt {
+            None => format!("{TAG}0${}${digest}", self.username),
+            Some(salt) => format!(
+                "{TAG}1${}${}${digest}",
+                self.username,
+                crate::format::hex(salt)
+            ),
+        }
     }
 }

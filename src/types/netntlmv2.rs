@@ -1,6 +1,6 @@
 //! NetNTLMv2, rendered as `user::domain:challenge:nt_proof:blob`.
 
-use crate::parse;
+use crate::parse::{self, FieldReader};
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
 /// NetNTLMv2 challenge-response.
@@ -35,15 +35,18 @@ pub struct NetNtlmV2 {
 }
 
 const LMV2_TAG: &str = "$NETLMv2$";
+const TAG: &str = "$NETNTLMv2$";
 /// An LMv2 response is the NTLMv2 computation over an 8-byte client challenge.
 const LMV2_BLOB: usize = 8;
+/// Blob sizes John's NTLMv2 formats read.
+const JOHN_BLOB: std::ops::RangeInclusive<usize> = 14..=512;
 const MAX_USERNAME: usize = 60;
 const MAX_DOMAIN: usize = 45;
 
 /// LMv2 responses are John's netlmv2; John's NTLMv2 formats need a longer
 /// blob. hashcat reads both, within its user and domain limits. Both tools end
-/// a field at `:`, and John's `$NETLMv2$` identity also ends at `$`, so an
-/// identity holding a separator is not offered to that tool.
+/// a field at `:`, and John also ends the identity at `$`, so an identity
+/// holding a separator is not offered to that tool.
 pub fn netntlmv2_modes(value: &NetNtlmV2) -> Vec<crate::Mode> {
     let mut modes = Vec::new();
     if value.username.len() <= MAX_USERNAME
@@ -53,15 +56,15 @@ pub fn netntlmv2_modes(value: &NetNtlmV2) -> Vec<crate::Mode> {
     {
         modes.extend([crate::Mode::Hashcat(5600), crate::Mode::Hashcat(27100)]);
     }
-    if value.blob.len() == LMV2_BLOB {
-        if !value.identity().contains(['$', ':']) {
+    if !value.identity().contains(['$', ':']) {
+        if value.blob.len() == LMV2_BLOB {
             modes.push(crate::Mode::John("netlmv2"));
+        } else if JOHN_BLOB.contains(&value.blob.len()) {
+            modes.extend([
+                crate::Mode::John("netntlmv2"),
+                crate::Mode::John("ntlmv2-opencl"),
+            ]);
         }
-    } else {
-        modes.extend([
-            crate::Mode::John("netntlmv2"),
-            crate::Mode::John("ntlmv2-opencl"),
-        ]);
     }
     modes
 }
@@ -73,34 +76,47 @@ impl NetNtlmV2 {
     }
 }
 
-fn parse_lmv2(input: &str) -> Result<NetNtlmV2, ParseError> {
-    let rest = &input[LMV2_TAG.len()..];
-    let fields = parse::split_fields(rest, '$', 4)?;
-    let field = |index: usize| (fields[index].0, LMV2_TAG.len() + fields[index].1);
-    let (identity, identity_offset) = field(0);
+/// Parses `<tag><identity>$<challenge>$<proof>$<blob>`, John's form, which
+/// joins the uppercased user name and the domain.
+fn parse_tagged(input: &str, tag: &str) -> Result<NetNtlmV2, ParseError> {
+    let mut fields = FieldReader::new(input, tag, '$')?;
+    let identity = fields.text("identity")?;
     if identity.len() > MAX_USERNAME + MAX_DOMAIN || identity.bytes().any(|byte| byte < 0x20) {
-        return Err(parse::error(
+        return Err(fields.error(
             ParseErrorKind::InvalidLength,
-            identity_offset,
-            "the LMv2 identity is at most 105 printable bytes",
+            "the user name and domain are at most 105 printable bytes",
         ));
     }
     if let Some(colon) = identity.find(':') {
         return Err(parse::error(
             ParseErrorKind::InvalidCharacter,
-            identity_offset + colon,
-            "John splits an LMv2 line at `:`, so the identity cannot contain one",
+            fields.offset() + colon,
+            "John splits the line at `:`, so the user name and domain cannot contain one",
         ));
     }
-    let (challenge, proof, client) = (field(1), field(2), field(3));
-    Ok(NetNtlmV2 {
+    let challenge = fields.hex_array("challenge")?;
+    let nt_proof = fields.hex_array("response")?;
+    let blob = fields.hex("client challenge", *JOHN_BLOB.end())?;
+    let fits = if tag == LMV2_TAG {
+        blob.len() == LMV2_BLOB
+    } else {
+        JOHN_BLOB.contains(&blob.len())
+    };
+    if !fits {
+        return Err(fields.error(
+            ParseErrorKind::InvalidLength,
+            "the client challenge is 8 bytes for LMv2 and 14 to 512 for NTLMv2",
+        ));
+    }
+    let value = NetNtlmV2 {
         username: String::new(),
         domain: identity.to_owned(),
-        challenge: parse::decode_hex_field::<8>(challenge.0, challenge.1, "challenge")?,
-        nt_proof: parse::decode_hex_field::<16>(proof.0, proof.1, "LMv2 response")?,
-        blob: parse::decode_hex_field::<LMV2_BLOB>(client.0, client.1, "client challenge")?
-            .to_vec(),
-    })
+        challenge,
+        nt_proof,
+        blob,
+    };
+    fields.finish()?;
+    Ok(value)
 }
 
 impl Parse for NetNtlmV2 {
@@ -108,8 +124,11 @@ impl Parse for NetNtlmV2 {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        if input.starts_with(LMV2_TAG) {
-            return parse_lmv2(input);
+        if let Some(tag) = [LMV2_TAG, TAG]
+            .into_iter()
+            .find(|tag| input.starts_with(tag))
+        {
+            return parse_tagged(input, tag);
         }
 
         let fields = parse::split_fields(input, ':', 6)?;
@@ -152,9 +171,11 @@ impl Parse for NetNtlmV2 {
 
 impl Render for NetNtlmV2 {
     fn render_value(&self, opts: &RenderOptions) -> String {
-        if opts.tool == crate::Tool::John && self.blob.len() == LMV2_BLOB {
+        let lmv2 = self.blob.len() == LMV2_BLOB;
+        if opts.tool == crate::Tool::John && (lmv2 || self.username.is_empty()) {
+            let tag = if lmv2 { LMV2_TAG } else { TAG };
             return format!(
-                "{LMV2_TAG}{}${}${}${}",
+                "{tag}{}${}${}${}",
                 self.identity(),
                 crate::format::hex(self.challenge),
                 crate::format::hex(self.nt_proof),

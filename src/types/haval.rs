@@ -1,7 +1,7 @@
 //! HAVAL, rendered as a bare hexadecimal digest.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// A single HAVAL digest.
 ///
@@ -50,18 +50,12 @@ pub fn haval_modes(value: &Haval) -> Vec<crate::Mode> {
 
 impl Parse for Haval {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let digest = parse::decode_hex(input, 0)?;
-        if !matches!(digest.len(), 16 | 20 | 24 | 28 | 32) {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                0,
-                "HAVAL digests are 16, 20, 24, 28, or 32 bytes",
-            ));
-        }
-        Ok(Self { digest })
+        Ok(Self {
+            digest: parse::sized_digest(
+                input,
+                &[("$haval$", &[16, 32]), ("", &[16, 20, 24, 28, 32])],
+            )?,
+        })
     }
 }
 

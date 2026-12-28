@@ -30,7 +30,10 @@ impl Parse for PostgresCramMd5 {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        let rest = parse::strip_prefix(input, "$postgres$", 0)?;
+        let (tag, rest) = match input.strip_prefix("$postgre$") {
+            Some(rest) => ("$postgre$", rest),
+            None => ("$postgres$", parse::strip_prefix(input, "$postgres$", 0)?),
+        };
         let fields = parse::split_fields(rest, '*', 3)?;
         let (username, _) = fields[0];
         let (salt, _) = fields[1];
@@ -38,7 +41,7 @@ impl Parse for PostgresCramMd5 {
         Ok(Self {
             username: username.to_owned(),
             salt: salt.to_owned(),
-            digest: parse::decode_hex_field::<16>(digest, 10 + digest_offset, "digest")?,
+            digest: parse::decode_hex_field::<16>(digest, tag.len() + digest_offset, "digest")?,
         })
     }
 }

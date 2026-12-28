@@ -19,12 +19,13 @@ pub struct Md5 {
 
 impl Parse for Md5 {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
+        if let Some(digest) = input.strip_prefix("{MD5}") {
+            return Ok(Self {
+                digest: parse::decode_base64_field(digest, 5, "digest")?,
+            });
         }
-
         Ok(Self {
-            digest: parse::decode_hex_field::<16>(input, 0, "digest")?,
+            digest: parse::tagged_digest(input, &["$dynamic_0$", "$dynamic_29$"])?,
         })
     }
 }

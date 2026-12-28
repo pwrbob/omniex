@@ -32,3 +32,19 @@ pub fn rounds_crypt(tag: &str, rounds: Option<u32>, salt: &str, digest: &str) ->
         None => format!("{tag}{salt}${digest}"),
     }
 }
+
+/// Formats John's `$dynamic_<number>$<digest>$<salt>`, with a salt that could
+/// be misread written as `HEX$` and hexadecimal digits.
+#[must_use]
+pub fn dynamic_line(number: u32, digest: &str, salt: &[u8]) -> String {
+    let plain = salt
+        .iter()
+        .all(|byte| byte.is_ascii_graphic() && !matches!(byte, b'$' | b':'));
+    if plain {
+        return format!(
+            "$dynamic_{number}${digest}${}",
+            String::from_utf8_lossy(salt)
+        );
+    }
+    format!("$dynamic_{number}${digest}$HEX${}", hex(salt))
+}

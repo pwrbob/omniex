@@ -64,7 +64,10 @@ fn every_type_describes_every_field() {
         ("lm", &["digest"]),
         ("oracle-h", &["digest", "username"]),
         ("bcrypt", &["prefix", "cost", "salt", "digest"]),
-        ("sunmd5", &["rounds", "salt", "digest"]),
+        (
+            "sunmd5",
+            &["prefix", "rounds", "salt", "closed_salt", "digest"],
+        ),
         ("mediawiki-b", &["salt", "digest"]),
         ("md5-two-salts", &["digest", "salt1", "salt2"]),
         ("iscsi-chap", &["digest", "challenge", "chap_id"]),
@@ -94,7 +97,7 @@ fn every_type_describes_every_field() {
         ("samsung-android", &["digest", "salt"]),
         ("ripemd", &["digest"]),
         ("whirlpool", &["digest"]),
-        ("gost", &["digest"]),
+        ("gost", &["sbox", "digest"]),
         ("cram-md5", &["challenge", "user", "digest"]),
         ("ipmi2-rakp-sha1", &["salt", "digest"]),
         ("ipmi2-rakp-md5", &["digest", "salt"]),
@@ -131,7 +134,10 @@ fn every_type_describes_every_field() {
                 !entry.field.description.is_empty(),
                 "`{slug}` field `{name}` has no description"
             );
-            assert!(!entry.value.is_empty(), "`{slug}` field `{name}` is empty");
+            assert!(
+                !entry.value.is_empty() || entry.field.ty.starts_with("Option"),
+                "`{slug}` field `{name}` is empty"
+            );
         }
     }
 }
@@ -519,8 +525,8 @@ fn invalid_inputs_return_stable_error_kinds() {
         ),
         (
             "cisco-asa".into(),
-            "YjDBNr.A0AN7DA8s:abcd".into(),
-            ParseErrorKind::InvalidCharacter,
+            "YjDBNr.A0AN7DA8s:abcde".into(),
+            ParseErrorKind::InvalidLength,
         ),
         (
             "phps".into(),
@@ -530,7 +536,7 @@ fn invalid_inputs_return_stable_error_kinds() {
         (
             "phps".into(),
             "$PHPS$abc$00".into(),
-            ParseErrorKind::InvalidCharacter,
+            ParseErrorKind::InvalidLength,
         ),
         (
             "wpa-pmkid".into(),
@@ -587,7 +593,7 @@ fn invalid_inputs_return_stable_error_kinds() {
         (
             "mediawiki-b".into(),
             "$B$abc$00".into(),
-            ParseErrorKind::InvalidCharacter,
+            ParseErrorKind::InvalidLength,
         ),
         (
             "md5-two-salts".into(),
@@ -1716,7 +1722,7 @@ fn structured_fields_are_decoded_not_kept_as_whole_strings() {
         &opts,
     )
     .unwrap();
-    assert_eq!(phps.salt, "30353031383437363132");
+    assert_eq!(phps.salt, b"0501847612");
 }
 
 #[test]
@@ -1744,35 +1750,6 @@ fn render_is_stable_across_repeated_round_trips() {
         }
     }
 }
-
-/// Types whose parsers still take a `+`. Temporary: they are being reworked
-/// separately, and the list must become empty.
-const LOOSE_NUMBERS: &[&str] = &[
-    "adobe-aem-sha256-salt",
-    "adobe-aem-sha512-salt",
-    "andotp",
-    "axcrypt1",
-    "axcrypt2",
-    "bcrypt",
-    "bcrypt-md5",
-    "bcrypt-sha1",
-    "bcrypt-sha512",
-    "chap",
-    "dcc2",
-    "ecryptfs",
-    "lastpass",
-    "lastpass-legacy",
-    "md5crypt",
-    "mongodb-legacy",
-    "pgp",
-    "skey",
-    "sspr-md5",
-    "sspr-sha1",
-    "sspr-sha1-salt",
-    "sspr-sha256-salt",
-    "sspr-sha512-salt",
-    "sunmd5",
-];
 
 /// Lines with numbers that the conformance vectors leave out.
 fn lines_with_optional_numbers() -> Vec<(&'static str, String)> {
@@ -1848,7 +1825,6 @@ fn numbers_never_accept_a_plus_sign() {
                 (format!("{head}0{rest}"), format!("{head}+{rest}")),
             ] {
                 match registry::parse(descriptor, &signed, &ParseOptions::default()) {
-                    Ok(_) if LOOSE_NUMBERS.contains(&slug) => {}
                     Ok(_) if fields(&plain) == fields(&signed) => {
                         loose.insert((slug, start));
                     }
@@ -2542,9 +2518,9 @@ fn mschapv2_separates_the_domain_and_challenges() {
     let value = parse(&format!("LAB\\alice:::{tail}")).expect("parses");
     assert_eq!(value.domain.as_deref(), Some("LAB"));
     assert_eq!(value.username, "alice");
-    assert_eq!(value.server_challenge[..2], [0xd0, 0x70]);
+    assert_eq!(value.server_challenge.unwrap()[..2], [0xd0, 0x70]);
     assert_eq!(value.nt_response[..2], [0x33, 0xc8]);
-    assert_eq!(value.peer_challenge[..2], [0x35, 0x45]);
+    assert_eq!(value.peer_challenge.unwrap()[..2], [0x35, 0x45]);
 
     for account in ["alice", "LAB\\alice", "\\alice", "LAB\\a\\b"] {
         let line = format!("{account}:::{tail}");
@@ -3117,6 +3093,63 @@ fn kerberos_etype_23_accounts_are_optional_where_the_tools_allow() {
         let value = registry::parse(tgs, &line, &ParseOptions::default()).unwrap();
         assert_eq!(value.render(&RenderOptions::default()).unwrap(), line);
         assert_eq!(value.render(&john).unwrap(), line);
+    }
+}
+
+#[test]
+fn krb5tgs23_reads_accounts_that_are_not_three_fields() {
+    let john = RenderOptions {
+        tool: omniex::Tool::John,
+        ..RenderOptions::default()
+    };
+    let tail = format!("${}${}", "0a".repeat(16), "0b".repeat(48));
+    let parse = |line: &str| omniex::types::Krb5Tgs23::parse(line, &ParseOptions::default());
+    for (account, username, realm, spn) in [
+        (
+            "sql/host.example.org/65498",
+            None,
+            None,
+            "sql/host.example.org/65498",
+        ),
+        ("EXAMPLE/HOST$", None, None, "EXAMPLE/HOST$"),
+        (
+            "user$REALM$sql/host",
+            Some("user"),
+            Some("REALM"),
+            "sql/host",
+        ),
+        ("user$$sql/host", Some("user"), Some(""), "sql/host"),
+        (
+            "HOST$$REALM$sql/host",
+            Some("HOST$"),
+            Some("REALM"),
+            "sql/host",
+        ),
+        (
+            "HOST$$REALM$REALM/HOST$",
+            Some("HOST$"),
+            Some("REALM"),
+            "REALM/HOST$",
+        ),
+    ] {
+        let line = format!("$krb5tgs$23$*{account}*{tail}");
+        let value = parse(&line).unwrap();
+        assert_eq!(value.username.as_deref(), username, "{account}");
+        assert_eq!(value.realm.as_deref(), realm, "{account}");
+        assert_eq!(value.spn.as_deref(), Some(spn), "{account}");
+        assert_eq!(
+            value.modes(),
+            [
+                Mode::Hashcat(13100),
+                Mode::Hashcat(35300),
+                Mode::John("krb5tgs")
+            ]
+        );
+        assert_eq!(value.render(&RenderOptions::default()).unwrap(), line);
+        assert_eq!(value.render(&john).unwrap(), line);
+    }
+    for account in ["*sql/host", "*sql/host*x", "*sql*host*"] {
+        assert!(parse(&format!("$krb5tgs$23${account}{tail}")).is_err());
     }
 }
 
@@ -4186,6 +4219,18 @@ fn typed_john_formats_check_their_fields() {
         ("leet", format!("salt${}", hex(64)), vec![format!("${}", hex(64)), format!("salt${}", hex(63)), format!("sssssssssssssssssssssssssssssssss${}", hex(64))]),
         ("net-ah", format!("$net-ah$0${}${}", hex(64), hex(12)), vec![format!("$net-ah$1${}${}", hex(64), hex(12)), format!("$net-ah$0${}${}", hex(1501), hex(12)), format!("$net-ah$0${}${}", hex(64), hex(16))]),
         ("net-sha1", format!("$netsha1${}${}", hex(32), hex(20)), vec![format!("$netsha1${}${}", hex(1501), hex(20)), format!("$netsha1${}${}", hex(32), hex(16))]),
+        ("mongodb-legacy", format!("$mongodb$1$sa${}${}", hex(8), hex(16)), vec![format!("$mongodb$0$sa${}${}", hex(8), hex(16)), format!("$mongodb$1$sa${}", hex(16)), format!("$mongodb$9$sa${}", hex(16)), format!("$mongodb$+0$sa${}", hex(16)), format!("$mongodb$1$sa${}${}", hex(7), hex(16)), format!("$mongodb$0${}${}", "u".repeat(128), hex(16)), format!("$mongodb$0$sa${}$", hex(16))]),
+        ("andotp", format!("$andotp$0*{}*{}*{}", hex(12), hex(2), hex(16)), vec![format!("$andotp$1*{}*{}*{}", hex(12), hex(2), hex(16)), format!("$andotp$0*{}*{}*{}", hex(11), hex(2), hex(16)), format!("$andotp$0*{}*{}*{}", hex(12), hex(1), hex(16)), format!("$andotp$0*{}*{}*{}", hex(12), hex(2), hex(15))]),
+        ("chap", format!("$chap$2*{}*{}", hex(128), hex(16)), vec![format!("$chap$2*{}*{}", hex(129), hex(16)), format!("$chap$256*{}*{}", hex(16), hex(16)), format!("$chap$2*{}*{}", hex(16), hex(15))]),
+        ("axcrypt1", format!("$axcrypt$*1*20000*{}*{}*{}", hex(16), hex(24), hex(6)), vec![format!("$axcrypt$*2*20000*{}*{}", hex(16), hex(24)), format!("$axcrypt$*1*0*{}*{}", hex(16), hex(24)), format!("$axcrypt$*1*20000*{}*{}", hex(16), hex(23)), format!("$axcrypt$*1*20000*{}*{}*", hex(16), hex(24)), format!("$axcrypt$*1*20000*{}*{}*0a*0a", hex(16), hex(24))]),
+        ("ecryptfs", format!("$ecryptfs$0$1${}${}", hex(8), hex(8)), vec![format!("$ecryptfs$1$1${}${}", hex(8), hex(8)), format!("$ecryptfs$0$0${}${}", hex(8), hex(8)), format!("$ecryptfs$0${}", hex(7)), format!("$ecryptfs$0$1${}", hex(8)), format!("$ecryptfs$0$1${}${}$", hex(8), hex(8))]),
+        ("skey", "sha1 0042 luky451002  d4f0b50e17b29310".to_owned(), vec!["sha2 0042 luky451002  d4f0b50e17b29310".to_owned(), "sha1 luky451002  d4f0b50e17b29310".to_owned(), "+042 luky451002  d4f0b50e17b29310".to_owned(), "0042 luky451002  d4f0b50e17b293".to_owned(), "0042 luky451002  d4f0b50e17b29310 x".to_owned(), format!("0042 {}  d4f0b50e17b29310", "s".repeat(33))]),
+        ("qnx-md5", format!("@m,98@{}@abcd1234", hex(16)), vec![format!("@m98@{}@abcd1234", hex(16)), format!("@m,@{}@abcd1234", hex(16)), format!("@m,0@{}@abcd1234", hex(16)), format!("@s@{}@abcd1234", hex(16)), format!("@m@{}@", hex(16)), format!("@m@{}@{}", hex(16), hex(17)), format!("@m@{}@xyz", hex(16))]),
+        ("qnx-sha256", format!("@s,98@{}@abcd1234", hex(32)), vec![format!("@s@{}@abcd1234", hex(31))]),
+        ("qnx-sha512", format!("@S,98@{}@abcd1234", hex(64)), vec![format!("@S@{}@abcd1234", hex(63))]),
+        ("iterated-sha256", format!("$sisha256$1${}", hex(36)), vec![format!("$sisha256$0${}", hex(36)), format!("$sisha256$1048577${}", hex(36)), format!("$sisha256$1${}", hex(31)), format!("$sisha256$1${}", hex(97)), hex(63)]),
+        ("pgp", format!("$gpg$*1*1*8*00*3*255*2*3*8*{}*65536*{}*256*{}", hex(8), hex(8), hex(256)), vec![format!("$gpg$*1*1*8*00*3*255*2*3*8*{}*65536*{}", hex(8), hex(8)), format!("$gpg$*1*1*8*00*3*254*2*3*8*{}*65536*{}*1*0a", hex(8), hex(8)), format!("$gpg$*1*1*8*00*3*255*2*3*8*{}*65536*{}*513*{}", hex(8), hex(8), hex(513)), format!("$gpg$*17*1*8*00*1*255*2*3*8*{}*0*{}*1*0a*1*0a*1*0a", hex(8), hex(8)), format!("$gpg$*1*1*8*00*0*255*2*3*8*{}", hex(8)), format!("$gpg$*1*1*8*00*0*254*2*3*8*{}*0*{}", hex(8), hex(8))]),
+        ("crc32c", "$crc32c$00000000.98a61e94".to_owned(), vec!["$crc32c$00000000:98a61e94".to_owned(), "$crc32c$000000.98a61e94".to_owned()]),
         ("ospf-md5", format!("$netmd5${}${}", hex(44), hex(16)), vec![format!("$netmd5${}${}", hex(44), hex(20)), format!("$netmd5${}", hex(44))]),
         ("nk", format!("$nk$*{}*#1{}", hex(20), hex(16)), vec![format!("$nk$*{}*#1{}", hex(19), hex(16)), format!("$nk$*{}*1{}", hex(20), hex(16)), format!("$nk$*{}*#g{}", hex(20), hex(16)), format!("$nk$*{}*#1{}", hex(20), hex(15))]),
         ("o3logon", "$o3logon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), vec!["$o3logon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o3logon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o3logon$scott$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned(), "$o3logon$uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A$0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A".to_owned()]),
@@ -4622,6 +4667,502 @@ fn ospf_md5_packets_over_256_bytes_are_for_john_only() {
     };
     assert_eq!(modes(256), [Mode::Hashcat(40001), Mode::John("net-md5")]);
     assert_eq!(modes(257), [Mode::John("net-md5")]);
+}
+
+#[test]
+fn ospf_md5_tag_is_optional() {
+    let slugs = |line: &str| {
+        registry::identify(line, &ParseOptions::default())
+            .iter()
+            .map(|found| found.descriptor.slug)
+            .collect::<Vec<_>>()
+    };
+    let digest = "1e372a8a233c6556253a0909bc3dcce6";
+    let rip = "02020000ffff0003002c01145267d48d000000000000000000020000ac100100ffffff000000000000000001ffff0001";
+    let ospf =
+        "0201002cac1001010000000000000002000001105267ff8fffffff00000a0201000000280000000000000000";
+    for packet in [rip, ospf] {
+        let line = format!("{packet}${digest}");
+        assert_eq!(slugs(&line), ["ospf-md5"]);
+        let value = omniex::types::OspfMd5::parse(&line, &ParseOptions::default()).unwrap();
+        let tagged = format!("$netmd5${line}");
+        assert_eq!(value.render(&RenderOptions::default()).unwrap(), tagged);
+        assert_eq!(
+            omniex::types::OspfMd5::parse(&tagged, &ParseOptions::default()).unwrap(),
+            value
+        );
+    }
+    for line in [
+        format!("abcd${digest}"),
+        format!("{}${digest}", ospf.replace("0002000001", "0001000001")),
+        format!("{rip}${}", &digest[2..]),
+        format!("{rip}{}${digest}", "00".repeat(1500)),
+        format!("{rip}${digest}$"),
+    ] {
+        assert!(omniex::types::OspfMd5::parse(&line, &ParseOptions::default()).is_err());
+    }
+}
+
+#[test]
+fn johns_digest_tags_name_the_type() {
+    let john = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    for (tag, bytes, slug) in [
+        ("$MD4$", 16, "md4"),
+        ("$NT$", 16, "ntlm"),
+        ("$dynamic_0$", 16, "md5"),
+        ("$dynamic_29$", 16, "md5"),
+        ("$dynamic_26$", 20, "sha1"),
+        ("$SHA224$", 28, "sha224"),
+        ("$SHA256$", 32, "sha256"),
+        ("$SHA384$", 48, "sha384"),
+        ("$SHA512$", 64, "sha512"),
+        ("$raw-sm3$", 32, "sm3"),
+        ("$panama$", 32, "panama"),
+        ("$whirlpool$", 64, "whirlpool"),
+        ("$ripemd$", 16, "ripemd"),
+        ("$ripemd$", 20, "ripemd"),
+        ("$haval$", 16, "haval"),
+        ("$haval$", 32, "haval"),
+        ("$tiger$", 24, "tiger"),
+        ("$keccak256$", 32, "keccak"),
+        ("$keccak$", 64, "keccak"),
+        ("$stribog256$", 32, "streebog"),
+        ("$stribog512$", 64, "streebog"),
+        ("$gost$", 32, "gost"),
+        ("$gost-cp$", 32, "gost"),
+        ("$LION$", 68, "macos-sha512"),
+    ] {
+        let found = registry::identify(&format!("{tag}{}", hex(bytes)), &ParseOptions::default());
+        assert_eq!(found.len(), 1, "{tag}");
+        assert_eq!(found[0].descriptor.slug, slug, "{tag}");
+        let rendered = found[0].value.render(&RenderOptions::default()).unwrap();
+        assert_eq!(rendered, hex(bytes), "{tag}");
+        if slug != "gost" {
+            assert_eq!(found[0].value.render(&john).unwrap(), hex(bytes), "{tag}");
+        }
+        for wrong in [hex(bytes - 1), hex(bytes + 8), format!("{}x", hex(bytes))] {
+            let descriptor = registry::by_slug(slug).unwrap();
+            let line = format!("{tag}{wrong}");
+            assert!(
+                registry::parse(descriptor, &line, &ParseOptions::default()).is_err(),
+                "{line}"
+            );
+        }
+    }
+    for (line, slug) in [
+        ("{MD4}2zRtaR16zE3CYl2xn54/Ug==", "md4"),
+        ("{MD5}CY9rzUYh03PK3k6DJie09g==", "md5"),
+    ] {
+        let found = registry::identify(line, &ParseOptions::default());
+        assert_eq!(found.len(), 1, "{line}");
+        assert_eq!(found[0].descriptor.slug, slug);
+    }
+}
+
+#[test]
+fn gost_tag_selects_the_sbox() {
+    use omniex::types::{Gost, GostSbox};
+    let john = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    let digest = "0a".repeat(32);
+    for (tag, sbox, hashcat) in [
+        ("", None, &[6900, 40088][..]),
+        ("$gost$", Some(GostSbox::Test), &[6900]),
+        ("$gost-cp$", Some(GostSbox::CryptoPro), &[40088]),
+    ] {
+        let line = format!("{tag}{digest}");
+        let value = Gost::parse(&line, &ParseOptions::default()).unwrap();
+        assert_eq!(value.sbox, sbox);
+        let mut modes = value.modes();
+        assert_eq!(modes.pop(), Some(Mode::John("gost")));
+        assert_eq!(
+            modes,
+            hashcat
+                .iter()
+                .copied()
+                .map(Mode::Hashcat)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(value.render(&john).unwrap(), line);
+        assert_eq!(value.render(&RenderOptions::default()).unwrap(), digest);
+    }
+}
+
+/// Reads each line, checks that no type but `slug` takes it, and compares the
+/// lines written for hashcat and John with the expected ones.
+fn assert_converts(cases: &[(&str, &str, Option<&str>, Option<&str>)]) {
+    let render = |value: &dyn omniex::HashValue, tool| {
+        value
+            .render(&RenderOptions {
+                tool,
+                ..RenderOptions::default()
+            })
+            .ok()
+    };
+    for (slug, line, hashcat, john) in cases {
+        let found = registry::identify(line, &ParseOptions::default());
+        let slugs = found
+            .iter()
+            .map(|found| found.descriptor.slug)
+            .collect::<Vec<_>>();
+        assert_eq!(slugs, [*slug], "{line}");
+        let value = found[0].value.as_ref();
+        assert_eq!(render(value, Tool::Hashcat).as_deref(), *hashcat, "{line}");
+        assert_eq!(render(value, Tool::John).as_deref(), *john, "{line}");
+    }
+}
+
+#[test]
+fn johns_line_forms_convert() {
+    assert_converts(&[
+        (
+            "as400-ssha1",
+            "$dynamic_1590$CDF4063E283B51EDB7B9A8E6E542042000BD9AE9$HEX$0051005300450043004F00460052002000200020",
+            Some("$as400$ssha1$*QSECOFR*CDF4063E283B51EDB7B9A8E6E542042000BD9AE9"),
+            Some("$as400ssha1$CDF4063E283B51EDB7B9A8E6E542042000BD9AE9$QSECOFR"),
+        ),
+        (
+            "cisco-asa",
+            "$dynamic_20$h3mJrcH0901pqX/m$alex",
+            Some("h3mJrcH0901pqX/m:alex"),
+            Some("$dynamic_20$h3mJrcH0901pqX/m$alex"),
+        ),
+        (
+            "crc32c",
+            "$crc32c$00000000.98a61e94",
+            Some("98a61e94:00000000"),
+            Some("$crc32c$00000000.98a61e94"),
+        ),
+        (
+            "sha256crypt",
+            "$5$kc7lRD1fpYg0g.IP.ThisShouldBeTruncated.$d7CMTcEqJyTXyeq8hTdu/jB/I6DGkoo62NXbHIR7S43",
+            Some("$5$kc7lRD1fpYg0g.IP$d7CMTcEqJyTXyeq8hTdu/jB/I6DGkoo62NXbHIR7S43"),
+            Some("$5$kc7lRD1fpYg0g.IP$d7CMTcEqJyTXyeq8hTdu/jB/I6DGkoo62NXbHIR7S43"),
+        ),
+        (
+            "ecryptfs",
+            "$ecryptfs$0$92dc3db8feaf1676",
+            Some("$ecryptfs$0$1$0011223344556677$92dc3db8feaf1676"),
+            Some("$ecryptfs$0$1$0011223344556677$92dc3db8feaf1676"),
+        ),
+        (
+            "formspring",
+            "$dynamic_61$2a4fa0bf8c6a01dd625d3141746451ba51e07f99dc9143f1e25a37f65cb02eb4$RA",
+            None,
+            Some("2a4fa0bf8c6a01dd625d3141746451ba51e07f99dc9143f1e25a37f65cb02eb4$RA"),
+        ),
+        (
+            "mediawiki-b",
+            "$dynamic_9$de2874e33da25313d808d2a8cbf31485$113-",
+            Some("$B$113$de2874e33da25313d808d2a8cbf31485"),
+            Some("$B$113$de2874e33da25313d808d2a8cbf31485"),
+        ),
+        (
+            "mschapv2",
+            "$MSCHAPv2$4c092fd3fd98236502e8591100046326$b912ce522524d33123a982cf330a57f8e953fa7974042b5d$6a4915d0ce61d42be533640a75391925$1111",
+            None,
+            Some(
+                "1111:::4c092fd3fd98236502e8591100046326:b912ce522524d33123a982cf330a57f8e953fa7974042b5d:6a4915d0ce61d42be533640a75391925",
+            ),
+        ),
+        (
+            "mschapv2",
+            "$MSCHAPv2$8710da60ebfc4cab$c4e3bb55904c966927ee68e5f1472e1f5d8ec165713b5360$$",
+            None,
+            Some("$MSCHAPv2$8710da60ebfc4cab$c4e3bb55904c966927ee68e5f1472e1f5d8ec165713b5360$$"),
+        ),
+        (
+            "netntlmv1",
+            "$NETNTLM$1122334455667788$BFCCAF26128EC95F9999C9792F49434267A1D9B0EF89BFFB",
+            Some("::::bfccaf26128ec95f9999c9792f49434267a1d9b0ef89bffb:1122334455667788"),
+            Some("::::bfccaf26128ec95f9999c9792f49434267a1d9b0ef89bffb:1122334455667788"),
+        ),
+        (
+            "netntlmv1",
+            "$NETNTLM$c75c20bff9baa71f4765f360625700b0$81f5ecd8a77fe819f7f6689a08a27ac705fc2e1bb00cecb2",
+            Some(
+                ":::4765f360625700b000000000000000000000000000000000:81f5ecd8a77fe819f7f6689a08a27ac705fc2e1bb00cecb2:c75c20bff9baa71f",
+            ),
+            Some(
+                ":::4765f360625700b000000000000000000000000000000000:81f5ecd8a77fe819f7f6689a08a27ac705fc2e1bb00cecb2:c75c20bff9baa71f",
+            ),
+        ),
+        (
+            "netntlmv1",
+            "$NETLM$1122334455667788$16A7FDFE0CA109B937BFFB041F0E5B2D8B94A97D3FCA1A18",
+            None,
+            Some(":::16a7fdfe0ca109b937bffb041f0e5b2d8b94a97d3fca1a18::1122334455667788"),
+        ),
+        (
+            "netntlmv1",
+            "$NETHALFLM$1122334455667788$6E1EC36D3417CE9E09A4424309F116C4C991948DAEB4ADAD",
+            None,
+            Some(":::6e1ec36d3417ce9e09a4424309f116c4c991948daeb4adad::1122334455667788"),
+        ),
+        (
+            "osc",
+            "$dynamic_4$05de5c963ee6234dc7d52f7589a1922b$HEX$2020",
+            None,
+            Some("$OSC$2020$05de5c963ee6234dc7d52f7589a1922b"),
+        ),
+        (
+            "phps",
+            "$dynamic_6$ad14afbbf0e16d4ad8c8985263a3d051$HEX$247824",
+            Some("$PHPS$247824$ad14afbbf0e16d4ad8c8985263a3d051"),
+            Some("$PHPS$247824$ad14afbbf0e16d4ad8c8985263a3d051"),
+        ),
+        (
+            "phps",
+            "$dynamic_6$ad14afbbf0e16d4ad8c8985263a3d051$$x$",
+            Some("$PHPS$247824$ad14afbbf0e16d4ad8c8985263a3d051"),
+            Some("$PHPS$247824$ad14afbbf0e16d4ad8c8985263a3d051"),
+        ),
+        (
+            "cisco-pix",
+            "$dynamic_19$2KFQnbNIdI.2KYOU",
+            Some("2KFQnbNIdI.2KYOU"),
+            Some("2KFQnbNIdI.2KYOU"),
+        ),
+        (
+            "postgres-cram-md5",
+            "$postgre$postgres*684697c8*bf2a64f35feba7bf1b633d60393c1356",
+            Some("$postgres$postgres*684697c8*bf2a64f35feba7bf1b633d60393c1356"),
+            Some("$postgres$postgres*684697c8*bf2a64f35feba7bf1b633d60393c1356"),
+        ),
+        (
+            "sap-bcode",
+            "DOLLAR$$$---$C3413C498C48EB67",
+            None,
+            Some("DOLLAR$$$---$C3413C498C48EB67"),
+        ),
+        (
+            "sap-passcode",
+            "DOLLAR$$$---$E0180FD4542D8B6715E7D0D9EDE7E2D2E40C3D4D",
+            None,
+            Some("DOLLAR$$$---$E0180FD4542D8B6715E7D0D9EDE7E2D2E40C3D4D"),
+        ),
+        (
+            "md5crypt",
+            "$1$$qRPK7m23GJusamGpoGLby/",
+            Some("$1$$qRPK7m23GJusamGpoGLby/"),
+            Some("$1$$qRPK7m23GJusamGpoGLby/"),
+        ),
+        (
+            "bcrypt",
+            "$2x$05$/OK.fbVrR/bpIqNJ5ianF.CE5elHaaO4EbggVDjb8P19RukzXSM3e",
+            Some("$2x$05$/OK.fbVrR/bpIqNJ5ianF.CE5elHaaO4EbggVDjb8P19RukzXSM3e"),
+            Some("$2x$05$/OK.fbVrR/bpIqNJ5ianF.CE5elHaaO4EbggVDjb8P19RukzXSM3e"),
+        ),
+        (
+            "sunmd5",
+            "$md5$rounds=904$Vc3VgyFx44iS8.Yu$Scf90iLWN6O6mT9TA06NK/",
+            Some("$md5$rounds=904$Vc3VgyFx44iS8.Yu$Scf90iLWN6O6mT9TA06NK/"),
+            Some("$md5$rounds=904$Vc3VgyFx44iS8.Yu$Scf90iLWN6O6mT9TA06NK/"),
+        ),
+        (
+            "cisco-ios4",
+            "$cisco4$LcV6aBcc/53FoCJjXQMd7rBUDEpeevrK8V5jQVoJEhU",
+            Some("LcV6aBcc/53FoCJjXQMd7rBUDEpeevrK8V5jQVoJEhU"),
+            Some("$cisco4$LcV6aBcc/53FoCJjXQMd7rBUDEpeevrK8V5jQVoJEhU"),
+        ),
+    ]);
+}
+
+#[test]
+fn john_dynamic_spellings_are_checked() {
+    let digest = "0a".repeat(16);
+    for (slug, line) in [
+        ("osc", format!("$dynamic_4${digest}$abc")),
+        ("osc", format!("$dynamic_4${digest}")),
+        ("phps", format!("$dynamic_6${digest}$HEX$2")),
+        ("phps", format!("$dynamic_6${digest}$")),
+        ("mediawiki-b", format!("$dynamic_9${digest}$113")),
+        ("mediawiki-b", format!("$dynamic_9${digest}$-")),
+        ("cisco-pix", "$dynamic_19$2KFQnbNIdI.2KYO".to_owned()),
+        (
+            "cisco-asa",
+            "$dynamic_20$h3mJrcH0901pqX/m$alexis".to_owned(),
+        ),
+        ("cisco-asa", "$dynamic_20$0123456789abcdef$alex".to_owned()),
+        ("formspring", format!("$dynamic_61${digest}$RA")),
+        (
+            "as400-ssha1",
+            format!("$dynamic_1590${}$HEX$0051", "0a".repeat(20)),
+        ),
+        (
+            "as400-ssha1",
+            format!("$dynamic_1590${}$QSECOFR   ", "0a".repeat(20)),
+        ),
+        ("md5", format!("$dynamic_1${digest}")),
+        ("sha1", format!("$dynamic_0${digest}00000000")),
+    ] {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        assert!(
+            registry::parse(descriptor, &line, &ParseOptions::default()).is_err(),
+            "`{slug}` accepted `{line}`"
+        );
+    }
+    let value =
+        omniex::types::CiscoAsa::parse("h3mJrcH0901pqX/m:$a", &ParseOptions::default()).unwrap();
+    let john = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    let line = value.render(&john).unwrap();
+    assert_eq!(line, "$dynamic_20$h3mJrcH0901pqX/m$HEX$2461");
+    assert_eq!(
+        omniex::types::CiscoAsa::parse(&line, &ParseOptions::default()).unwrap(),
+        value
+    );
+}
+
+#[test]
+fn sunmd5_keeps_the_hashed_prefix() {
+    use omniex::types::SunMd5;
+    let digest = "Scf90iLWN6O6mT9TA06NK/";
+    let both = vec![Mode::Hashcat(3300), Mode::John("SunMD5")];
+    for (salt, modes) in [
+        ("$md5$rounds=904$Vc3VgyFx44iS8.Yu", both.clone()),
+        ("$md5$rounds=904$Vc3VgyFx44iS8.Yu$", both.clone()),
+        ("$md5,rounds=904$salt", both.clone()),
+        ("$md5,rounds=904$salt$", both.clone()),
+        ("$md5$salt", both.clone()),
+        ("$md5$", vec![Mode::John("SunMD5")]),
+        ("$md5,rounds=1000000$salt$", vec![Mode::Hashcat(3300)]),
+    ] {
+        let line = format!("{salt}${digest}");
+        let value = SunMd5::parse(&line, &ParseOptions::default()).unwrap();
+        assert_eq!(value.modes(), modes, "{line}");
+        assert_eq!(value.render_value(&RenderOptions::default()), line);
+    }
+    for salt in [
+        "$md5,salt",
+        "$md5,rounds=$salt",
+        "$md5,rounds=0904$salt",
+        "$md5,rounds=+904$salt",
+        "$md5,rounds=10000000$salt",
+        "$md5$Vc3VgyFx44iS8.Yu0",
+        "$md5$sa:lt",
+        "$md5$salt$$",
+    ] {
+        let line = format!("{salt}${digest}");
+        assert!(
+            SunMd5::parse(&line, &ParseOptions::default()).is_err(),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn johns_challenge_response_lines_are_checked() {
+    let (chal, nt, md) = ("1122334455667788", "0a".repeat(24), "0b".repeat(16));
+    let user = "u".repeat(105);
+    let ess = format!("{chal}{}", "00".repeat(16));
+    for (slug, valid, invalid) in [
+        (
+            "netntlmv1",
+            format!("$NETNTLM${chal}${nt}"),
+            vec![
+                format!("$NETNTLM${chal}11${nt}"),
+                format!("$NETNTLM${chal}${nt}00"),
+                format!("$NETNTLM${chal}${nt}$"),
+                format!("$NETLM${chal}{chal}${nt}"),
+                format!("$NETLM${chal}${ess}"),
+                format!("$NETHALFLM${chal}${}", &nt[2..]),
+            ],
+        ),
+        (
+            "netntlmv2",
+            format!("$NETNTLMv2${user}${chal}${md}${}", "0c".repeat(14)),
+            vec![
+                format!("$NETNTLMv2${user}x${chal}${md}${}", "0c".repeat(14)),
+                format!("$NETNTLMv2$us:er${chal}${md}${}", "0c".repeat(14)),
+                format!("$NETNTLMv2$user${chal}${md}${}", "0c".repeat(13)),
+                format!("$NETNTLMv2$user${chal}${md}${}", "0c".repeat(513)),
+                format!("$NETNTLMv2$user${md}${md}${}", "0c".repeat(14)),
+            ],
+        ),
+        (
+            "mschapv2",
+            format!("$MSCHAPv2${chal}${nt}$user"),
+            vec![
+                format!("$MSCHAPv2${chal}${nt}"),
+                format!("$MSCHAPv2${chal}00${nt}$$"),
+                format!("$MSCHAPv2${md}${nt}$$"),
+                format!("$MSCHAPv2${md}${nt}${md}"),
+                format!("$MSCHAPv2${md}${nt}${md}${}", "u".repeat(257)),
+            ],
+        ),
+    ] {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        let parse = |line: &str| registry::parse(descriptor, line, &ParseOptions::default());
+        assert!(parse(&valid).is_ok(), "{valid}");
+        for line in invalid {
+            assert!(parse(&line).is_err(), "{line}");
+        }
+    }
+}
+
+#[test]
+fn netntlmv2_offers_john_only_what_it_loads() {
+    let modes = |user: &str, blob: usize| {
+        let line = format!(
+            "{user}::DOM:1122334455667788:{}:{}",
+            "0b".repeat(16),
+            "0c".repeat(blob)
+        );
+        omniex::types::NetNtlmV2::parse(&line, &ParseOptions::default())
+            .unwrap()
+            .modes()
+            .contains(&Mode::John("netntlmv2"))
+    };
+    assert!(modes("user", 14));
+    assert!(!modes("user", 13));
+    assert!(!modes("HOST$", 14));
+}
+
+#[test]
+fn dcc2_follows_the_loaders() {
+    use omniex::types::Dcc2;
+    let digest = "0a".repeat(16);
+    let parse = |line: String| Dcc2::parse(&line, &ParseOptions::default());
+    let value = parse(format!("$DCC2$10240##january#{digest}")).unwrap();
+    assert_eq!(value.username, "#january");
+    assert_eq!(value.modes().len(), 3);
+    let value = parse(format!("$DCC2$january#{digest}")).unwrap();
+    assert_eq!(
+        (value.iterations, value.username.as_str()),
+        (10240, "january")
+    );
+    let value = parse(format!("$DCC2$65536#user#{digest}")).unwrap();
+    assert_eq!(value.modes(), [Mode::Hashcat(2100), Mode::Hashcat(31600)]);
+    let value = parse(format!("$DCC2$10240#{}#{digest}", "u".repeat(129))).unwrap();
+    assert_eq!(value.modes(), [Mode::Hashcat(2100), Mode::Hashcat(31600)]);
+    assert!(parse(format!("$DCC2$+1#user#{digest}")).is_err());
+    assert!(parse(format!("$DCC2${digest}")).is_err());
+}
+
+#[test]
+fn sap_user_names_with_a_dollar_are_not_other_tags() {
+    let parse = |line: &str| omniex::types::SapBcode::parse(line, &ParseOptions::default());
+    assert_eq!(
+        parse("DOLLAR$$$---$C3413C498C48EB67").unwrap().user,
+        "DOLLAR$$$---"
+    );
+    for line in [
+        "$ecryptfs$0$C3413C498C48EB67",
+        "$LM$C3413C498C48EB67",
+        "dollar$$C3413C498C48EB67",
+        "DOLLAR$$$----$C3413C498C48EB67",
+    ] {
+        assert!(parse(line).is_err(), "{line}");
+    }
 }
 
 #[test]

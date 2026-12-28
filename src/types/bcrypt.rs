@@ -58,11 +58,11 @@ impl Parse for Bcrypt {
 
         let bytes = input.as_bytes();
         let prefix = &input[..4];
-        if !matches!(prefix, "$2a$" | "$2b$" | "$2y$") {
+        if !matches!(prefix, "$2a$" | "$2b$" | "$2x$" | "$2y$") {
             return Err(parse::error(
                 ParseErrorKind::InvalidCharacter,
                 0,
-                "expected `$2a$`, `$2b$`, or `$2y$` prefix",
+                "expected `$2a$`, `$2b$`, `$2x$`, or `$2y$` prefix",
             ));
         }
 
@@ -74,9 +74,7 @@ impl Parse for Bcrypt {
             ));
         }
 
-        let cost = input[4..6].parse::<u32>().map_err(|_| {
-            parse::error(ParseErrorKind::InvalidCharacter, 4, "invalid bcrypt cost")
-        })?;
+        let cost: u32 = parse::decimal(&input[4..6], 4, "bcrypt cost")?;
         if !(4..=31).contains(&cost) {
             return Err(parse::error(
                 ParseErrorKind::Other,

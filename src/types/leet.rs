@@ -42,6 +42,13 @@ impl Parse for Leet {
                 format!("salt must be 1 to {MAX_SALT} bytes"),
             ));
         }
+        if salt.starts_with('$') {
+            return Err(parse::error(
+                ParseErrorKind::InvalidCharacter,
+                0,
+                "a salt that starts with `$` is the tag of another hash",
+            ));
+        }
         Ok(Self {
             salt: salt.to_owned(),
             digest: parse::decode_hex_field(digest, salt.len() + 1, "digest")?,

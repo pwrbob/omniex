@@ -1,4 +1,6 @@
-//! Cisco-ASA MD5, rendered as `<crypt>:<salt>`.
+//! Cisco-ASA MD5, rendered as `<crypt>:<salt>` for hashcat and
+//! `$dynamic_20$<crypt>$<salt>` for John, whose `<user>:<crypt>` form loads only
+//! the first line of a file.
 
 use crate::parse;
 use crate::{
@@ -18,10 +20,14 @@ pub struct CiscoAsa {
     #[field(role = digest, encoding = ascii)]
     pub crypt: String,
 
-    /// Decimal salt
+    /// Salt (first 4 characters of the user name)
     #[field(role = salt, encoding = ascii)]
     pub salt: String,
 }
+
+const DYNAMIC: u32 = 20;
+const LEN: usize = 16;
+const MAX_SALT: usize = 4;
 
 impl Parse for CiscoAsa {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
@@ -29,72 +35,52 @@ impl Parse for CiscoAsa {
             return Err(parse::empty());
         }
 
-        let (first, second, second_offset) = parse::split_once(input, ':', 0)?;
-        let first_offset = 0;
-        let is_crypt = |value: &str| value.len() == 16 && value.bytes().all(is_crypt_character);
-        let is_salt = |value: &str| {
-            !value.is_empty() && value.len() <= 4 && value.bytes().all(|byte| byte.is_ascii_digit())
-        };
-        let (crypt, salt, crypt_offset, salt_offset) = if is_crypt(first) && is_salt(second) {
-            (first, second, first_offset, second_offset)
-        } else if is_crypt(second) && is_salt(first) {
-            (second, first, second_offset, first_offset)
-        } else if !is_crypt(first) && !is_crypt(second) {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                first_offset,
-                "Cisco-ASA crypt string must be 16 characters",
-            ));
+        let (crypt, salt) = if let Some(line) = parse::dynamic_line(input, DYNAMIC)? {
+            parse::check_crypt64(line.digest, line.digest_offset, LEN, "Cisco-ASA digest")?;
+            (line.digest.to_owned(), line.salt_text()?)
         } else {
-            let salt_offset = if is_crypt(second) {
-                first_offset
+            let (first, second, second_offset) = parse::split_once(input, ':', 0)?;
+            let is_crypt = |value: &str| parse::check_crypt64(value, 0, LEN, "digest").is_ok();
+            let (crypt, salt) = if !is_crypt(first) && is_crypt(second) {
+                (second, first)
             } else {
-                second_offset
+                parse::check_crypt64(first, 0, LEN, "Cisco-ASA digest")?;
+                if second.contains(':') {
+                    return Err(parse::error(
+                        ParseErrorKind::InvalidCharacter,
+                        second_offset,
+                        "expected two fields",
+                    ));
+                }
+                (first, second)
             };
-            return Err(parse::error(
-                ParseErrorKind::InvalidCharacter,
-                salt_offset,
-                "Cisco-ASA salt must be 1 to 4 decimal digits",
-            ));
+            (crypt.to_owned(), salt.to_owned())
         };
-        if crypt.len() != 16 {
+        if salt.is_empty() || salt.len() > MAX_SALT || salt.contains(':') {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
-                crypt_offset,
-                "Cisco-ASA crypt string must be 16 characters",
+                0,
+                "Cisco-ASA salt must be 1 to 4 bytes without `:`",
             ));
         }
-        if !crypt.bytes().all(is_crypt_character) {
+        let decimal = salt.bytes().all(|byte| byte.is_ascii_digit());
+        if !decimal && crypt.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(parse::error(
                 ParseErrorKind::InvalidCharacter,
-                crypt_offset,
-                "Cisco-ASA crypt string must use the crypt alphabet",
-            ));
-        }
-        if salt.is_empty() || salt.len() > 4 || !salt.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err(parse::error(
-                ParseErrorKind::InvalidCharacter,
-                salt_offset,
-                "Cisco-ASA salt must be 1 to 4 decimal digits",
+                0,
+                "16 hexadecimal digits are not taken for a Cisco-ASA digest",
             ));
         }
 
-        Ok(Self {
-            crypt: crypt.to_owned(),
-            salt: salt.to_owned(),
-        })
+        Ok(Self { crypt, salt })
     }
 }
 
 impl Render for CiscoAsa {
     fn render_value(&self, opts: &RenderOptions) -> String {
         if opts.tool == Tool::John {
-            return format!("{}:{}", self.salt, self.crypt);
+            return crate::format::dynamic_line(DYNAMIC, &self.crypt, self.salt.as_bytes());
         }
         format!("{}:{}", self.crypt, self.salt)
     }
-}
-
-fn is_crypt_character(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'/')
 }

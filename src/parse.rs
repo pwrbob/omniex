@@ -244,6 +244,96 @@ pub fn decode_hex_field<const N: usize>(
     decode_hex_array::<N>(input, base)
 }
 
+/// Decodes a hexadecimal digest of `N` bytes, bare or after one of the `tags`
+/// that John writes before it, such as `$MD4$`. A tag names the algorithm, so
+/// only the type it belongs to may list it.
+pub fn tagged_digest<const N: usize>(input: &str, tags: &[&str]) -> Result<[u8; N], ParseError> {
+    if input.is_empty() {
+        return Err(empty());
+    }
+    let (digest, base) = strip_tag(input, tags);
+    decode_hex_field(digest, base, "digest")
+}
+
+/// Decodes a hexadecimal digest of a type with several output sizes. `forms`
+/// lists each tag with the digest sizes it may precede; the empty tag stands
+/// for a bare digest and comes last.
+pub fn sized_digest(input: &str, forms: &[(&str, &[usize])]) -> Result<Vec<u8>, ParseError> {
+    if input.is_empty() {
+        return Err(empty());
+    }
+    let (tag, sizes) = forms
+        .iter()
+        .copied()
+        .find(|(tag, _)| input.starts_with(tag))
+        .unwrap_or_default();
+    let digest = decode_hex(&input[tag.len()..], tag.len())?;
+    if !sizes.contains(&digest.len()) {
+        return Err(error(
+            ParseErrorKind::InvalidLength,
+            tag.len(),
+            format!("a digest of {} bytes is not one of {sizes:?}", digest.len()),
+        ));
+    }
+    Ok(digest)
+}
+
+/// Strips the first of `tags` that starts `input`, if any, and returns the
+/// rest with its offset.
+#[must_use]
+pub fn strip_tag<'a>(input: &'a str, tags: &[&str]) -> (&'a str, usize) {
+    tags.iter()
+        .find_map(|tag| Some((input.strip_prefix(tag)?, tag.len())))
+        .unwrap_or((input, 0))
+}
+
+/// Fields of John's `$dynamic_<n>$<digest>$<salt>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DynamicLine<'a> {
+    /// Digest text
+    pub digest: &'a str,
+    /// Offset of the digest
+    pub digest_offset: usize,
+    /// Salt bytes
+    pub salt: Vec<u8>,
+    /// Offset of the salt
+    pub salt_offset: usize,
+}
+
+impl DynamicLine<'_> {
+    /// The salt as text.
+    pub fn salt_text(&self) -> Result<String, ParseError> {
+        String::from_utf8(self.salt.clone()).map_err(|_| {
+            error(
+                ParseErrorKind::InvalidCharacter,
+                self.salt_offset,
+                "salt must be UTF-8",
+            )
+        })
+    }
+}
+
+/// Reads the `$dynamic_<number>$` spelling that John writes to its pot file
+/// for a format built on that dynamic script. The salt may be `HEX$` and
+/// hexadecimal digits. Returns `None` for a line without this tag.
+pub fn dynamic_line(input: &str, number: u32) -> Result<Option<DynamicLine<'_>>, ParseError> {
+    let tag = format!("$dynamic_{number}$");
+    let Some(rest) = input.strip_prefix(&tag) else {
+        return Ok(None);
+    };
+    let (digest, salt, salt_offset) = split_once(rest, '$', tag.len())?;
+    let (salt, salt_offset) = match salt.strip_prefix("HEX$") {
+        Some(hex) => (decode_hex(hex, salt_offset + 4)?, salt_offset + 4),
+        None => (salt.as_bytes().to_vec(), salt_offset),
+    };
+    Ok(Some(DynamicLine {
+        digest,
+        digest_offset: tag.len(),
+        salt,
+        salt_offset,
+    }))
+}
+
 /// Splits `input` into exactly `count` fields separated by `separator`.
 ///
 /// Each returned field carries its byte offset in `input`. When `input` is

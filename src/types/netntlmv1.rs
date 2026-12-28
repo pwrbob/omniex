@@ -1,6 +1,8 @@
 //! NetNTLMv1, rendered as `user::domain:lm_response:nt_response:challenge`.
+//! John's `$NETNTLM$`, `$NETLM$` and `$NETHALFLM$` lines, which name no user,
+//! are read too.
 
-use crate::parse;
+use crate::parse::{self, FieldReader};
 use crate::{
     HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
 };
@@ -15,7 +17,7 @@ use crate::{
     modes_fn = netntlmv1_modes,
 )]
 pub struct NetNtlmV1 {
-    /// User name
+    /// User name (may be empty)
     #[field(role = username, encoding = ascii)]
     pub username: String,
 
@@ -35,6 +37,9 @@ pub struct NetNtlmV1 {
     #[field(role = ciphertext, encoding = hex)]
     pub challenge: [u8; 8],
 }
+
+const NETNTLM_TAG: &str = "$NETNTLM$";
+const LM_TAGS: [&str; 2] = ["$NETLM$", "$NETHALFLM$"];
 
 impl NetNtlmV1 {
     /// ESS puts the client challenge in the LM field and pads it with zeros.
@@ -73,10 +78,67 @@ pub fn netntlmv1_modes(value: &NetNtlmV1) -> Vec<Mode> {
     modes
 }
 
+/// Parses `$NETNTLM$<challenge>$<nt response>`. An ESS challenge holds the
+/// client challenge after the server's.
+fn parse_nt_only(input: &str) -> Result<NetNtlmV1, ParseError> {
+    let mut fields = FieldReader::new(input, NETNTLM_TAG, '$')?;
+    let challenge = fields.hex("challenge", 16)?;
+    let (server, client) = match challenge.split_first_chunk::<8>() {
+        Some((server, client)) if matches!(client.len(), 0 | 8) => (*server, client),
+        _ => {
+            return Err(fields.error(
+                ParseErrorKind::InvalidLength,
+                "the challenge must be 8 bytes, or 16 with the client challenge",
+            ));
+        }
+    };
+    let mut lm_response = client.to_vec();
+    if !lm_response.is_empty() {
+        lm_response.resize(24, 0);
+    }
+    let value = NetNtlmV1 {
+        username: String::new(),
+        domain: String::new(),
+        lm_response,
+        nt_response: Some(fields.hex_array("NT response")?),
+        challenge: server,
+    };
+    fields.finish()?;
+    Ok(value)
+}
+
+/// Parses `$NETLM$<challenge>$<lm response>`.
+fn parse_lm_only(input: &str, tag: &str) -> Result<NetNtlmV1, ParseError> {
+    let mut fields = FieldReader::new(input, tag, '$')?;
+    let challenge = fields.hex_array("challenge")?;
+    let lm_response: [u8; 24] = fields.hex_array("LM response")?;
+    let value = NetNtlmV1 {
+        username: String::new(),
+        domain: String::new(),
+        lm_response: lm_response.to_vec(),
+        nt_response: None,
+        challenge,
+    };
+    if value.is_ess() {
+        return Err(fields.error(
+            ParseErrorKind::Unsupported,
+            "the LM response is the client challenge of an ESS exchange",
+        ));
+    }
+    fields.finish()?;
+    Ok(value)
+}
+
 impl Parse for NetNtlmV1 {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
             return Err(parse::empty());
+        }
+        if input.starts_with(NETNTLM_TAG) {
+            return parse_nt_only(input);
+        }
+        if let Some(tag) = LM_TAGS.into_iter().find(|tag| input.starts_with(tag)) {
+            return parse_lm_only(input, tag);
         }
 
         let fields = parse::split_fields(input, ':', 6)?;

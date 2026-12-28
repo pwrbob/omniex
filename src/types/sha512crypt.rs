@@ -25,6 +25,10 @@ pub struct Sha512Crypt {
     pub digest: String,
 }
 
+/// crypt(3) hashes only the first 16 characters of a longer salt. hashcat
+/// refuses such a line and John cuts it, so the salt is stored cut.
+const MAX_SALT: usize = 16;
+
 impl Parse for Sha512Crypt {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
@@ -43,13 +47,6 @@ impl Parse for Sha512Crypt {
 
         let (salt, digest, digest_offset) = parse::split_once(rest, '$', base)?;
 
-        if salt.len() > 16 {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                base,
-                "sha512crypt salt must contain at most 16 characters",
-            ));
-        }
         if !salt.bytes().all(is_crypt_character) {
             return Err(parse::error(
                 ParseErrorKind::InvalidCharacter,
@@ -74,7 +71,7 @@ impl Parse for Sha512Crypt {
 
         Ok(Self {
             rounds,
-            salt: salt.to_owned(),
+            salt: salt.chars().take(MAX_SALT).collect(),
             digest: digest.to_owned(),
         })
     }
