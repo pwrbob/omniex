@@ -350,7 +350,7 @@ version is zero, a minor release may change the CLI or a serialization.
   `HAVAL-256-3`, `Tiger`, `ripemd-128` and `ripemd-160`, `skein-256`,
   `Stribog-256` and `Stribog-512`, `aix-ssha1`, `aix-ssha256` and
   `aix-ssha512`, `HMAC-SHA224` and `HMAC-SHA384` for 28- and 48-byte
-  `hmac-legacy` digests, and `MSCHAPv2` for `mschapv2-naive` lines. `skein-512` is
+  `hmac` digests, and `MSCHAPv2` for `mschapv2-naive` lines. `skein-512` is
   offered only for 64-byte Skein digests.
 - John formats that need their own serialization, which `--tool john` now
   renders: `LM` as `$LM$<digest>`, and `lotus5` and `xsha` (macOS 10.4-10.6

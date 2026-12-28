@@ -4603,7 +4603,7 @@ fn lastpass_follows_the_loaders() {
         format!("$lp${name}${digest}"),
         format!("$lp$a@example.org$0${digest}"),
         format!("$lp$a@example.org$+5${digest}"),
-        format!("$lp$a@example.org$5000"),
+        "$lp$a@example.org$5000".to_owned(),
         format!("$lp$a@example.org$5000${digest}0a"),
         format!("$lp$a@example.org$5000${digest}$"),
         format!("$lastpass${}$500$2W/GA8d2N+Z4HGvRYs2R7w==", "a".repeat(129)),
