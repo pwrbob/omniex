@@ -6,21 +6,23 @@
 use super::iscsi_chap::capture::{self, Protocol};
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::Snmpv3;
-use omniex::{HashType, HashValue, Parse, ParseOptions};
+use omniex::{HashType, HashValue};
 use std::collections::BTreeSet;
 
 const SNMP_PORTS: [u16; 2] = [161, 162];
-const MAX_MESSAGE: u64 = 1024 * 1024;
+const MAX_ARTIFACT: u64 = 1024 * 1024;
+/// Longest message hashcat and John read.
+const MAX_MESSAGE: usize = 1500;
 
 /// Extracts SNMPv3 USM authenticated messages from a packet capture.
 pub struct Snmpv3Extractor;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Message {
-    submode: u8,
-    packet_number: String,
-    message: String,
-    engine_id: String,
+    algorithm: u8,
+    packet_number: u32,
+    message: Vec<u8>,
+    engine_id: Vec<u8>,
     digest: Vec<u8>,
 }
 
@@ -59,7 +61,7 @@ fn integer(data: &[u8], start: usize, length: usize) -> Option<u64> {
     Some(value)
 }
 
-fn submode(auth_length: usize) -> Option<u8> {
+fn algorithm(auth_length: usize) -> Option<u8> {
     match auth_length {
         12 => Some(0),
         16 => Some(3),
@@ -70,15 +72,7 @@ fn submode(auth_length: usize) -> Option<u8> {
     }
 }
 
-fn hex(data: &[u8]) -> String {
-    let mut out = String::with_capacity(data.len() * 2);
-    for byte in data {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
-}
-
-fn parse_message(data: &[u8], packet_number: &str) -> Option<Message> {
+fn parse_message(data: &[u8], packet_number: u32) -> Option<Message> {
     let (tag, start, length, end) = tlv(data, 0)?;
     if tag != 0x30 || end != data.len() {
         return None;
@@ -133,7 +127,7 @@ fn parse_message(data: &[u8], packet_number: &str) -> Option<Message> {
     if tag != 0x04 {
         return None;
     }
-    let engine_id = hex(data.get(engine_start..engine_start + engine_len)?);
+    let engine_id = data.get(engine_start..engine_start + engine_len)?.to_vec();
     parameters = next;
     for _ in 0..2 {
         let (tag, _, _, next) = tlv(data, parameters)?;
@@ -158,14 +152,14 @@ fn parse_message(data: &[u8], packet_number: &str) -> Option<Message> {
     if !authenticated || auth_len == 0 || user.is_empty() {
         return None;
     }
-    let submode = submode(auth_len)?;
+    let algorithm = algorithm(auth_len)?;
     let digest = data.get(auth_start..auth_start + auth_len)?.to_vec();
     let mut zeroed = data.to_vec();
     zeroed.get_mut(auth_start..auth_start + auth_len)?.fill(0);
     Some(Message {
-        submode,
-        packet_number: packet_number.to_owned(),
-        message: hex(&zeroed),
+        algorithm,
+        packet_number,
+        message: zeroed,
         engine_id,
         digest,
     })
@@ -186,7 +180,7 @@ fn snmp_version(data: &[u8]) -> Option<u64> {
 fn scan(artifact: &Artifact) -> Result<(Vec<Message>, bool), ExtractError> {
     let source = artifact.primary();
     if !capture::is_capture(source) {
-        if source.is_empty() || source.len() > MAX_MESSAGE {
+        if source.is_empty() || source.len() > MAX_ARTIFACT {
             return Err(ExtractError::Unsupported(
                 "not an SNMPv3 capture or message".to_owned(),
             ));
@@ -194,7 +188,7 @@ fn scan(artifact: &Artifact) -> Result<(Vec<Message>, bool), ExtractError> {
         let data = source.read_all().map_err(|error| {
             ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
         })?;
-        if let Some(message) = parse_message(&data, "1") {
+        if let Some(message) = parse_message(&data, 1) {
             return Ok((vec![message], true));
         }
         return match snmp_version(&data) {
@@ -219,9 +213,10 @@ fn scan(artifact: &Artifact) -> Result<(Vec<Message>, bool), ExtractError> {
         if snmp_version(datagram.payload).is_some() {
             seen = true;
         }
-        if let Some(message) = parse_message(datagram.payload, &datagram.index.to_string()) {
-            messages.push(message);
-        }
+        let message = u32::try_from(datagram.index)
+            .ok()
+            .and_then(|index| parse_message(datagram.payload, index));
+        messages.extend(message);
     })?;
     Ok((messages, seen))
 }
@@ -250,27 +245,26 @@ impl Extractor for Snmpv3Extractor {
                 "no authenticated SNMPv3 messages".to_owned(),
             ));
         }
-        let unique: BTreeSet<_> = messages
+        let readable: BTreeSet<_> = messages
+            .into_iter()
+            .filter(|message| message.message.len() <= MAX_MESSAGE)
+            .collect();
+        if readable.is_empty() {
+            return Err(ExtractError::Unsupported(format!(
+                "every authenticated SNMPv3 message is longer than the {MAX_MESSAGE} bytes the tools read"
+            )));
+        }
+        Ok(readable
             .into_iter()
             .map(|message| {
-                (
-                    message.submode,
-                    message.packet_number,
-                    message.message,
-                    message.engine_id,
-                    message.digest,
-                )
+                Box::new(Snmpv3 {
+                    algorithm: message.algorithm,
+                    packet_number: message.packet_number,
+                    message: message.message,
+                    engine_id: message.engine_id,
+                    digest: message.digest,
+                }) as Box<dyn HashValue>
             })
-            .collect();
-        Ok(unique
-            .into_iter()
-            .filter_map(|(version, packet_number, message, engine_id, digest)| {
-                let digest = crate::format::hex(digest);
-                let line =
-                    format!("$SNMPv3${version}${packet_number}${message}${engine_id}${digest}");
-                Snmpv3::parse(&line, &ParseOptions::default()).ok()
-            })
-            .map(|hash| Box::new(hash) as Box<dyn HashValue>)
             .collect())
     }
 }
