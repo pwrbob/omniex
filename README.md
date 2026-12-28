@@ -641,7 +641,7 @@ checked against that command in CI.
 | `pkcs12` | PKCS#12 | 24430, 24440 | `pfx` |
 | `onepassword-agile` | 1Password, agilekeychain | 6600 | `agilekeychain` |
 | `onepassword-cloud` | 1Password, cloudkeychain | 8200 | `cloudkeychain` |
-| `lastpass` | LastPass | 6800 | - |
+| `lastpass` | LastPass | 6800 | `lp, LastPass` |
 | `lotus5` | Lotus Notes/Domino 5 | 8600 | `lotus5` |
 | `iwork` | Apple iWork | 23300 | `iwork` |
 | `windows-hello` | Windows Hello PIN/Password | 28100 | - |
@@ -743,8 +743,6 @@ checked against that command in CI.
 | `ipb2` | ipb2 | - | `ipb2` |
 | `iterated-sha1` | Iterated-SHA1 | - | `Iterated-SHA1` |
 | `mscash` | mscash | - | `mscash` |
-| `lastpass-legacy` | LastPass legacy | - | `LastPass` |
-| `lp` | LP | - | `lp` |
 | `lpcli` | LastPass CLI | - | `lpcli` |
 | `mongodb-legacy` | MongoDB legacy | - | `MongoDB` |
 | `money` | Money | - | `money` |

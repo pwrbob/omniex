@@ -384,6 +384,15 @@ version is zero, a minor release may change the CLI or a serialization.
   `sspr-sha512-salt`, `adobe-aem-sha256-salt` and `adobe-aem-sha512-salt`,
   which differed only in the algorithm number that the hash itself states, or
   in the iteration count and salt length that select the hashcat mode.
+- `lastpass` replaces `lp` and `lastpass-legacy` and converts between hashcat
+  6800 and John's `lp` and `LastPass`. All three check the key that
+  PBKDF2-HMAC-SHA256 derives from the master password: `lp` by the encrypted
+  text `lastpass rocks`, `LastPass` by the encrypted username, and hashcat by
+  both. A hashcat line does not say which of the two it holds, so it is not
+  offered to John. `lp` lines with an iteration count are read; without one,
+  the count is 500. The `hash` field is now `iv`.
+- LastPass vault extraction accepts an encrypted username of more than one AES
+  block, which is any of 16 characters or more.
 
 ## [0.2.4] - 2026-12-14
 

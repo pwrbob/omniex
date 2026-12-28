@@ -195,8 +195,6 @@ pub static REGISTRY: &[&HashTypeDescriptor] = &[
     &Ipb2::DESCRIPTOR,
     &IteratedSha1::DESCRIPTOR,
     &Mscash::DESCRIPTOR,
-    &LastpassJohn::DESCRIPTOR,
-    &Lp::DESCRIPTOR,
     &Lpcli::DESCRIPTOR,
     &MongodbJohn::DESCRIPTOR,
     &Money::DESCRIPTOR,

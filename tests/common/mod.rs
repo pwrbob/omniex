@@ -3363,7 +3363,20 @@ pub const VECTORS: &[Vector] = &[
             6800,
             "02eb97e869e0ddc7dc760fc633b4b54d:100100:pmix@trash-mail.com:9b071db7b8e265d4cadd3eb65ac0864a"
         )],
-        john: &[],
+        john: &[
+            john!(
+                "LastPass",
+                "$lastpass$hackme@mailinator.com$500$i+hJCwPOj5eQN4tvHcMguoejx4VEmiqzOXOdWIsZKlk="
+            ),
+            john!(
+                "lp",
+                "$lp$hackme@mailinator.com$6f5d8cec3615fc9ac7ba2e0569bce4f5"
+            ),
+            john!(
+                "lp",
+                "$lp$lulu@mailinator.com$5000$d8d1e25680b3d9f73489d5769ac3a9c1"
+            ),
+        ],
     },
     Vector {
         slug: "lotus5",
@@ -4688,22 +4701,6 @@ pub const VECTORS: &[Vector] = &[
         slug: "mscash",
         hashcat: &[],
         john: &[john!("mscash", "root:176a4c2bd45ac73687676c2f09045353")],
-    },
-    Vector {
-        slug: "lastpass-legacy",
-        hashcat: &[],
-        john: &[john!(
-            "LastPass",
-            "$lastpass$hackme@mailinator.com$500$i+hJCwPOj5eQN4tvHcMguoejx4VEmiqzOXOdWIsZKlk="
-        )],
-    },
-    Vector {
-        slug: "lp",
-        hashcat: &[],
-        john: &[john!(
-            "lp",
-            "$lp$hackme@mailinator.com$6f5d8cec3615fc9ac7ba2e0569bce4f5"
-        )],
     },
     Vector {
         slug: "lpcli",

@@ -4483,6 +4483,84 @@ fn rakp_digest_selects_the_format() {
 }
 
 #[test]
+fn lastpass_converts_what_the_digest_encrypts() {
+    let hashcat = Mode::Hashcat(6800);
+    let zero_iv = "00".repeat(16);
+    let john_opts = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    let parse = |line: &str| {
+        omniex::types::Lastpass::parse(line, &ParseOptions::default())
+            .unwrap_or_else(|error| panic!("{line}: {error}"))
+    };
+
+    let digest = "6f5d8cec3615fc9ac7ba2e0569bce4f5";
+    let value = parse(&format!("$lp$hackme@mailinator.com${digest}"));
+    assert_eq!((value.iterations, value.iv), (500, None));
+    assert_eq!(value.modes(), [hashcat, Mode::John("lp")]);
+    assert_eq!(
+        value.render(&RenderOptions::default()).unwrap(),
+        format!("{digest}:500:hackme@mailinator.com:{zero_iv}")
+    );
+    let value = parse(&format!("$lp$lulu@mailinator.com$1234${digest}"));
+    assert_eq!(value.iterations, 1234);
+    assert_eq!(
+        value.render(&RenderOptions::default()).unwrap(),
+        format!("{digest}:1234:lulu@mailinator.com:{zero_iv}")
+    );
+    let value = parse(&format!("$lp$3${digest}"));
+    assert_eq!(value.modes(), [Mode::John("lp")]);
+
+    let login = "$lastpass$hackme@mailinator.com$500$i+hJCwPOj5eQN4tvHcMguoejx4VEmiqzOXOdWIsZKlk=";
+    let value = parse(login);
+    assert_eq!(value.modes(), [hashcat, Mode::John("LastPass")]);
+    assert_eq!(value.render(&john_opts).unwrap(), login);
+    assert_eq!(
+        value.render(&RenderOptions::default()).unwrap(),
+        format!("8be8490b03ce8f9790378b6f1dc320ba:500:hackme@mailinator.com:{zero_iv}")
+    );
+    let value = parse(&format!(
+        "$lastpass${}$500$2W/GA8d2N+Z4HGvRYs2R7w==",
+        "a".repeat(33)
+    ));
+    assert_eq!(value.modes(), [Mode::John("LastPass")]);
+
+    let value = parse(&format!("{digest}:999999:a@example.org:{zero_iv}"));
+    assert_eq!(value.plaintext, None);
+    assert_eq!(value.modes(), [hashcat]);
+    let value = parse(&format!("{digest}:1::{zero_iv}"));
+    assert_eq!(value.modes(), []);
+}
+
+#[test]
+fn lastpass_follows_the_loaders() {
+    let digest = "0a".repeat(16);
+    let name = "a".repeat(33);
+    for line in [
+        format!("$lp${name}${digest}"),
+        format!("$lp$a@example.org$0${digest}"),
+        format!("$lp$a@example.org$+5${digest}"),
+        format!("$lp$a@example.org$5000"),
+        format!("$lp$a@example.org$5000${digest}0a"),
+        format!("$lp$a@example.org$5000${digest}$"),
+        format!("$lastpass${}$500$2W/GA8d2N+Z4HGvRYs2R7w==", "a".repeat(129)),
+        "$lastpass$a@example.org$500$2W/GA8d2N+Z4HGvRYs2R".to_owned(),
+        "$lastpass$a@example.org$-1$2W/GA8d2N+Z4HGvRYs2R7w==".to_owned(),
+        format!("{digest}:1000000:a@example.org:{digest}"),
+        format!("{digest}:0:a@example.org:{digest}"),
+        format!("{digest}:500:{name}:{digest}"),
+        format!("{digest}:500:a@example.org:{digest}0a"),
+        format!("{digest}0a:500:a@example.org:{digest}"),
+    ] {
+        assert!(
+            omniex::types::Lastpass::parse(&line, &ParseOptions::default()).is_err(),
+            "accepted `{line}`"
+        );
+    }
+}
+
+#[test]
 fn sspr_algorithm_selects_the_salt_and_digest_length() {
     let hex = |bytes: usize| "0a".repeat(bytes);
     let parse = |line: &str| omniex::types::Sspr::parse(line, &ParseOptions::default());
