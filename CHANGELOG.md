@@ -396,6 +396,18 @@ version is zero, a minor release may change the CLI or a serialization.
   John line is offered only to the hashcat modes that do the same (such as 50
   and 150), and John is offered only within its message lengths. The `key`
   field is now `salt`, since it is the message in those modes.
+- Salted digests whose line is `<digest>:<salt>` are one type per algorithm,
+  and the order in which the password and salt are hashed is a hashcat mode:
+  - `salted-md5` replaces `md5-double-salt-md5`, `md5-salt-sha1-salt`,
+    `md5-sandwich-salt`, `md5-sha1-md5` and `md5-simpla`;
+  - `salted-sha1` replaces `sha1-md5` and `sha1-nested-salt`;
+  - `salted-sha256` replaces `sha256-double-salt`, `sha256-sandwich-salt`,
+    `sha256-salt-sha256`, `sha256-nested-salted`, `sha256-salt-sha256-bin` and
+    `symfony-legacy-sha256`;
+  - `salted-sha512` replaces `sha512-double-salt` and
+    `sha512-double-bin-salt`;
+  - `md5-two-salts` replaces `md5-two-nested-salts` and
+    `md5-triple-two-salts`.
 - LastPass vault extraction accepts an encrypted username of more than one AES
   block, which is any of 16 characters or more.
 

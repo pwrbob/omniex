@@ -555,9 +555,9 @@ checked against that command in CI.
 | --- | --- | --- | --- |
 | `md4` | MD4 | 900 | `Raw-MD4` |
 | `md5` | MD5 | 0, 70, 2600, 3500, 4300, 4400 | `Raw-MD5, Raw-MD5u` |
-| `salted-md5` | Salted MD5 | 10, 11, 12, 20, 21, 23, 24, 30, 40, 2611, 2630, 2711, 2811, 3610, 3710, 3800, 3910, 4010, 4110, 4410, 4420, 4430 | - |
+| `salted-md5` | Salted MD5 | 10, 11, 12, 20, 21, 23, 24, 30, 40, 2611, 2630, 2711, 2811, 3610, 3710, 3800, 3910, 4010, 4110, 4410, 4420, 4430, 21200, 30500, 40048, 40051, 40071 | - |
 | `sha1` | SHA1 | 100, 170, 300, 4500, 4700 | `Raw-SHA1, Raw-SHA1-Linkedin` |
-| `salted-sha1` | Salted SHA1 | 110, 120, 121, 130, 140, 4510, 4520, 4521, 4522, 4710, 4711, 4900, 5000 | - |
+| `salted-sha1` | Salted SHA1 | 110, 120, 121, 130, 140, 4510, 4520, 4521, 4522, 4710, 4711, 4900, 5000, 21100, 24300 | - |
 | `oracle-sha1` | Oracle 11g SHA1 | 112 | `oracle11` |
 | `ldap-sha1` | LDAP SHA1 (Base64) | 101 | - |
 | `ldap-ssha1` | LDAP SSHA1 (Base64) | 111 | `Salted-SHA1` |
@@ -579,10 +579,10 @@ checked against that command in CI.
 | `dcc` | Domain Cached Credentials | 1100, 31500 | - |
 | `sha224` | SHA2-224 | 1300 | `Raw-SHA224` |
 | `sha256` | SHA2-256 | 1400, 1470 | `Raw-SHA256` |
-| `salted-sha256` | Salted SHA2-256 | 1410, 1420, 1430, 1440 | - |
+| `salted-sha256` | Salted SHA2-256 | 1410, 1420, 1430, 1440, 20710, 22300, 35800, 40046, 40047, 40049 | - |
 | `hmailserver` | hMailServer | 1421 | `hMailServer` |
 | `sha512` | SHA2-512 | 1700, 1770 | `Raw-SHA512` |
-| `salted-sha512` | Salted SHA2-512 | 1710, 1720, 1730, 1740 | - |
+| `salted-sha512` | Salted SHA2-512 | 1710, 1720, 1730, 1740, 40067, 40068 | - |
 | `ldap-ssha256` | LDAP SSHA256 (Base64) | 1411 | - |
 | `ldap-ssha512` | LDAP SSHA512 (Base64) | 1711 | `SSHA512` |
 | `episerver-net4` | EPiServer (>= .NET 4) | 1441 | - |
@@ -839,7 +839,7 @@ checked against that command in CI.
 | `sap-passcode` | SAP CODVN F/G | 7800, 7801 | `sapg` |
 | `wpa-pmkid` | WPA-PMKID/EAPOL | 22000, 22001 | `wpapsk, wpapsk-pmk` |
 | `mediawiki-b` | MediaWiki B | 3711 | `MediaWiki` |
-| `md5-two-salts` | MD5 (two salts) | 3730, 31700, 32300, 33000 | - |
+| `md5-two-salts` | MD5 (two salts) | 3730, 21310, 21900, 31700, 32300, 33000 | - |
 | `iscsi-chap` | iSCSI CHAP | 4800 | - |
 | `half-md5` | Half MD5 | 5100 | - |
 | `ike-psk` | IKE-PSK | 5300, 5400 | `IKE` |
@@ -897,22 +897,7 @@ checked against that command in CI.
 | `sha224-double` | SHA2-224 applied twice | 40076 | - |
 | `sha224-sha1` | SHA2-224 of SHA1 | 40077 | - |
 | `ntlm-double` | NTLM applied twice | 40080 | - |
-| `sha256-double-salt` | SHA2-256 of SHA2-256 and salt | 20710 | - |
-| `sha1-md5` | SHA1 of MD5 | 21100 | - |
-| `md5-sha1-md5` | MD5 of SHA1 and MD5 | 21200 | - |
-| `sha256-sandwich-salt` | SHA2-256 with salt on both sides | 22300 | - |
-| `sha1-nested-salt` | SHA1 nested around a salted SHA1 | 24300 | - |
-| `sha256-salt-sha256` | SHA2-256 of salt and SHA2-256 | 40046 | - |
-| `sha256-nested-salted` | SHA2-256 of a salted SHA2-256 | 40047 | - |
-| `md5-salt-sha1-salt` | MD5 of a salt and a salted SHA1 | 40048 | - |
-| `sha256-salt-sha256-bin` | SHA2-256 of salt and binary SHA2-256 | 40049 | - |
-| `md5-simpla` | Simpla CMS salted MD5 | 40051 | - |
-| `sha512-double-salt` | SHA2-512 of SHA2-512 and salt | 40067 | - |
-| `sha512-double-bin-salt` | SHA2-512 of binary SHA2-512 and salt | 40068 | - |
 | `whirlpool-cubecart` | CubeCart salted Whirlpool | 40069 | - |
-| `md5-sandwich-salt` | MD5 with salt on both sides | 40071 | - |
-| `md5-two-nested-salts` | MD5 with two nested salts | 21310 | - |
-| `md5-triple-two-salts` | Triple MD5 with two salts | 21900 | - |
 | `sha1-two-salts` | SHA1 with two salts | 19300 | - |
 | `authme-sha256` | AuthMe SHA2-256 | 20711 | - |
 | `netwitness-sha256` | NetWitness SHA2-256 | 20712 | - |
@@ -969,8 +954,6 @@ checked against that command in CI.
 | `peoplesoft-ps-token` | PeopleSoft PS_TOKEN | 13500 | - |
 | `windows-phone-pin` | Windows Phone 8+ PIN/password | 13800 | - |
 | `opencart` | OpenCart | 13900 | - |
-| `md5-double-salt-md5` | MD5 of MD5 salt and MD5 password | 30500 | - |
-| `symfony-legacy-sha256` | Symfony Legacy SHA256 | 35800 | - |
 | `sha1-cx` | sha1(CX) | 14400 | - |
 | `skip32` | Skip32 (PT = $salt, key = $pass) | 14900 | - |
 | `rails-restful-auth` | Ruby on Rails Restful Auth (one round, no sitekey) | 27200 | - |

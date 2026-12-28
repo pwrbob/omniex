@@ -193,6 +193,17 @@ pub const VECTORS: &[Vector] = &[
                 4430,
                 "df0e9ede5b6c7d1f1b47199f86029002:59132809201799180722359939692710461886"
             ),
+            hc!(30500, "e13bb4b8e5a98db7277df344aa3363cf:28945624531"),
+            hc!(40048, "799dc7d9aa4d3f404cc21a4936dbdcde:68617368636174"),
+            hc!(40071, "866244ca1d318292a6f40b60e03fd29c:72219426709"),
+            hc!(
+                21200,
+                "e69b7a7fe1bf2ad9ef116f79551ee919:baa038987e582431a6d"
+            ),
+            hc!(
+                40051,
+                "86d173f13213d1e48bce9647bdc306d5:8e86a279d6e182b3c811c559e6b15484"
+            ),
         ],
         john: &[],
     },
@@ -240,6 +251,11 @@ pub const VECTORS: &[Vector] = &[
             hc!(
                 5000,
                 "05ac0c544060af48f993f9c3cdf2fc03937ea35b:232725102020"
+            ),
+            hc!(21100, "aade80a61c6e3cd3cac614f47c1991e0a87dd028:6"),
+            hc!(
+                24300,
+                "94520b02c04e79e08a75a84c2a6e3ed4e3874fe8:ThisIsATestSalt"
             ),
         ],
         john: &[],
@@ -449,6 +465,30 @@ pub const VECTORS: &[Vector] = &[
                 1440,
                 "84ebe1bc3d59919a8c4f9337d66bd163661586c828b24b8067a27a6dc4228c64:05662"
             ),
+            hc!(
+                20710,
+                "bfede293ecf6539211a7305ea218b9f3f608953130405cda9eaba6fb6250f824:7218532375810603"
+            ),
+            hc!(
+                22300,
+                "755a8ce4e0cf0baee41d714aa35c9fca803106608f718f973eab006578285007:11265"
+            ),
+            hc!(
+                40046,
+                "bae9edada8358fcebcd811f7d362f46277fb9d488379869fba65d79701d48b8b:869dc2ed80187919"
+            ),
+            hc!(
+                40047,
+                "ad66bdc0841d7e08d96c03de271ce14e77de078746b535adbf9d4b6ccbf2a517:7218532375810603"
+            ),
+            hc!(
+                40049,
+                "5934ea4d670c13a71155faba42056b2525f71bdc9215d31108990c11bf3d98e3:9269771356270099311432765354522635185291064175409115041569"
+            ),
+            hc!(
+                35800,
+                "e65e9e4f3cd2f28dd8f18de72a465b3a8cd982ba615fada61842ecea05ca0c9c:3fd6486e7c9d4eb920275412198bb7f8ed7eacd53ba953dd50f1e481952c15b5"
+            ),
         ],
         john: &[],
     },
@@ -498,6 +538,14 @@ pub const VECTORS: &[Vector] = &[
             hc!(
                 1740,
                 "ce77bf8a8ca9b9cf0ed67edde58ed7fafd4542ce1378fc8bd87b05656ebf92e5711517d5930c18de93a71990e77e1037423e5b64c2f293be7d859d7b6921622e:1512373"
+            ),
+            hc!(
+                40067,
+                "25d509824028a999f4ee851b5de404bb316b78ae8e974874376484018f58520e082747a7ce9f769bcaccb5f63878356c780f602e23393f12b650a6931e4b9338:21881837027919828109608"
+            ),
+            hc!(
+                40068,
+                "c1bade2bd4ebc8db841ac6ab3e0a5035a29619e5b1a6135782b77da5d7cfaccee096f3ddb9ee23b9866378cfc2fb19f2c013fed1b7e1fffd18340a4f39238412:789"
             ),
         ],
         john: &[],
@@ -678,6 +726,14 @@ pub const VECTORS: &[Vector] = &[
                 "036a81bc84e01700faf965c3caaa3954:0243402616975530019305541949338903179746132451440267505028190519468680111713847350899833009965414425621884797638402856957040435715380438220464016:0757380776148401126145133134435506200715895167468508855794708942913462135276430452032928239699197100625556660484150983610760766285767453357925167463064045123083116191440783332986105343359475417787249790516137833723344398087127577224833364437305770807742238"
             ),
             hc!(3730, "0e1484eb061b8e9cfd81868bba1dc4a0:229381927:182719643"),
+            hc!(
+                21310,
+                "dc91b5a658ef4b7d859e90742f340e24:708237:d270e9eea5802e346bcaa9b229f37766"
+            ),
+            hc!(
+                21900,
+                "2c749af6c65cf3e82e5837e3056727f5:59331674906582121215362940957615121466283616005471:17254656838978443692786064919357750120910718779182716907569266"
+            ),
         ],
         john: &[],
     },
@@ -1009,124 +1065,10 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "sha256-double-salt",
-        hashcat: &[hc!(
-            20710,
-            "bfede293ecf6539211a7305ea218b9f3f608953130405cda9eaba6fb6250f824:7218532375810603"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha1-md5",
-        hashcat: &[hc!(21100, "aade80a61c6e3cd3cac614f47c1991e0a87dd028:6")],
-        john: &[],
-    },
-    Vector {
-        slug: "md5-sha1-md5",
-        hashcat: &[hc!(
-            21200,
-            "e69b7a7fe1bf2ad9ef116f79551ee919:baa038987e582431a6d"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha256-sandwich-salt",
-        hashcat: &[hc!(
-            22300,
-            "755a8ce4e0cf0baee41d714aa35c9fca803106608f718f973eab006578285007:11265"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha1-nested-salt",
-        hashcat: &[hc!(
-            24300,
-            "94520b02c04e79e08a75a84c2a6e3ed4e3874fe8:ThisIsATestSalt"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha256-salt-sha256",
-        hashcat: &[hc!(
-            40046,
-            "bae9edada8358fcebcd811f7d362f46277fb9d488379869fba65d79701d48b8b:869dc2ed80187919"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha256-nested-salted",
-        hashcat: &[hc!(
-            40047,
-            "ad66bdc0841d7e08d96c03de271ce14e77de078746b535adbf9d4b6ccbf2a517:7218532375810603"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "md5-salt-sha1-salt",
-        hashcat: &[hc!(
-            40048,
-            "799dc7d9aa4d3f404cc21a4936dbdcde:68617368636174"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha256-salt-sha256-bin",
-        hashcat: &[hc!(
-            40049,
-            "5934ea4d670c13a71155faba42056b2525f71bdc9215d31108990c11bf3d98e3:9269771356270099311432765354522635185291064175409115041569"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "md5-simpla",
-        hashcat: &[hc!(
-            40051,
-            "86d173f13213d1e48bce9647bdc306d5:8e86a279d6e182b3c811c559e6b15484"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha512-double-salt",
-        hashcat: &[hc!(
-            40067,
-            "25d509824028a999f4ee851b5de404bb316b78ae8e974874376484018f58520e082747a7ce9f769bcaccb5f63878356c780f602e23393f12b650a6931e4b9338:21881837027919828109608"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha512-double-bin-salt",
-        hashcat: &[hc!(
-            40068,
-            "c1bade2bd4ebc8db841ac6ab3e0a5035a29619e5b1a6135782b77da5d7cfaccee096f3ddb9ee23b9866378cfc2fb19f2c013fed1b7e1fffd18340a4f39238412:789"
-        )],
-        john: &[],
-    },
-    Vector {
         slug: "whirlpool-cubecart",
         hashcat: &[hc!(
             40069,
             "a2c0342a2617026fbaeed01130c826cc3f58242799894b3ecc1abfa811ede03fd712efd14a886af6fa74045502f22c9feb1c45a291cf2d7bbe9bb94c388b6403:deadbeef"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "md5-sandwich-salt",
-        hashcat: &[hc!(40071, "866244ca1d318292a6f40b60e03fd29c:72219426709")],
-        john: &[],
-    },
-    Vector {
-        slug: "md5-two-nested-salts",
-        hashcat: &[hc!(
-            21310,
-            "dc91b5a658ef4b7d859e90742f340e24:708237:d270e9eea5802e346bcaa9b229f37766"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "md5-triple-two-salts",
-        hashcat: &[hc!(
-            21900,
-            "2c749af6c65cf3e82e5837e3056727f5:59331674906582121215362940957615121466283616005471:17254656838978443692786064919357750120910718779182716907569266"
         )],
         john: &[],
     },
@@ -1628,19 +1570,6 @@ pub const VECTORS: &[Vector] = &[
         hashcat: &[hc!(
             13900,
             "058c1c3773340c8563421e2b17e60eb7c916787e:827500576"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "md5-double-salt-md5",
-        hashcat: &[hc!(30500, "e13bb4b8e5a98db7277df344aa3363cf:28945624531")],
-        john: &[],
-    },
-    Vector {
-        slug: "symfony-legacy-sha256",
-        hashcat: &[hc!(
-            35800,
-            "e65e9e4f3cd2f28dd8f18de72a465b3a8cd982ba615fada61842ecea05ca0c9c:3fd6486e7c9d4eb920275412198bb7f8ed7eacd53ba953dd50f1e481952c15b5"
         )],
         john: &[],
     },

@@ -673,14 +673,9 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidHex,
         ),
         (
-            "md5-two-nested-salts".into(),
-            format!("{}:only-one", zeros(32)),
-            ParseErrorKind::InvalidLength,
-        ),
-        (
-            "md5-two-nested-salts".into(),
+            "md5-two-salts".into(),
             format!("{}:a:b:c", zeros(32)),
-            ParseErrorKind::InvalidLength,
+            ParseErrorKind::InvalidCharacter,
         ),
         (
             "aix-smd5".into(),
