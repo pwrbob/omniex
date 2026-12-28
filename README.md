@@ -951,9 +951,7 @@ checked against that command in CI.
 | `murmurhash64a` | MurmurHash64A | 34200 | - |
 | `des-plaintext` | DES (PT = $salt, key = $pass) | 14000 | - |
 | `des3-plaintext` | 3DES (PT = $salt, key = $pass) | 14100 | - |
-| `aes128-ecb-nokdf` | AES-128-ECB NOKDF (PT = $salt, key = $pass) | 26401 | - |
-| `aes192-ecb-nokdf` | AES-192-ECB NOKDF (PT = $salt, key = $pass) | 26402 | - |
-| `aes256-ecb-nokdf` | AES-256-ECB NOKDF (PT = $salt, key = $pass) | 26403 | - |
+| `aes-ecb-nokdf` | AES-ECB NOKDF (PT = $salt, key = $pass) | 26401, 26402, 26403 | - |
 | `krb5db-aes` | Kerberos 5, etype 17/18, DB | 28800, 28900 | `krb5-17, krb5-18` |
 | `krb5db-old` | Kerberos 5, etype 1/2/3, DB | 38400 | `krb5-3` |
 | `krb5tgs-aes` | Kerberos 5, etype 17/18, TGS-REP | 19600, 19700 | `krb5tgs-sha1` |

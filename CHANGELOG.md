@@ -413,6 +413,8 @@ version is zero, a minor release may change the CLI or a serialization.
   `sha1` replaces `sha1-double-md5`, `sha224` replaces `sha224-double` and
   `sha224-sha1`, `sha256` replaces `sha256-md5` and `sha256-double`, `sha384`
   replaces `sha384-utf16`, and `ntlm` replaces `ntlm-double`.
+- `aes-ecb-nokdf` replaces `aes128-ecb-nokdf`, `aes192-ecb-nokdf` and
+  `aes256-ecb-nokdf`; the line does not state the key size.
 - LastPass vault extraction accepts an encrypted username of more than one AES
   block, which is any of 16 characters or more.
 

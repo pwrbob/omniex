@@ -3,10 +3,8 @@
 //! The first sweep covers hashcat modes below 1000.
 
 mod adxcrypt;
-mod aes128_ecb_nokdf;
-mod aes192_ecb_nokdf;
-mod aes256_ecb_nokdf;
 mod aes_crypt_sha256;
+mod aes_ecb_nokdf;
 mod afs;
 mod aix_smd5;
 mod aix_ssha1;
@@ -445,9 +443,7 @@ mod zipmonster;
 
 pub use adxcrypt::Adxcrypt;
 pub use aes_crypt_sha256::AesCryptSha256;
-pub use aes128_ecb_nokdf::Aes128EcbNokdf;
-pub use aes192_ecb_nokdf::Aes192EcbNokdf;
-pub use aes256_ecb_nokdf::Aes256EcbNokdf;
+pub use aes_ecb_nokdf::AesEcbNokdf;
 pub use afs::Afs;
 pub use aix_smd5::AixSmd5;
 pub use aix_ssha1::AixSsha1;

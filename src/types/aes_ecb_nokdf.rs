@@ -1,16 +1,18 @@
-//! AES-128-ECB NOKDF (PT = $salt, key = $pass), rendered as `<ciphertext>:<salt>`.
+//! AES-ECB with the password as the key, rendered as `<ciphertext>:<salt>`.
 
 use crate::parse;
 use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
-/// AES-128-ECB NOKDF (PT = $salt, key = $pass) values.
+/// A block that AES-ECB encrypts with the password as the key.
+///
+/// The mode selects the key size, which the line does not state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, HashType)]
 #[hash(
-    name = "AES-128-ECB NOKDF (PT = $salt, key = $pass)",
-    slug = "aes128-ecb-nokdf",
-    hashcat = [26401],
+    name = "AES-ECB NOKDF (PT = $salt, key = $pass)",
+    slug = "aes-ecb-nokdf",
+    hashcat = [26401, 26402, 26403],
 )]
-pub struct Aes128EcbNokdf {
+pub struct AesEcbNokdf {
     /// 16-byte ciphertext
     #[field(role = ciphertext, encoding = hex)]
     pub ciphertext: [u8; 16],
@@ -20,7 +22,7 @@ pub struct Aes128EcbNokdf {
     pub salt: [u8; 16],
 }
 
-impl Parse for Aes128EcbNokdf {
+impl Parse for AesEcbNokdf {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
             return Err(parse::empty());
@@ -33,7 +35,7 @@ impl Parse for Aes128EcbNokdf {
     }
 }
 
-impl Render for Aes128EcbNokdf {
+impl Render for AesEcbNokdf {
     fn render_value(&self, _opts: &RenderOptions) -> String {
         format!(
             "{}:{}",

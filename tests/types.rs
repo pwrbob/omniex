@@ -1113,7 +1113,7 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
-            "aes128-ecb-nokdf".into(),
+            "aes-ecb-nokdf".into(),
             "abcd:00".into(),
             ParseErrorKind::InvalidLength,
         ),
