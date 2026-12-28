@@ -1,4 +1,5 @@
-//! PDF encryption dictionaries, rendered as a `$pdf$` field sequence.
+//! PDF encryption dictionaries, rendered as a `$pdf$` field sequence. John's
+//! older `$pdf$Standard*` lines are read too.
 
 use crate::parse::{self, FieldReader};
 use crate::{
@@ -65,6 +66,7 @@ pub struct Pdf {
 }
 
 const TAG: &str = "$pdf$";
+const OLD_TAG: &str = "$pdf$Standard*";
 const MAX_ID: usize = 128;
 const MAX_KEY: usize = 128;
 const HASHCAT_MIN_USER_KEY: usize = 40;
@@ -130,8 +132,78 @@ fn split_user_password(input: &str) -> (&str, Option<&str>) {
     }
 }
 
+fn check_key_length(fields: &FieldReader, key_length: u32) -> Result<(), ParseError> {
+    if key_length < 40 || !key_length.is_multiple_of(4) {
+        return Err(fields.error(
+            ParseErrorKind::InvalidLength,
+            "key length must be 40 to 256 bits in whole 4-bit steps",
+        ));
+    }
+    Ok(())
+}
+
+fn read_permissions(fields: &mut FieldReader) -> Result<i32, ParseError> {
+    fields
+        .text("permissions")?
+        .parse()
+        .ok()
+        .and_then(signed_permissions)
+        .ok_or_else(|| fields.error(ParseErrorKind::InvalidCharacter, "invalid permissions"))
+}
+
+/// Reads a hexadecimal field that John takes in lower case only.
+fn lower_hex<const N: usize>(fields: &mut FieldReader, name: &str) -> Result<Vec<u8>, ParseError> {
+    let text = fields.text(name)?;
+    if let Some(index) = text.bytes().position(|byte| byte.is_ascii_uppercase()) {
+        return Err(parse::error(
+            ParseErrorKind::InvalidHex,
+            fields.offset() + index,
+            format!("{name} must be lower-case hexadecimal"),
+        ));
+    }
+    parse::decode_hex_field::<N>(text, fields.offset(), name).map(Vec::from)
+}
+
+/// Reads the fields John's `prepare` rearranges into the current form. The
+/// attack flags and the PDF version take no part in it.
+fn parse_old(input: &str) -> Result<Pdf, ParseError> {
+    let mut fields = FieldReader::new(input, OLD_TAG, '*')?;
+    let owner_key = lower_hex::<32>(&mut fields, "owner key")?;
+    let user_key = lower_hex::<32>(&mut fields, "user key")?;
+    fields.expect("16", "document ID length")?;
+    let document_id = lower_hex::<16>(&mut fields, "document ID")?;
+    let encrypt_metadata = fields.decimal_max("metadata flag", 1)? as u8;
+    fields.decimal_max("user password attack flag", 1)?;
+    fields.decimal_max("known user password flag", 1)?;
+    fields.decimal::<u32>("PDF major version")?;
+    fields.decimal::<u32>("PDF minor version")?;
+    let key_length = fields.decimal_max("key length", 256)?;
+    check_key_length(&fields, key_length)?;
+    let permissions = read_permissions(&mut fields)?;
+    let revision = fields.decimal("revision")?;
+    let version = fields.decimal("version")?;
+    fields.finish()?;
+    Ok(Pdf {
+        version,
+        revision,
+        key_length,
+        permissions,
+        encrypt_metadata,
+        document_id,
+        user_key,
+        owner_key,
+        owner_encryption: None,
+        user_encryption: None,
+        rc4_key: None,
+        user_password: None,
+    })
+}
+
 impl Parse for Pdf {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
+        if input.starts_with(OLD_TAG) {
+            return parse_old(input);
+        }
         let (input, user_password) = split_user_password(input);
         if let Some(password) = user_password {
             let base = input.len() + 1;
@@ -148,18 +220,8 @@ impl Parse for Pdf {
         let version = fields.decimal("version")?;
         let revision = fields.decimal("revision")?;
         let key_length = fields.decimal_max("key length", 256)?;
-        if key_length < 40 || !key_length.is_multiple_of(4) {
-            return Err(fields.error(
-                ParseErrorKind::InvalidLength,
-                "key length must be 40 to 256 bits in whole 4-bit steps",
-            ));
-        }
-        let permissions = fields
-            .text("permissions")?
-            .parse()
-            .ok()
-            .and_then(signed_permissions)
-            .ok_or_else(|| fields.error(ParseErrorKind::InvalidCharacter, "invalid permissions"))?;
+        check_key_length(&fields, key_length)?;
+        let permissions = read_permissions(&mut fields)?;
         let encrypt_metadata = fields.decimal_max("metadata flag", 1)? as u8;
         let mut value = Self {
             version,

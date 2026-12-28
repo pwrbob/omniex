@@ -4411,6 +4411,70 @@ fn pdf_version_and_key_length_select_the_modes() {
 }
 
 #[test]
+fn pdf_reads_johns_older_form() {
+    let hex = |byte: &str, count: usize| byte.repeat(count);
+    let (owner, user, id) = (hex("0b", 32), hex("0c", 32), hex("0d", 16));
+    let old = |owner: &str, user: &str, id: &str, rest: &str| {
+        format!("$pdf$Standard*{owner}*{user}*16*{id}*{rest}")
+    };
+    let parse = |line: &str| omniex::types::Pdf::parse(line, &ParseOptions::default());
+    for (rest, head, modes) in [
+        ("1*1*0*1*6*40*-4*2*1", "1*2*40*-4*1", vec![10400, 10410]),
+        (
+            "0*1*0*1*4*128*-1028*3*2",
+            "2*3*128*-1028*0",
+            vec![10500, 25400],
+        ),
+        (
+            "1*0*1*1*4*128*4294966268*3*2",
+            "2*3*128*-1028*1",
+            vec![10500, 25400],
+        ),
+    ] {
+        let value = parse(&old(&owner, &user, &id, rest)).unwrap();
+        let mut expected: Vec<Mode> = modes.into_iter().map(Mode::Hashcat).collect();
+        expected.push(Mode::John("PDF"));
+        assert_eq!(value.modes(), expected, "{rest}");
+        for tool in [Tool::Hashcat, Tool::John] {
+            let options = RenderOptions {
+                tool,
+                ..RenderOptions::default()
+            };
+            assert_eq!(
+                value.render(&options).unwrap(),
+                format!("$pdf${head}*16*{id}*32*{user}*32*{owner}")
+            );
+        }
+    }
+
+    let good = "1*1*0*1*4*128*-1028*3*2";
+    let valid = old(&owner, &user, &id, good);
+    for line in [
+        old(&hex("0b", 31), &user, &id, good),
+        old(&owner, &hex("0c", 33), &id, good),
+        old(&owner, &user, &hex("0d", 15), good),
+        old(&hex("0B", 32), &user, &id, good),
+        old(&owner, &hex("0C", 32), &id, good),
+        old(&owner, &user, &hex("0D", 16), good),
+        old(&owner, &hex("0g", 32), &id, good),
+        valid.replace("*16*", "*17*"),
+        old(&owner, &user, &id, "2*1*0*1*4*128*-1028*3*2"),
+        old(&owner, &user, &id, "1*2*0*1*4*128*-1028*3*2"),
+        old(&owner, &user, &id, "1*1*2*1*4*128*-1028*3*2"),
+        old(&owner, &user, &id, "1*1*0*1*4*260*-1028*3*2"),
+        old(&owner, &user, &id, "1*1*0*1*4*36*-1028*3*2"),
+        old(&owner, &user, &id, "1*1*0*1*4*42*-1028*3*2"),
+        old(&owner, &user, &id, "1*1*0*1*4*128*4294967296*3*2"),
+        old(&owner, &user, &id, "1*1*0*1*4*128*-1028*x*2"),
+        old(&owner, &user, &id, "1*1*0*1*4*128*-1028*3*x"),
+        old(&owner, &user, &id, "1*1*0*1*4*128*-1028*3"),
+        format!("{valid}*0"),
+    ] {
+        assert!(parse(&line).is_err(), "{line}");
+    }
+}
+
+#[test]
 fn pdf_user_password_is_kept_for_the_owner_password_attack() {
     let hex = |bytes: usize| "0a".repeat(bytes);
     let line = |permissions: i32, password: &str| {

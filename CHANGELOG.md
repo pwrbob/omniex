@@ -102,6 +102,8 @@ version is zero, a minor release may change the CLI or a serialization.
   excludes PPMd and Zstandard, and Delta over bzip2 or Deflate is written as
   it reads it.
 - `sip-digest` offers each tool only the field lengths it reads.
+- PDF: John's older `$pdf$Standard*` lines are read and written in the
+  current form, which hashcat loads too.
 - The EIGRP extractor could panic on a truncated record, and the Enpass
   extractor accepted files too short to be a database.
 - 1Password: `agilekeychain` is merged into `onepassword-agile` and
