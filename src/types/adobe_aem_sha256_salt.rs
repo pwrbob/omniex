@@ -1,7 +1,9 @@
 //! Adobe AEM (SSPR, SHA-256 with Salt), rendered as `$sspr$3$<iterations>$<salt>$<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
 /// Adobe AEM (SSPR, SHA-256 with Salt) hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -9,6 +11,8 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "Adobe AEM (SSPR, SHA-256 with Salt)",
     slug = "adobe-aem-sha256-salt",
     hashcat = [40061],
+    john = ["sspr"],
+    modes_fn = adobe_aem_sha256_salt_modes,
 )]
 pub struct AdobeAemSha256Salt {
     /// Iteration count
@@ -22,6 +26,15 @@ pub struct AdobeAemSha256Salt {
     /// 32-byte digest
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 32],
+}
+
+fn adobe_aem_sha256_salt_modes(value: &AdobeAemSha256Salt) -> Vec<Mode> {
+    super::sspr::modes(
+        AdobeAemSha256Salt::DESCRIPTOR.john_modes(),
+        (40061, 1_000, 16),
+        value.iterations,
+        &value.salt,
+    )
 }
 
 impl Parse for AdobeAemSha256Salt {

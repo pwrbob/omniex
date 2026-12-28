@@ -1,7 +1,9 @@
 //! scrypt crypt(3) hashes, rendered as `$7$<parameters><salt>$<digest>`.
 
 use crate::parse::{self, FieldReader};
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
 /// scrypt hash in the crypt(3) format.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -10,6 +12,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     slug = "scryptcrypt",
     hashcat = [36300],
     john = ["scrypt"],
+    modes_fn = scryptcrypt_modes,
 )]
 pub struct Scryptcrypt {
     /// Binary logarithm of the CPU/memory cost (1 to 31)
@@ -24,7 +27,7 @@ pub struct Scryptcrypt {
     #[field(role = other, encoding = decimal)]
     pub p: u32,
 
-    /// Salt (at most 64 characters)
+    /// Salt (at most 197 characters, may be empty)
     #[field(role = salt, encoding = ascii)]
     pub salt: String,
 
@@ -38,8 +41,19 @@ const TAG: &str = "$7$";
 const ALPHABET: &[u8; 64] = b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 /// One character for the cost and five for each other parameter.
 const PARAMETERS_LEN: usize = 11;
-const MAX_SALT: usize = 64;
+/// John reads lines of at most 255 characters.
+const MAX_SALT: usize = 197;
+const HASHCAT_MAX_SALT: usize = 64;
 const DIGEST_LEN: usize = 43;
+
+fn scryptcrypt_modes(value: &Scryptcrypt) -> Vec<Mode> {
+    let mut modes = Vec::new();
+    if (1..=HASHCAT_MAX_SALT).contains(&value.salt.len()) {
+        modes.push(Mode::Hashcat(36300));
+    }
+    modes.extend(Scryptcrypt::DESCRIPTOR.john_modes());
+    modes
+}
 
 /// Reads a number stored six bits per character, least significant first.
 fn decode(text: &str) -> u32 {
@@ -72,12 +86,7 @@ impl Parse for Scryptcrypt {
                 "scrypt parameters are out of range",
             ));
         }
-        if !(1..=MAX_SALT).contains(&salt.len()) {
-            return Err(fields.error(
-                ParseErrorKind::InvalidLength,
-                format!("salt must be 1 to {MAX_SALT} characters"),
-            ));
-        }
+        parse::check_text_length(salt, base + PARAMETERS_LEN, MAX_SALT, "salt")?;
         let digest = fields.text("digest")?;
         parse::check_crypt64(digest, fields.offset(), DIGEST_LEN, "digest")?;
         fields.finish()?;

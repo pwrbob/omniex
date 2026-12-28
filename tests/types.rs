@@ -3580,10 +3580,14 @@ fn typed_john_formats_check_their_fields() {
         (
             "sasl-digest-md5",
             format!(
-                "$DIGEST-MD5$user$realm$nonce$imap/host$cnonce$00000001$auth$authzid${}",
+                "$DIGEST-MD5$user$realm$nonce$imap/host$cnonce$00000001$auth${}",
                 hex(16)
             ),
             vec![
+                format!(
+                    "$DIGEST-MD5$user$realm$nonce$imap/host$cnonce$00000001$auth$authzid${}",
+                    hex(16)
+                ),
                 format!(
                     "$DIGEST-MD5$user$realm$nonce$imap/host$cnonce$00000001$other${}",
                     hex(16)
@@ -3826,7 +3830,7 @@ fn typed_john_formats_check_their_fields() {
             vec![
                 format!("$ospf$5${}${}", hex(44), hex(32)),
                 format!("$ospf$1${}${}", hex(44), hex(32)),
-                format!("$ospf$2${}${}", hex(1565), hex(32)),
+                format!("$ospf$2${}${}", hex(815), hex(32)),
                 format!("$ospf$2${}", hex(44)),
             ],
         ),
@@ -3918,7 +3922,7 @@ fn typed_john_formats_check_their_fields() {
         ("gost94crypt", "$gost94hash$rounds=1000$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), vec!["$gost94hash$rounds=x$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost94hash$rounds=0$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost94hash$sssssssssssssssss$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost94hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost94hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-".to_owned(), "$gost94hash$salt".to_owned()]),
         ("streebog256crypt", "$gost12256hash$rounds=1000$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), vec!["$gost12256hash$rounds=x$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12256hash$rounds=0$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12256hash$sssssssssssssssss$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12256hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12256hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-".to_owned(), "$gost12256hash$salt".to_owned()]),
         ("gost12512crypt", "$gost12512hash$rounds=1000$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), vec!["$gost12512hash$rounds=x$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12512hash$rounds=0$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12512hash$sssssssssssssssss$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12512hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$gost12512hash$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-".to_owned(), "$gost12512hash$salt".to_owned()]),
-        ("sm3crypt", "$sm3$rounds=1000$salt$...........................................".to_owned(), vec!["$sm3$rounds=x$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$sm3$sssssssssssssssss$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$sm3$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa+".to_owned()]),
+        ("sm3crypt", "$sm3$rounds=1000$salt$...........................................".to_owned(), vec!["$sm3$rounds=x$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$sm3$sssssssssssssssssssss$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(), "$sm3$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa+".to_owned()]),
         ("virtualbox", format!("$vdi$aes-xts128$sha256$2000$3000$32$32${}${}${}${}", hex(32), hex(32), hex(32), hex(32)), vec![format!("$vdi$aes-xts192$sha256$2000$3000$32$32${}${}${}${}", hex(32), hex(32), hex(32), hex(32)), format!("$vdi$aes-xts128$sha1$2000$3000$32$32${}${}${}${}", hex(32), hex(32), hex(32), hex(32)), format!("$vdi$aes-xts128$sha256$2000$3000$64$32${}${}${}${}", hex(32), hex(32), hex(32), hex(32)), format!("$vdi$aes-xts128$sha256$0$3000$32$32${}${}${}${}", hex(32), hex(32), hex(32), hex(32)), format!("$vdi$aes-xts128$sha256$2000$3000$32$32${}${}${}${}${}", hex(32), hex(32), hex(32), hex(32), hex(1)), format!("$vbox$0$2000${}$9${}$3000${}${}", hex(32), hex(32), hex(32), hex(32)), format!("$vbox$1$2000${}$8${}$3000${}${}", hex(32), hex(32), hex(32), hex(32))]),
         ("vmware-vmx", format!("$vmx$1$0$0$10000${}${}", hex(16), hex(116)), vec![format!("$vmx$1$1$0$10000${}${}", hex(16), hex(116)), format!("$vmx$1$0$0$10000${}${}", hex(15), hex(116)), format!("$vmx$1$0$0$10000${}${}", hex(16), hex(32)), format!("$vmx$0$10000${}${}", hex(16), hex(33)), format!("$vmx$0$0${}${}", hex(16), hex(32))]),
         ("strip", format!("$strip$*{}", hex(1024)), vec![format!("$strip$*{}", hex(1023)), format!("$strip${}", hex(1024))]),
@@ -4166,6 +4170,7 @@ fn hashcat_only_formats_check_their_fields() {
             ),
             vec![
                 format!("$iclass${}${}${}${}", hex(8), hex(12), hex(4), hex(12)),
+                format!("$iclass${}${}", hex(8), hex(12)),
                 format!(
                     "$iclass${}${}${}${}${}",
                     hex(7),
@@ -4183,6 +4188,11 @@ fn hashcat_only_formats_check_their_fields() {
                     hex(4)
                 ),
             ],
+        ),
+        (
+            "iclass",
+            format!("$iclass${}${}${}", hex(8), hex(12), hex(4)),
+            vec![format!("$iclass${}${}${}$", hex(8), hex(12), hex(4))],
         ),
         (
             "onepassword-mobile",
@@ -4221,6 +4231,7 @@ fn hashcat_only_formats_check_their_fields() {
                 "$rc4$40$1000$e9a41693b759cf88929ca31203694f$0$48656c6c6f".to_owned(),
                 "$rc4$40$0$$0$48656c6c6f".to_owned(),
                 format!("$rc4$40$0$e9a4$0${}", hex(9)),
+                "$rc4$40$0$e9a41693b7$1$48656c6c6f".to_owned(),
             ],
         ),
         (
@@ -4229,7 +4240,10 @@ fn hashcat_only_formats_check_their_fields() {
             vec![
                 "$7$.6..../....nRiFmykMMn62$SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb/".to_owned(),
                 "$7$C...../....nRiFmykMMn62$SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb/".to_owned(),
-                "$7$C6..../....$SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb/".to_owned(),
+                format!(
+                    "$7$C6..../....{}$SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb/",
+                    "s".repeat(198)
+                ),
                 "$7$C6..../....nRiFmykMMn62$SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb".to_owned(),
             ],
         ),
@@ -4392,6 +4406,71 @@ fn pdf_version_and_key_length_select_the_modes() {
     assert_eq!(pdf(4, 4, 128, 16), [10500, 25400].map(Mode::Hashcat));
     assert_eq!(pdf(4, 4, 128, 0), [Mode::Hashcat(10500)]);
     assert_eq!(pdf(2, 3, 64, 16), []);
+    assert_eq!(pdf(1, 3, 40, 32), [Mode::Hashcat(10510)]);
+    assert_eq!(pdf(1, 3, 40, 0), []);
+}
+
+#[test]
+fn pdf_user_password_is_kept_for_the_owner_password_attack() {
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    let line = |permissions: i32, password: &str| {
+        format!(
+            "$pdf$2*3*128*{permissions}*1*16*{}*32*{}*32*{}*{password}",
+            hex(16),
+            hex(32),
+            hex(32)
+        )
+    };
+    let opts = ParseOptions::default();
+    for password in ["", "secret", "a*b:c", &"p".repeat(32)] {
+        let line = line(-3904, password);
+        let value = omniex::types::Pdf::parse(&line, &opts).unwrap();
+        assert_eq!(value.user_password.as_deref(), Some(password));
+        assert_eq!(value.modes(), [Mode::Hashcat(25400), Mode::John("PDF")]);
+        assert_eq!(value.render(&RenderOptions::default()).unwrap(), line);
+    }
+    let value = omniex::types::Pdf::parse(&line(-1_000_000, "secret"), &opts).unwrap();
+    assert_eq!(value.modes(), [Mode::John("PDF")]);
+    assert!(omniex::types::Pdf::parse(&line(-4, &"p".repeat(33)), &opts).is_err());
+}
+
+#[test]
+fn keepass_contents_and_cipher_select_the_tools() {
+    let modes = |version: u8, algorithm: u8, contents: usize| {
+        let hex = |bytes: usize| "0a".repeat(bytes);
+        let (seed, inline) = match version {
+            1 => (16, format!("1*{contents}*")),
+            _ => (32, String::new()),
+        };
+        let line = format!(
+            "$keepass$*{version}*50000*{algorithm}*{}*{}*{}*{}*{inline}{}",
+            hex(seed),
+            hex(32),
+            hex(16),
+            hex(32),
+            hex(contents)
+        );
+        omniex::types::Keepass::parse(&line, &ParseOptions::default())
+            .unwrap()
+            .modes()
+    };
+    let hashcat = [13400, 29700].map(Mode::Hashcat);
+    let john = Mode::John("KeePass");
+    assert_eq!(modes(1, 1, 0x7f_ff00), [hashcat[0], hashcat[1], john]);
+    assert_eq!(modes(1, 1, 0x80_0010), [john]);
+    assert_eq!(modes(1, 0, 48), [hashcat[0], hashcat[1], john]);
+    // hashcat takes the end of this line for a key file.
+    assert_eq!(modes(1, 0, 32), [john]);
+    assert_eq!(modes(1, 2, 48), hashcat);
+    assert_eq!(modes(2, 1, 32), []);
+}
+
+#[test]
+fn bitcoin_wif_writes_bech32_addresses_in_lower_case() {
+    let address = "bc1qxd76a5zamfyw0g2d2rxkdh0zt9m0uzmxmwjf0q";
+    let upper = address.to_ascii_uppercase();
+    let value = omniex::types::BitcoinWif::parse(&upper, &ParseOptions::default()).unwrap();
+    assert_eq!(value.render(&RenderOptions::default()).unwrap(), address);
 }
 
 #[test]
@@ -4406,6 +4485,16 @@ fn rakp_digest_selects_the_format() {
 #[test]
 fn tool_limits_select_the_modes() {
     let hex = |bytes: usize| "0a".repeat(bytes);
+    let scrypt = "SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb/";
+    let odf = |iterations: u32, data: usize| {
+        format!(
+            "$odf$*0*0*{iterations}*16*{}*8*{}*16*{}*0*{}",
+            hex(20),
+            hex(8),
+            hex(16),
+            hex(data)
+        )
+    };
     let cases = [
         (
             "openbsd-softraid",
@@ -4436,6 +4525,73 @@ fn tool_limits_select_the_modes() {
             "encdatavault-md5",
             format!("$encdv$3$1${}${}${}", hex(8), hex(8), hex(128)),
             vec![Mode::Hashcat(29940), Mode::John("ENCDataVault-MD5")],
+        ),
+        (
+            "scryptcrypt",
+            format!("$7$2/..../....${scrypt}"),
+            vec![Mode::John("scrypt")],
+        ),
+        (
+            "scryptcrypt",
+            format!("$7$C6..../....{}${scrypt}", "s".repeat(64)),
+            vec![Mode::Hashcat(36300), Mode::John("scrypt")],
+        ),
+        (
+            "scryptcrypt",
+            format!("$7$C6..../....{}${scrypt}", "s".repeat(197)),
+            vec![Mode::John("scrypt")],
+        ),
+        (
+            "sm3crypt",
+            format!("$sm3${}${}", "s".repeat(16), "a".repeat(43)),
+            vec![Mode::Hashcat(35100), Mode::John("sm3crypt")],
+        ),
+        (
+            "sm3crypt",
+            format!("$sm3${}${}", "s".repeat(20), "a".repeat(43)),
+            vec![Mode::Hashcat(35100)],
+        ),
+        (
+            "odf",
+            odf(1000, 8),
+            vec![Mode::Hashcat(18600), Mode::John("ODF")],
+        ),
+        ("odf", odf(999, 8), vec![Mode::John("ODF")]),
+        ("odf", odf(1000, 7), vec![Mode::John("ODF")]),
+        (
+            "sspr-sha1-salt",
+            format!("$sspr$2$100000${}${}", "s".repeat(32), hex(20)),
+            vec![Mode::Hashcat(40059), Mode::John("sspr")],
+        ),
+        (
+            "sspr-sha256-salt",
+            format!("$sspr$3$1000${}${}", "s".repeat(32), hex(32)),
+            vec![Mode::John("sspr")],
+        ),
+        (
+            "adobe-aem-sha256-salt",
+            format!("$sspr$3$1000${}${}", "0".repeat(16), hex(32)),
+            vec![Mode::Hashcat(40061), Mode::John("sspr")],
+        ),
+        (
+            "sspr-md5",
+            format!("$sspr$0$1000$NONE${}", hex(16)),
+            vec![Mode::John("sspr")],
+        ),
+        (
+            "sspr-sha512-salt",
+            format!("$sspr$4$100000${}${}", "s".repeat(31), hex(64)),
+            vec![Mode::John("sspr")],
+        ),
+        (
+            "sspr-pbkdf2-sha1",
+            format!("$pbkdf2-hmac-sha1$100001${}${}", hex(32), hex(20)),
+            vec![],
+        ),
+        (
+            "sspr-pbkdf2-sha512",
+            format!("$pbkdf2-hmac-sha512$100000.{}.{}", hex(32), hex(64)),
+            vec![Mode::Hashcat(40066)],
         ),
     ];
     for (slug, line, modes) in cases {

@@ -1846,7 +1846,10 @@ pub const VECTORS: &[Vector] = &[
             40057,
             "$sspr$0$100000$NONE$2c8586ef492e3c3dd3795395507dc14f"
         )],
-        john: &[],
+        john: &[john!(
+            "sspr",
+            "$sspr$0$100000$NONE$1e6172e71e6af1c15f4c5ca658815835"
+        )],
     },
     Vector {
         slug: "sspr-sha1",
@@ -1865,7 +1868,10 @@ pub const VECTORS: &[Vector] = &[
             40059,
             "$sspr$2$100000$CxCpGqosk9PkCBcoRFp6DLjjRhVEJKK8$a33283d71c2ecaf4f3017b0a89feca2fc879221c"
         )],
-        john: &[],
+        john: &[john!(
+            "sspr",
+            "$sspr$2$100000$tMR6sNepv6M6nOqOy3SWnAUWo22p0GI7$f0ae3140ce2cf46c13d0b6c4bd4fab65b45b27c0"
+        )],
     },
     Vector {
         slug: "sspr-sha256-salt",
@@ -1873,7 +1879,10 @@ pub const VECTORS: &[Vector] = &[
             40060,
             "$sspr$3$100000$ODk2NDA5Mjc2NDIwMjMwMjQyMTQ1NzMz$7195873d47c7e3627510862e37fe7cab9bc83b91feecb9864841bf80cff92419"
         )],
-        john: &[],
+        john: &[john!(
+            "sspr",
+            "$sspr$3$100000$blwmhFBUiq67iEX9WFc8EG8mCxWL4tCR$c0706a057dfdb5d31d6dd40f060c8982e1e134fdf1e7eb0d299009c2f56c1936"
+        )],
     },
     Vector {
         slug: "adobe-aem-sha256-salt",
@@ -1881,7 +1890,10 @@ pub const VECTORS: &[Vector] = &[
             40061,
             "$sspr$3$1000$f9bbf1381f481427$a1b45fd7eb190cc7f0bf831698cb777207eebbb4b7ea2abd6fff84be539aae62"
         )],
-        john: &[],
+        john: &[john!(
+            "sspr",
+            "$sspr$3$1000$a9d4b340cb43807b$33b8875ff3f9619e6ae984add262fb6b6f043e8ff9b065f4fb0863021aada275"
+        )],
     },
     Vector {
         slug: "sspr-sha512-salt",
@@ -1889,7 +1901,10 @@ pub const VECTORS: &[Vector] = &[
             40062,
             "$sspr$4$100000$NzYwNjMyNDc2MTQ2OTE4NTUzODAyODE3$0ce2e8b8efa4280e6e003d77cb45d45300dff3960c5c073f68303565fe62fe4ff3ada8cee7d3b87d0457335ab0df73c5c64ee1f71ccf6b8bd43a316ecb42ecd4"
         )],
-        john: &[],
+        john: &[john!(
+            "sspr",
+            "$sspr$4$100000$ZP3ftUBQwrovglISxt9ujUtwslsSMCjj$a2a89e0e185f2a32f18512415e4dfc379629f0222ead58f0207e9c9f7424c36fe9c7a615be6035849c11da1293da78e50e725a664b7f5fe123ede7871f13ae7f"
+        )],
     },
     Vector {
         slug: "adobe-aem-sha512-salt",
@@ -1897,7 +1912,10 @@ pub const VECTORS: &[Vector] = &[
             40063,
             "$sspr$4$1000$9ad596c50a5c9acd$d4cdc3c7d227e3cc57a9c9014b1eff1684808ef40191482cd8ae6e9d7b66211a5f04e4b34f494b0513a5f67b9614c5ff16e95e624a60f41b16b90533f305146e"
         )],
-        john: &[],
+        john: &[john!(
+            "sspr",
+            "$sspr$4$1000$9ad596c50a5c9acd$d4cdc3c7d227e3cc57a9c9014b1eff1684808ef40191482cd8ae6e9d7b66211a5f04e4b34f494b0513a5f67b9614c5ff16e95e624a60f41b16b90533f305146e"
+        )],
     },
     Vector {
         slug: "sspr-pbkdf2-sha1",

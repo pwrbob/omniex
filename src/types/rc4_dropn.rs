@@ -73,6 +73,12 @@ impl Parse for Rc4Dropn {
                 "ciphertext and plaintext must not be empty",
             ));
         }
+        if usize::from(value.offset) + value.plaintext.len() > value.ciphertext.len() {
+            return Err(fields.error(
+                ParseErrorKind::InvalidLength,
+                "plaintext runs past the ciphertext",
+            ));
+        }
         fields.finish()?;
         Ok(value)
     }

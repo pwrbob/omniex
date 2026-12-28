@@ -44,10 +44,6 @@ pub struct SaslDigestMd5 {
     #[field(role = other, encoding = ascii)]
     pub digest_uri: String,
 
-    /// Authorization identity (unknown in hashcat's form)
-    #[field(role = other, encoding = ascii)]
-    pub authorization_id: Option<String>,
-
     /// Response digest
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 16],
@@ -62,10 +58,9 @@ const JOHN_MAX_NONCES: usize = 123;
 fn sasl_digest_md5_modes(value: &SaslDigestMd5) -> Vec<Mode> {
     let mut modes = Vec::new();
     let nonces = value.nonce.len() + value.client_nonce.len() + 2;
-    // hashcat hashes neither an authorization identity nor the empty body
-    // digest that `auth-int` and `auth-conf` add.
+    // hashcat does not hash the empty body digest that `auth-int` and
+    // `auth-conf` add.
     if value.qop == "auth"
-        && value.authorization_id.is_none()
         && [
             &value.realm,
             &value.username,
@@ -81,18 +76,13 @@ fn sasl_digest_md5_modes(value: &SaslDigestMd5) -> Vec<Mode> {
     {
         modes.push(Mode::Hashcat(37600));
     }
-    let authorization = value
-        .authorization_id
-        .as_ref()
-        .map_or(0, |identity| identity.len() + 1);
     if value.username.len() < 64
         && value.realm.len() < 64
         && value.nonce.len() < 64
         && value.digest_uri.len() < 124
         && value.client_nonce.len() <= 32
         && value.nonce_count.len() < 9
-        && authorization <= 33
-        && nonces + authorization <= JOHN_MAX_NONCES
+        && nonces <= JOHN_MAX_NONCES
         && value.john().len() <= JOHN_MAX_LINE
     {
         modes.extend(SaslDigestMd5::DESCRIPTOR.john_modes());
@@ -102,12 +92,8 @@ fn sasl_digest_md5_modes(value: &SaslDigestMd5) -> Vec<Mode> {
 
 impl SaslDigestMd5 {
     fn john(&self) -> String {
-        let authorization = match &self.authorization_id {
-            Some(identity) => format!("{identity}$"),
-            None => String::new(),
-        };
         format!(
-            "{JOHN_TAG}{}${}${}${}${}${}${}${authorization}{}",
+            "{JOHN_TAG}{}${}${}${}${}${}${}${}",
             self.username,
             self.realm,
             self.nonce,
@@ -161,10 +147,6 @@ impl Parse for SaslDigestMd5 {
             let client_nonce = text(&mut fields, "client nonce")?;
             let nonce_count = nonce_count(&mut fields)?;
             let qop = qop(&mut fields)?;
-            let authorization_id = match input.matches('$').count() {
-                10 => Some(text(&mut fields, "authorization identity")?),
-                _ => None,
-            };
             let digest = fields.hex_array("digest")?;
             fields.finish()?;
             return Ok(Self {
@@ -175,7 +157,6 @@ impl Parse for SaslDigestMd5 {
                 nonce_count,
                 qop,
                 digest_uri,
-                authorization_id,
                 digest,
             });
         }
@@ -189,7 +170,6 @@ impl Parse for SaslDigestMd5 {
             nonce_count: nonce_count(&mut fields)?,
             qop: qop(&mut fields)?,
             digest_uri: text(&mut fields, "digest URI")?,
-            authorization_id: None,
             digest: fields.hex_array("digest")?,
         };
         fields.finish()?;

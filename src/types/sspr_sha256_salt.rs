@@ -1,7 +1,9 @@
 //! NetIQ SSPR (SHA-256 with Salt), rendered as `$sspr$3$<iterations>$<salt>$<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
 /// NetIQ SSPR (SHA-256 with Salt) hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -9,6 +11,8 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "NetIQ SSPR (SHA-256 with Salt)",
     slug = "sspr-sha256-salt",
     hashcat = [40060],
+    john = ["sspr"],
+    modes_fn = sspr_sha256_salt_modes,
 )]
 pub struct SsprSha256Salt {
     /// Iteration count
@@ -22,6 +26,15 @@ pub struct SsprSha256Salt {
     /// 32-byte digest
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 32],
+}
+
+fn sspr_sha256_salt_modes(value: &SsprSha256Salt) -> Vec<Mode> {
+    super::sspr::modes(
+        SsprSha256Salt::DESCRIPTOR.john_modes(),
+        (40060, 100_000, 32),
+        value.iterations,
+        &value.salt,
+    )
 }
 
 impl Parse for SsprSha256Salt {

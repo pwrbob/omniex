@@ -54,20 +54,21 @@ const MAX_IV: usize = 16;
 const MAX_SALT: usize = 32;
 const MAX_DATA: usize = 1024;
 const HASHCAT_SALT: usize = 16;
-const HASHCAT_MAX_ITERATIONS: u32 = 999_999;
+const HASHCAT_MIN_DATA: usize = 8;
+const HASHCAT_ITERATIONS: std::ops::RangeInclusive<u32> = 1_000..=999_999;
 
 fn odf_modes(value: &Odf) -> Vec<Mode> {
-    let (mode, key_size, iv, min_data) = match value.algorithm {
-        ALGORITHM_BLOWFISH => (18600, 16, 8, 1),
-        _ => (18400, 32, 16, 8),
+    let (mode, key_size, iv) = match value.algorithm {
+        ALGORITHM_BLOWFISH => (18600, 16, 8),
+        _ => (18400, 32, 16),
     };
     let mut modes = Vec::new();
     if value.key_size == key_size
         && value.iv.len() == iv
         && value.salt.len() == HASHCAT_SALT
         && value.original_length == 0
-        && value.data.len() >= min_data
-        && value.iterations <= HASHCAT_MAX_ITERATIONS
+        && value.data.len() >= HASHCAT_MIN_DATA
+        && HASHCAT_ITERATIONS.contains(&value.iterations)
     {
         modes.push(Mode::Hashcat(mode));
     }

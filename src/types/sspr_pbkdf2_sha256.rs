@@ -1,7 +1,9 @@
 //! NetIQ SSPR hashes, rendered as `$pbkdf2-sha256$<iterations>$<salt>$<digest>`.
 
 use crate::parse::{self, FieldReader};
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
 /// NetIQ Self Service Password Reset hash (PBKDF2-HMAC-SHA256).
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -9,6 +11,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "NetIQ SSPR (PBKDF2WithHmacSHA256)",
     slug = "sspr-pbkdf2-sha256",
     hashcat = [40065],
+    modes_fn = sspr_pbkdf2_sha256_modes,
 )]
 pub struct SsprPbkdf2Sha256 {
     /// Iteration count
@@ -37,6 +40,10 @@ fn value(fields: &mut FieldReader, name: &str) -> Result<[u8; 32], ParseError> {
         ));
     }
     parse::decode_base64_field(text, fields.offset(), name)
+}
+
+fn sspr_pbkdf2_sha256_modes(value: &SsprPbkdf2Sha256) -> Vec<Mode> {
+    super::sspr::pbkdf2_modes(40065, value.iterations)
 }
 
 impl Parse for SsprPbkdf2Sha256 {

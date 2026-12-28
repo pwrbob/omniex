@@ -58,12 +58,21 @@ pub struct Pdf {
     /// Recovered 40-bit RC4 key (optional)
     #[field(role = key, encoding = hex)]
     pub rc4_key: Option<[u8; 5]>,
+
+    /// Known user password, to attack the owner password (at most 32 bytes)
+    #[field(role = other, encoding = ascii)]
+    pub user_password: Option<String>,
 }
 
 const TAG: &str = "$pdf$";
 const MAX_ID: usize = 128;
 const MAX_KEY: usize = 128;
 const HASHCAT_MIN_USER_KEY: usize = 40;
+const MAX_USER_PASSWORD: usize = 32;
+/// Longest permissions hashcat 25400 reads, in characters.
+const HASHCAT_MAX_OWNER_PERMISSIONS: usize = 6;
+/// Fields up to the owner key.
+const COMMON_FIELDS: usize = 11;
 
 /// Normalizes a permission value, which PDF writers store as a signed or as
 /// an unsigned 32-bit number.
@@ -76,14 +85,28 @@ pub(crate) fn signed_permissions(value: i64) -> Option<i32> {
 pub fn pdf_modes(value: &Pdf) -> Vec<Mode> {
     let id = value.document_id.len();
     let keys = value.user_key.len() == 32 && value.owner_key.len() == 32;
+    let owner = matches!(id, 16 | 32)
+        && value.permissions.to_string().len() <= HASHCAT_MAX_OWNER_PERMISSIONS;
     let hashcat: &[u32] = match (value.version, value.revision, value.key_length) {
         (1 | 2, 2, 40) if keys && id == 16 => match value.rc4_key {
             Some(_) => &[10420],
             None => &[10400, 10410],
         },
-        (1 | 2, 3, 40) | (4, 4, 40) if keys && matches!(id, 0 | 16 | 32) => &[10510],
-        (2, 3, 128) | (4, 4, 128) if keys && matches!(id, 16 | 32) => &[10500, 25400],
-        (2, 3, 128) | (4, 4, 128) if keys && id == 0 => &[10500],
+        _ if value.rc4_key.is_some() => &[],
+        (1 | 2, 3, 40) | (4, 4, 40)
+            if keys && matches!(id, 16 | 32) && value.user_password.is_none() =>
+        {
+            &[10510]
+        }
+        (2, 3, 128) | (4, 4, 128) if keys && value.user_password.is_some() => {
+            if owner {
+                &[25400]
+            } else {
+                &[]
+            }
+        }
+        (2, 3, 128) | (4, 4, 128) if keys && owner => &[10500, 25400],
+        (2, 3, 128) | (4, 4, 128) if keys && matches!(id, 0 | 16 | 32) => &[10500],
         (5, 5, 256) if value.user_key.len() >= HASHCAT_MIN_USER_KEY => &[10600],
         (5, 6, 256) if value.user_key.len() >= HASHCAT_MIN_USER_KEY => &[10700],
         _ => &[],
@@ -95,8 +118,25 @@ pub fn pdf_modes(value: &Pdf) -> Vec<Mode> {
     modes
 }
 
+/// Splits off the user password that may follow the owner key of revisions 3
+/// and 4. It may itself contain separators.
+fn split_user_password(input: &str) -> (&str, Option<&str>) {
+    let revision = input.split('*').nth(1);
+    match input.match_indices('*').nth(COMMON_FIELDS - 1) {
+        Some((end, _)) if matches!(revision, Some("3" | "4")) => {
+            (&input[..end], Some(&input[end + 1..]))
+        }
+        _ => (input, None),
+    }
+}
+
 impl Parse for Pdf {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
+        let (input, user_password) = split_user_password(input);
+        if let Some(password) = user_password {
+            let base = input.len() + 1;
+            parse::check_text_length(password, base, MAX_USER_PASSWORD, "user password")?;
+        }
         let (line, rc4_key) = match input.rsplit_once(':') {
             Some((line, key)) => (
                 line,
@@ -133,6 +173,7 @@ impl Parse for Pdf {
             owner_encryption: None,
             user_encryption: None,
             rc4_key,
+            user_password: user_password.map(str::to_owned),
         };
         if !fields.is_done() {
             value.user_encryption = Some(fields.sized_hex("user file key", MAX_KEY)?);
@@ -164,6 +205,10 @@ impl Render for Pdf {
         if let Some(key) = self.rc4_key {
             line.push(':');
             line.push_str(&crate::format::hex(key));
+        }
+        if let Some(password) = &self.user_password {
+            line.push('*');
+            line.push_str(password);
         }
         line
     }

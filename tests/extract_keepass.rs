@@ -258,10 +258,12 @@ fn kdbx3_cipher_selects_the_crackers() {
     };
 
     assert!(modes(kdbx3()).contains(&Mode::Hashcat(13400)));
-    assert_eq!(
-        modes(kdbx3_with(2, &twofish)),
-        vec![Mode::John("KeePass")],
-        "hashcat's KDBX v2/v3 kernel only decrypts AES"
+    assert!(
+        matches!(
+            john(&Artifact::from_bytes("db", kdbx3_with(2, &twofish))),
+            Err(extract::ExtractError::Unsupported(_))
+        ),
+        "John reads Twofish only in KeePass 1.x databases"
     );
 
     let mut data = kdbx3_with(2, &chacha);

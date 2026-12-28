@@ -27,11 +27,12 @@ pub struct Gost12512crypt {
 }
 
 const TAG: &str = "$gost12512hash$";
+const MAX_SALT: usize = 16;
 const DIGEST_LEN: usize = 86;
 
 impl Parse for Gost12512crypt {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        let line = parse::rounds_crypt(input, TAG, DIGEST_LEN)?;
+        let line = parse::rounds_crypt(input, TAG, MAX_SALT, DIGEST_LEN)?;
         Ok(Self {
             rounds: line.rounds,
             salt: line.salt.to_owned(),

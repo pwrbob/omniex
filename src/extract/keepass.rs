@@ -3,6 +3,7 @@
 use sha2::{Digest, Sha256};
 
 use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe};
+use crate::types::KEEPASS_MAX_CONTENTS;
 use crate::types::Keepass;
 use crate::{HashType, HashValue};
 
@@ -67,7 +68,10 @@ impl<'a> Cursor<'a> {
 fn algorithm(cipher: &[u8]) -> Result<u8, ExtractError> {
     match cipher.get(..4) {
         Some([0x31, 0xc1, 0xf2, 0xe6]) => Ok(0),
-        Some([0xad, 0x68, 0xf2, 0x9f]) => Ok(1),
+        Some([0xad, 0x68, 0xf2, 0x9f]) => Err(ExtractError::Unsupported(
+            "neither hashcat nor John reads KeePass 2.x databases encrypted with Twofish"
+                .to_owned(),
+        )),
         Some([0xd6, 0x03, 0x8a, 0x2b]) => Ok(2),
         _ => Err(ExtractError::Unsupported(
             "unsupported KeePass cipher".to_owned(),
@@ -226,6 +230,11 @@ fn parse_kdb(cursor: &mut Cursor<'_>, artifact: &Artifact) -> Result<Keepass, Ex
     if remaining == 0 || !remaining.is_multiple_of(16) {
         return Err(ExtractError::Invalid(
             "KeePass 1.x encrypted content is not a whole number of cipher blocks".to_owned(),
+        ));
+    }
+    if remaining > KEEPASS_MAX_CONTENTS {
+        return Err(ExtractError::Unsupported(
+            "KeePass 1.x database is over the 256 MiB John reads".to_owned(),
         ));
     }
     let data = cursor.bytes(remaining)?;
