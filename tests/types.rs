@@ -2792,6 +2792,62 @@ fn kerberos_db_keys_follow_each_tools_field_limits() {
 }
 
 #[test]
+fn kerberos_db_keys_keep_the_spn_for_hashcat() {
+    let john = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    let aes17 = "1c41586d6c060071e08186ee214e725e";
+    let aes18 = "266b5a53a6d663c3f69174f3309acada8e467c097c7973699f86286a6cf1a6c7";
+    let des = "7f153708497ae385";
+    for (slug, etype, john_tag, key, spn) in [
+        ("krb5db-aes", 17, "$krb17$", aes17, "HTTP/web.test.local"),
+        (
+            "krb5db-aes",
+            18,
+            "$krb18$",
+            aes18,
+            "MSSQLSvc/db.test.local:1433",
+        ),
+        ("krb5db-old", 3, "$krb3$", des, "cifs/share$.test.local"),
+        ("krb5db-old", 1, "$krb3$", des, ""),
+    ] {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        let parse = |line: &str| registry::parse(descriptor, line, &ParseOptions::default());
+        let head = format!("$krb5db${etype}$test$TEST.LOCAL$");
+        let line = format!("{head}*{spn}*${key}");
+        let value = parse(&line).unwrap();
+        let described = value.describe();
+        let field = |name: &str| {
+            described
+                .iter()
+                .find(|entry| entry.field.name == name)
+                .map(|entry| entry.value.as_str())
+                .expect("field")
+        };
+        assert_eq!(field("username"), "test", "{line}");
+        assert_eq!(field("realm"), "TEST.LOCAL", "{line}");
+        assert_eq!(field("spn"), spn);
+        assert_eq!(value.render(&RenderOptions::default()).unwrap(), line);
+        assert_eq!(
+            value.render(&john).unwrap(),
+            format!("{john_tag}TEST.LOCALtest${key}"),
+            "the SPN takes no part in the key"
+        );
+        for (line, why) in [
+            (format!("{head}*{spn}${key}"), "the SPN must be closed"),
+            (format!("{head}*{spn}*{key}"), "a `$` follows the SPN"),
+            (format!("{head}{spn}*${key}"), "the SPN must be opened"),
+            (format!("{head}*a*b*${key}"), "the SPN ends at the next `*`"),
+            (format!("{head}*{spn}*$"), "the key is missing"),
+            (format!("{head}*{spn}*$0{key}"), "the key length is fixed"),
+        ] {
+            assert!(parse(&line).is_err(), "{why}: {line}");
+        }
+    }
+}
+
+#[test]
 fn nsec3_renders_the_same_name_hash_for_both_tools() {
     let john = RenderOptions {
         tool: omniex::Tool::John,

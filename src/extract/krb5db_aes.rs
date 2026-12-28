@@ -32,6 +32,7 @@ impl Extractor for Krb5DbAesExtractor {
                     etype: record.etype,
                     username,
                     realm,
+                    spn: None,
                     salt,
                     key: record.key,
                 }) as Box<dyn HashValue>

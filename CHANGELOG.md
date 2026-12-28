@@ -107,6 +107,8 @@ version is zero, a minor release may change the CLI or a serialization.
 - OpenDocument: John's `$sxc$*` lines for StarOffice and old OpenOffice files
   are read and written as `$odf$*`. hashcat 18600 is offered those whose
   checksum covers all of the data, as it does for files of 1 KiB and more.
+- `krb5db-aes` and `krb5db-old` read hashcat's form with an SPN before the
+  key and keep the SPN in a new `spn` field.
 - The EIGRP extractor could panic on a truncated record, and the Enpass
   extractor accepted files too short to be a database.
 - 1Password: `agilekeychain` is merged into `onepassword-agile` and
