@@ -16,6 +16,7 @@ import argparse
 import binascii
 import fnmatch
 import hashlib
+import http.client
 import json
 import os
 import shutil
@@ -319,9 +320,11 @@ def download(url: str) -> bytes:
         except urllib.error.HTTPError as error:
             if error.code not in (408, 429, 500, 502, 503, 504) or attempt + 1 == attempts:
                 fail(f"download failed ({url}): HTTP {error.code}")
-        except urllib.error.URLError as error:
+        # A connection that stalls or drops while the body is read raises
+        # TimeoutError or IncompleteRead instead of URLError.
+        except (OSError, http.client.HTTPException) as error:
             if attempt + 1 == attempts:
-                fail(f"download failed ({url}): {error.reason}")
+                fail(f"download failed ({url}): {error!r}")
         time.sleep(2 ** attempt)
     fail(f"download failed ({url})")
 
@@ -338,13 +341,8 @@ def request_path(url: str) -> str:
 
 
 def request_read(response) -> bytes:
-    chunks = []
-    while True:
-        chunk = response.read(65536)
-        if not chunk:
-            break
-        chunks.append(chunk)
-    return b"".join(chunks)
+    # Reading in chunks would accept a truncated body; this raises IncompleteRead.
+    return response.read()
 
 
 def is_lfs_pointer(data: bytes) -> bool:
