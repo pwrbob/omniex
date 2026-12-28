@@ -601,6 +601,8 @@ mod tests {
                 Mode::Hashcat(3500),
                 Mode::Hashcat(4300),
                 Mode::Hashcat(4400),
+                Mode::Hashcat(20900),
+                Mode::Hashcat(32800),
                 Mode::John("Raw-MD5"),
                 Mode::John("Raw-MD5u"),
             ]
