@@ -495,3 +495,33 @@ jobs:
           OMNIEX_JOHN_RUN: ${{ github.workspace }}/${{ env.JOHN_DIR }}/run
           OMNIEX_HASHCAT: ${{ github.workspace }}/${{ env.HASHCAT_DIR }}/hashcat
         run: scripts/ci-external-samples.sh "${{ matrix.shard }}" --skip-build
+
+  # The one check the main ruleset requires from this workflow. List every
+  # other job in `needs`, or its failure does not block a merge.
+  ci-ok:
+    name: ci-ok
+    needs:
+      - lint
+      - docs
+      - tests
+      - ui
+      - msrv
+      - audit
+      - secret-scan
+      - hashcat-build
+      - john-build
+      - hashcat
+      - john
+      - external-samples
+    # Without this a failed job would skip the check, and GitHub counts a
+    # skipped required check as passed.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
+          jq -e 'all(.[]; .result == "success")' <<<"$RESULTS" >/dev/null

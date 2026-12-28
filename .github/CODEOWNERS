@@ -1,0 +1,13 @@
+# Changes to these paths need a maintainer's approval; see "Merging" in
+# internals/DEVELOPMENT.md. The checks a pull request must pass are defined
+# here, so a pull request that changes them must not merge on its own.
+/.github/                @pwrbob
+/.cargo/                 @pwrbob
+/.gitleaks.toml          @pwrbob
+/docker/                 @pwrbob
+/scripts/                @pwrbob
+/AGENTS.md               @pwrbob
+/requirements-dev.txt    @pwrbob
+/rust-toolchain.toml     @pwrbob
+Cargo.lock               @pwrbob
+Cargo.toml               @pwrbob
