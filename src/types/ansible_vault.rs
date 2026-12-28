@@ -1,7 +1,7 @@
 //! Ansible Vault, rendered as `$ansible$<version>*<cipher>*<salt>*<ciphertext>*<hmac>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Ansible Vault encrypted values.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -38,22 +38,10 @@ impl Parse for AnsibleVault {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$ansible$", 0)?;
-        let fields = parse::split_fields(rest, '*', 5)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 5)?;
         Ok(Self {
-            version: fields[0].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    9,
-                    "invalid Ansible Vault version",
-                )
-            })?,
-            cipher: fields[1].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[1].1,
-                    "invalid Ansible Vault cipher",
-                )
-            })?,
+            version: parse::decimal(fields[0].0, fields[0].1, "Ansible Vault version")?,
+            cipher: parse::decimal(fields[1].0, fields[1].1, "Ansible Vault cipher")?,
             salt: parse::decode_hex_field::<32>(fields[2].0, fields[2].1, "salt")?,
             ciphertext: parse::decode_hex(fields[3].0, fields[3].1)?,
             hmac: parse::decode_hex_field::<32>(fields[4].0, fields[4].1, "hmac")?,

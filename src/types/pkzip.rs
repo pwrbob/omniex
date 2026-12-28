@@ -160,9 +160,11 @@ pub struct Pkzip {
 }
 
 pub fn pkzip_modes(value: &Pkzip) -> Vec<crate::Mode> {
+    let decimal = |field| parse::decimal::<u8>(field, 0, "PKZIP field").ok();
     let mut fields = value.payload.as_str().split('*');
     let Some(count) = fields
         .next()
+        .filter(|field| field.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .and_then(|field| usize::from_str_radix(field, 16).ok())
     else {
         return Vec::new();
@@ -173,7 +175,7 @@ pub fn pkzip_modes(value: &Pkzip) -> Vec<crate::Mode> {
     let mut compression = Vec::new();
     let mut checksum_only = true;
     for _ in 0..count {
-        let Some(data_type) = fields.next().and_then(|field| field.parse::<u8>().ok()) else {
+        let Some(data_type) = fields.next().and_then(decimal) else {
             return Vec::new();
         };
         if fields.next().is_none() {
@@ -187,7 +189,7 @@ pub fn pkzip_modes(value: &Pkzip) -> Vec<crate::Mode> {
                 }
             }
         }
-        let Some(kind) = fields.next().and_then(|field| field.parse::<u8>().ok()) else {
+        let Some(kind) = fields.next().and_then(decimal) else {
             return Vec::new();
         };
         compression.push(kind);

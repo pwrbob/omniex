@@ -36,13 +36,8 @@ impl Parse for Pbkdf1Sha1 {
         let (salt, salt_offset) = fields[1];
         let (digest, digest_offset) = fields[2];
 
-        let iterations = iterations.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                12 + iterations_offset,
-                "invalid PBKDF1 iteration count",
-            )
-        })?;
+        let iterations =
+            parse::decimal::<u32>(iterations, 12 + iterations_offset, "PBKDF1 iteration count")?;
         let salt = parse::decode_base64(salt, 12 + salt_offset)?;
         let digest = parse::decode_base64(digest, 12 + digest_offset)?;
         if digest.len() != 20 {

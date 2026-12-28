@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::collections::BTreeSet;
+
 use common::{VECTORS, vector_for};
 use omniex::types::{
     ArubaSha1, Blake2b, DjangoSha1, Episerver, Hmac, JuniperScreenos, LdapSha1, LdapSsha1,
@@ -871,7 +873,7 @@ fn invalid_inputs_return_stable_error_kinds() {
         (
             "django-pbkdf2-sha256".into(),
             "$django$*1*pbkdf2_sha256$0$qPmFbibfAY06$x/geVEkdZSlJMqvIYJ7G6i5l/6KJ0UpvLUU6cfj83VM=".into(),
-            ParseErrorKind::InvalidCharacter,
+            ParseErrorKind::InvalidLength,
         ),
         (
             "django-pbkdf2-sha256".into(),
@@ -1746,6 +1748,163 @@ fn render_is_stable_across_repeated_round_trips() {
             let reparsed = registry::parse(descriptor, &first, &ParseOptions::default()).unwrap();
             assert_eq!(reparsed.render(&RenderOptions::default()).unwrap(), first);
         }
+    }
+}
+
+/// Lines with numbers that the conformance vectors leave out.
+fn lines_with_optional_numbers() -> Vec<(&'static str, String)> {
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    let crypt = |digits: usize| "a".repeat(digits);
+    let base64 = |bytes: usize| omniex::format::base64(vec![7; bytes]);
+    vec![
+        ("apr1", format!("$apr1$rounds=2000$salt${}", crypt(22))),
+        ("sha256crypt", format!("$5$rounds=6000$salt${}", crypt(43))),
+        ("sha512crypt", format!("$6$rounds=6000$salt${}", crypt(86))),
+        (
+            "metamask",
+            format!(
+                "$metamask$rounds=600000${}${}${}",
+                base64(32),
+                base64(16),
+                base64(32)
+            ),
+        ),
+        (
+            "pdf",
+            format!(
+                "$pdf$Standard*{}*{}*16*{}*1*1*0*1*4*128*4294966268*3*2",
+                hex(32),
+                hex(32),
+                hex(16)
+            ),
+        ),
+        (
+            "odf",
+            format!(
+                "$sxc$*0*0*1024*16*{}*8*{}*16*{}*756*760*{}",
+                hex(20),
+                hex(8),
+                hex(16),
+                hex(760)
+            ),
+        ),
+    ]
+}
+
+/// Puts a `+` before every field that can be a number, and in place of its
+/// first digit for fields of a fixed width. A text field keeps the sign, and
+/// the value differs; a value that equals the one without the sign means that
+/// a number was read loosely. A refusal must point at the number,
+/// or at the start of a line whose tag the sign broke.
+#[test]
+fn numbers_never_accept_a_plus_sign() {
+    let vectors = VECTORS.iter().flat_map(|vector| {
+        let hashcat = vector.hashcat.iter().map(|entry| entry.text());
+        let john = vector.john.iter().map(|entry| entry.text());
+        hashcat.chain(john).map(|line| (vector.slug, line))
+    });
+    let mut loose = BTreeSet::new();
+    for (slug, line) in vectors.chain(lines_with_optional_numbers()) {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        let fields = |line: &str| {
+            let value = registry::parse(descriptor, line, &ParseOptions::default()).ok()?;
+            let described = value.describe().into_iter();
+            Some(described.map(|entry| entry.value).collect::<Vec<_>>())
+        };
+        assert!(fields(&line).is_some(), "`{slug}` does not parse: {line}");
+        let bytes = line.as_bytes();
+        let starts = (0..bytes.len()).filter(|&index| {
+            bytes[index].is_ascii_hexdigit()
+                && (index == 0 || !bytes[index - 1].is_ascii_alphanumeric())
+        });
+        for start in starts {
+            let (head, tail) = line.split_at(start);
+            let rest = &tail[1..];
+            for (plain, signed) in [
+                (line.clone(), format!("{head}+{tail}")),
+                (format!("{head}0{rest}"), format!("{head}+{rest}")),
+            ] {
+                match registry::parse(descriptor, &signed, &ParseOptions::default()) {
+                    Ok(_) if fields(&plain) == fields(&signed) => {
+                        loose.insert((slug, start));
+                    }
+                    Err(error) if error.message.ends_with("must be a decimal number") => {
+                        let field = &signed[error.offset..];
+                        assert!(
+                            error.offset == 0 || field.starts_with('+') || field.starts_with("-+"),
+                            "`{slug}`: {error} in {signed}"
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(
+        loose.is_empty(),
+        "a `+` was dropped at these offsets: {loose:?}"
+    );
+}
+
+#[test]
+fn numbers_that_would_not_render_back_are_refused() {
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    let luks = vector_for(registry::by_slug("luks-v2").expect("registered")).expect("vector");
+    let luks = luks.hashcat[0].text();
+    let cases = [
+        (
+            "apfs",
+            format!("$fvde$2$16${}$20000${}", hex(16), hex(40)),
+            format!("$fvde$2$17${}$20000${}", hex(16), hex(40)),
+            8,
+        ),
+        (
+            "filevault2",
+            format!("$fvde$1$16${}$20000${}", hex(16), hex(24)),
+            format!("$fvde$1$15${}$20000${}", hex(16), hex(24)),
+            8,
+        ),
+        (
+            "rar5",
+            format!("$rar5$16${}$15${}$8${}", hex(16), hex(16), hex(8)),
+            format!("$rar5$16${}$15${}$9${}", hex(16), hex(16), hex(8)),
+            78,
+        ),
+        (
+            "apr1",
+            format!("$apr1$rounds=1$salt${}", "a".repeat(22)),
+            format!("$apr1$rounds=0$salt${}", "a".repeat(22)),
+            13,
+        ),
+        (
+            "sha256crypt",
+            format!("$5$rounds=1$salt${}", "a".repeat(43)),
+            format!("$5$rounds=0$salt${}", "a".repeat(43)),
+            10,
+        ),
+        (
+            "sha512crypt",
+            format!("$6$rounds=1$salt${}", "a".repeat(86)),
+            format!("$6$rounds=0$salt${}", "a".repeat(86)),
+            10,
+        ),
+        (
+            "luks-v2",
+            luks.clone(),
+            luks.replacen("$512$", "$66048$", 1),
+            luks.find("$512$").expect("key size") + 1,
+        ),
+    ];
+    for (slug, good, bad, offset) in cases {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        let parse = |line: &str| registry::parse(descriptor, line, &ParseOptions::default());
+        assert!(parse(&good).is_ok(), "`{slug}`");
+        let error = parse(&bad).err().expect(slug);
+        assert_eq!(
+            (error.kind, error.offset),
+            (ParseErrorKind::InvalidLength, offset),
+            "`{slug}`: {error}"
+        );
     }
 }
 
@@ -2790,6 +2949,62 @@ fn kerberos_db_keys_follow_each_tools_field_limits() {
         ),
         Vec::<omniex::Mode>::new()
     );
+}
+
+#[test]
+fn kerberos_db_keys_keep_the_spn_for_hashcat() {
+    let john = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    let aes17 = "1c41586d6c060071e08186ee214e725e";
+    let aes18 = "266b5a53a6d663c3f69174f3309acada8e467c097c7973699f86286a6cf1a6c7";
+    let des = "7f153708497ae385";
+    for (slug, etype, john_tag, key, spn) in [
+        ("krb5db-aes", 17, "$krb17$", aes17, "HTTP/web.test.local"),
+        (
+            "krb5db-aes",
+            18,
+            "$krb18$",
+            aes18,
+            "MSSQLSvc/db.test.local:1433",
+        ),
+        ("krb5db-old", 3, "$krb3$", des, "cifs/share$.test.local"),
+        ("krb5db-old", 1, "$krb3$", des, ""),
+    ] {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        let parse = |line: &str| registry::parse(descriptor, line, &ParseOptions::default());
+        let head = format!("$krb5db${etype}$test$TEST.LOCAL$");
+        let line = format!("{head}*{spn}*${key}");
+        let value = parse(&line).unwrap();
+        let described = value.describe();
+        let field = |name: &str| {
+            described
+                .iter()
+                .find(|entry| entry.field.name == name)
+                .map(|entry| entry.value.as_str())
+                .expect("field")
+        };
+        assert_eq!(field("username"), "test", "{line}");
+        assert_eq!(field("realm"), "TEST.LOCAL", "{line}");
+        assert_eq!(field("spn"), spn);
+        assert_eq!(value.render(&RenderOptions::default()).unwrap(), line);
+        assert_eq!(
+            value.render(&john).unwrap(),
+            format!("{john_tag}TEST.LOCALtest${key}"),
+            "the SPN takes no part in the key"
+        );
+        for (line, why) in [
+            (format!("{head}*{spn}${key}"), "the SPN must be closed"),
+            (format!("{head}*{spn}*{key}"), "a `$` follows the SPN"),
+            (format!("{head}{spn}*${key}"), "the SPN must be opened"),
+            (format!("{head}*a*b*${key}"), "the SPN ends at the next `*`"),
+            (format!("{head}*{spn}*$"), "the key is missing"),
+            (format!("{head}*{spn}*$0{key}"), "the key length is fixed"),
+        ] {
+            assert!(parse(&line).is_err(), "{why}: {line}");
+        }
+    }
 }
 
 #[test]
@@ -4974,6 +5189,111 @@ fn pdf_version_and_key_length_select_the_modes() {
     assert_eq!(pdf(2, 3, 64, 16), []);
     assert_eq!(pdf(1, 3, 40, 32), [Mode::Hashcat(10510)]);
     assert_eq!(pdf(1, 3, 40, 0), []);
+}
+
+#[test]
+fn odf_reads_staroffice_lines() {
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    let head = format!("0*0*1024*16*{}*8*{}*16*{}", hex(20), hex(8), hex(16));
+    let parse = |line: &str| omniex::types::Odf::parse(line, &ParseOptions::default());
+    let john = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+
+    let padded = parse(&format!("$sxc$*{head}*756*760*{}", hex(760))).unwrap();
+    assert_eq!(padded.modes(), [Mode::John("ODF")]);
+    let line = padded.render(&john).unwrap();
+    assert_eq!(line, format!("$odf$*{head}*756*{}", hex(760)));
+    assert_eq!(parse(&line).unwrap(), padded);
+
+    let whole = parse(&format!("$sxc$*{head}*1024*1024*{}", hex(1024))).unwrap();
+    assert_eq!(whole.modes(), [Mode::Hashcat(18600), Mode::John("ODF")]);
+    assert_eq!(
+        whole.render(&john).unwrap(),
+        format!("$odf$*{head}*1024*{}", hex(1024))
+    );
+    assert_eq!(
+        whole.render(&RenderOptions::default()).unwrap(),
+        format!("$odf$*{head}*0*{}", hex(1024)),
+        "hashcat reads only an original length of 0"
+    );
+
+    for line in [
+        format!("$sxc$*{head}*756*{}", hex(760)),
+        format!("$sxc$*{head}*756*756*{}", hex(760)),
+        format!("$sxc$*{head}*756*x*{}", hex(760)),
+        format!("$sxc$*{head}*1025*1024*{}", hex(1024)),
+        format!("$sxc$*{head}*1024*1025*{}", hex(1025)),
+        format!("$sxc$*{head}*756*760*{}*0", hex(760)),
+        format!("$odf$*{head}*756*760*{}", hex(760)),
+    ] {
+        assert!(parse(&line).is_err(), "{line}");
+    }
+}
+
+#[test]
+fn pdf_reads_johns_older_form() {
+    let hex = |byte: &str, count: usize| byte.repeat(count);
+    let (owner, user, id) = (hex("0b", 32), hex("0c", 32), hex("0d", 16));
+    let old = |owner: &str, user: &str, id: &str, rest: &str| {
+        format!("$pdf$Standard*{owner}*{user}*16*{id}*{rest}")
+    };
+    let parse = |line: &str| omniex::types::Pdf::parse(line, &ParseOptions::default());
+    for (rest, head, modes) in [
+        ("1*1*0*1*6*40*-4*2*1", "1*2*40*-4*1", vec![10400, 10410]),
+        (
+            "0*1*0*1*4*128*-1028*3*2",
+            "2*3*128*-1028*0",
+            vec![10500, 25400],
+        ),
+        (
+            "1*0*1*1*4*128*4294966268*3*2",
+            "2*3*128*-1028*1",
+            vec![10500, 25400],
+        ),
+    ] {
+        let value = parse(&old(&owner, &user, &id, rest)).unwrap();
+        let mut expected: Vec<Mode> = modes.into_iter().map(Mode::Hashcat).collect();
+        expected.push(Mode::John("PDF"));
+        assert_eq!(value.modes(), expected, "{rest}");
+        for tool in [Tool::Hashcat, Tool::John] {
+            let options = RenderOptions {
+                tool,
+                ..RenderOptions::default()
+            };
+            assert_eq!(
+                value.render(&options).unwrap(),
+                format!("$pdf${head}*16*{id}*32*{user}*32*{owner}")
+            );
+        }
+    }
+
+    let good = "1*1*0*1*4*128*-1028*3*2";
+    let valid = old(&owner, &user, &id, good);
+    for line in [
+        old(&hex("0b", 31), &user, &id, good),
+        old(&owner, &hex("0c", 33), &id, good),
+        old(&owner, &user, &hex("0d", 15), good),
+        old(&hex("0B", 32), &user, &id, good),
+        old(&owner, &hex("0C", 32), &id, good),
+        old(&owner, &user, &hex("0D", 16), good),
+        old(&owner, &hex("0g", 32), &id, good),
+        valid.replace("*16*", "*17*"),
+        old(&owner, &user, &id, "2*1*0*1*4*128*-1028*3*2"),
+        old(&owner, &user, &id, "1*2*0*1*4*128*-1028*3*2"),
+        old(&owner, &user, &id, "1*1*2*1*4*128*-1028*3*2"),
+        old(&owner, &user, &id, "1*1*0*1*4*260*-1028*3*2"),
+        old(&owner, &user, &id, "1*1*0*1*4*36*-1028*3*2"),
+        old(&owner, &user, &id, "1*1*0*1*4*42*-1028*3*2"),
+        old(&owner, &user, &id, "1*1*0*1*4*128*4294967296*3*2"),
+        old(&owner, &user, &id, "1*1*0*1*4*128*-1028*x*2"),
+        old(&owner, &user, &id, "1*1*0*1*4*128*-1028*3*x"),
+        old(&owner, &user, &id, "1*1*0*1*4*128*-1028*3"),
+        format!("{valid}*0"),
+    ] {
+        assert!(parse(&line).is_err(), "{line}");
+    }
 }
 
 #[test]

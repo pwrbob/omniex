@@ -171,6 +171,30 @@ pub fn decimal<T: std::str::FromStr>(
     })
 }
 
+/// Parses a decimal field that may be negative: digits only, after an optional
+/// `-`.
+pub fn signed_decimal<T: std::str::FromStr>(
+    input: &str,
+    base: usize,
+    field: &str,
+) -> Result<T, ParseError> {
+    let digits = input.strip_prefix('-').unwrap_or(input);
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(error(
+            ParseErrorKind::InvalidCharacter,
+            base,
+            format!("{field} must be a decimal number"),
+        ));
+    }
+    input.parse().map_err(|_| {
+        error(
+            ParseErrorKind::InvalidLength,
+            base,
+            format!("{field} is out of range"),
+        )
+    })
+}
+
 /// Parses an iteration count, which must be at least 1.
 pub fn iterations(input: &str, base: usize) -> Result<u32, ParseError> {
     match decimal(input, base, "iteration count")? {
@@ -312,14 +336,28 @@ pub fn dynamic_line(input: &str, number: u32) -> Result<Option<DynamicLine<'_>>,
 
 /// Splits `input` into exactly `count` fields separated by `separator`.
 ///
-/// Each returned field carries its byte offset in the original input.
+/// Each returned field carries its byte offset in `input`. When `input` is
+/// part of a longer line, use [`split_fields_at`].
 pub fn split_fields(
     input: &str,
     separator: char,
     count: usize,
 ) -> Result<Vec<(&str, usize)>, ParseError> {
+    split_fields_at(input, 0, separator, count)
+}
+
+/// Splits `input`, which starts at the byte offset `base` of the original hash
+/// string, into exactly `count` fields separated by `separator`.
+///
+/// Each returned field carries its byte offset in the original hash string.
+pub fn split_fields_at(
+    input: &str,
+    base: usize,
+    separator: char,
+    count: usize,
+) -> Result<Vec<(&str, usize)>, ParseError> {
     let mut fields = Vec::with_capacity(count);
-    let mut offset = 0;
+    let mut offset = base;
 
     for (index, field) in input.split(separator).enumerate() {
         if index >= count {
@@ -336,7 +374,7 @@ pub fn split_fields(
     if fields.len() != count {
         return Err(error(
             ParseErrorKind::InvalidLength,
-            input.len(),
+            base + input.len(),
             format!("expected {count} fields separated by `{separator}`"),
         ));
     }
@@ -435,6 +473,12 @@ impl<'a> FieldReader<'a> {
     pub fn decimal<T: std::str::FromStr>(&mut self, field: &str) -> Result<T, ParseError> {
         let text = self.text(field)?;
         decimal(text, self.offset, field)
+    }
+
+    /// Reads a decimal field that may be negative.
+    pub fn signed_decimal<T: std::str::FromStr>(&mut self, field: &str) -> Result<T, ParseError> {
+        let text = self.text(field)?;
+        signed_decimal(text, self.offset, field)
     }
 
     /// Reads a decimal field that must be at most `max`.
@@ -679,6 +723,39 @@ fn hex_digit(byte: u8) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decimals_are_digits_with_a_sign_only_where_allowed() {
+        assert_eq!(decimal::<u8>("007", 0, "count").unwrap(), 7);
+        assert_eq!(signed_decimal::<i32>("-4", 0, "flags").unwrap(), -4);
+        assert_eq!(signed_decimal::<i32>("4", 0, "flags").unwrap(), 4);
+        for text in ["", "+4", "-", "--4", "-+4", "4-", " 4", "4 ", "0x4"] {
+            let error = signed_decimal::<i32>(text, 9, "flags").unwrap_err();
+            assert_eq!(error.kind, ParseErrorKind::InvalidCharacter, "{text}");
+            assert_eq!(error.offset, 9);
+        }
+        for text in ["", "+4", "-4"] {
+            let error = decimal::<i32>(text, 9, "count").unwrap_err();
+            assert_eq!(error.kind, ParseErrorKind::InvalidCharacter, "{text}");
+        }
+        for error in [
+            decimal::<u8>("256", 9, "count").unwrap_err(),
+            signed_decimal::<i8>("-129", 9, "count").unwrap_err(),
+        ] {
+            assert_eq!(
+                (error.kind, error.offset),
+                (ParseErrorKind::InvalidLength, 9)
+            );
+        }
+    }
+
+    #[test]
+    fn split_fields_at_reports_offsets_in_the_whole_line() {
+        let fields = split_fields_at("a*bc*d", 5, '*', 3).unwrap();
+        assert_eq!(fields, [("a", 5), ("bc", 7), ("d", 10)]);
+        assert_eq!(split_fields_at("a*b", 5, '*', 3).unwrap_err().offset, 8);
+        assert_eq!(split_fields_at("a*b*c", 5, '*', 2).unwrap_err().offset, 9);
+    }
 
     #[test]
     fn decodes_lower_and_upper_hex() {

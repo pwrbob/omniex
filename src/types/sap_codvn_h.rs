@@ -52,6 +52,7 @@ impl Parse for SapCodvnH {
                 "expected a space after the SAP scheme",
             )
         })?;
+        let rest_offset = rest_offset + 1;
         let iterations_text = rest.split_once('}').ok_or_else(|| {
             parse::error(
                 ParseErrorKind::InvalidCharacter,
@@ -59,13 +60,8 @@ impl Parse for SapCodvnH {
                 "expected a closing brace",
             )
         })?;
-        let iterations = iterations_text.0.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                rest_offset,
-                "invalid SAP iteration count",
-            )
-        })?;
+        let iterations =
+            parse::decimal::<u32>(iterations_text.0, rest_offset, "SAP iteration count")?;
         Ok(Self {
             scheme: scheme.to_owned(),
             iterations,

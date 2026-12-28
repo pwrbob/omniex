@@ -84,20 +84,7 @@ impl<'a> JohnFields<'a> {
 
     pub(crate) fn number(&mut self, name: &str) -> Result<u32, ParseError> {
         let (text, offset) = self.next(name)?;
-        if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err(parse::error(
-                ParseErrorKind::InvalidCharacter,
-                offset,
-                format!("invalid DMG {name}"),
-            ));
-        }
-        text.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidLength,
-                offset,
-                format!("DMG {name} is too large"),
-            )
-        })
+        parse::decimal(text, offset, &format!("DMG {name}"))
     }
 
     /// Lower-case hex bytes, as John reads them.

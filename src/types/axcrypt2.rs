@@ -1,7 +1,7 @@
 //! AxCrypt 2, rendered as `$axcrypt$*<version>*<iterations>*<key>*<data>*<iterations>*<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// AxCrypt 2 encrypted files.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -37,37 +37,25 @@ pub struct Axcrypt2 {
     pub digest: Vec<u8>,
 }
 
+const TAG: &str = "$axcrypt$*";
+
 impl Parse for Axcrypt2 {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        let rest = parse::strip_prefix(input, "$axcrypt$*", 0)?;
-        let fields = parse::split_fields(rest, '*', 6)?;
+        let rest = parse::strip_prefix(input, TAG, 0)?;
+        let fields = parse::split_fields_at(rest, TAG.len(), '*', 6)?;
         Ok(Self {
-            version: fields[0].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    10,
-                    "invalid AxCrypt version",
-                )
-            })?,
-            iterations: fields[1].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[1].1,
-                    "invalid AxCrypt iteration count",
-                )
-            })?,
+            version: parse::decimal(fields[0].0, fields[0].1, "AxCrypt version")?,
+            iterations: parse::decimal(fields[1].0, fields[1].1, "AxCrypt iteration count")?,
             key: parse::decode_hex(fields[2].0, fields[2].1)?,
             data: parse::decode_hex(fields[3].0, fields[3].1)?,
-            second_iterations: fields[4].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[4].1,
-                    "invalid AxCrypt second iteration count",
-                )
-            })?,
+            second_iterations: parse::decimal(
+                fields[4].0,
+                fields[4].1,
+                "AxCrypt second iteration count",
+            )?,
             digest: parse::decode_hex(fields[5].0, fields[5].1)?,
         })
     }

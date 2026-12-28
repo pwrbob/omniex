@@ -38,8 +38,8 @@ impl Parse for Sha256Crypt {
         let rest = parse::strip_prefix(input, "$5$", 0)?;
 
         let (rounds, rest, base) = if let Some(after_rounds) = rest.strip_prefix("rounds=") {
-            let (rounds, rest, next) = parse::split_once(after_rounds, '$', 9)?;
-            let rounds = parse::decimal(rounds, 9, "sha256crypt round count")?;
+            let (rounds, rest, next) = parse::split_once(after_rounds, '$', "$5$rounds=".len())?;
+            let rounds = parse::iterations(rounds, "$5$rounds=".len())?;
             (rounds, rest, next)
         } else {
             (0, rest, 3)

@@ -1,6 +1,6 @@
 type = "krb5tgs-aes"
 generator = "tests/fixtures/generate_kerberos_captures.py"
-notes = "TGS-REP etype 17 and 18 tickets for HTTP/web.example.com, encrypted with the recorded password of the service account srv_http; no real credentials."
+notes = "TGS-REP etype 17 and 18 tickets for HTTP/web.example.com, encrypted with the recorded password of the service account srv_http; no real credentials. several-spns.pcap adds a ticket for MSSQLSvc/db.example.com under srv_sql, which one account option cannot cover."
 options = { account = "srv_http" }
 
 [[case]]

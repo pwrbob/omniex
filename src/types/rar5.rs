@@ -31,14 +31,8 @@ impl Parse for Rar5 {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$rar5$16$", 0)?;
-        let fields = parse::split_fields(rest, '$', 5)?;
-        let iterations = fields[1].0.parse::<u8>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[1].1,
-                "invalid RAR5 iteration count",
-            )
-        })?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 5)?;
+        let iterations = parse::decimal::<u8>(fields[1].0, fields[1].1, "RAR5 iteration count")?;
         if iterations > 31 {
             return Err(parse::error(
                 ParseErrorKind::InvalidCharacter,
@@ -46,8 +40,15 @@ impl Parse for Rar5 {
                 "RAR5 iteration exponents are at most 31",
             ));
         }
+        if parse::decimal::<u32>(fields[3].0, fields[3].1, "RAR5 password check length")? != 8 {
+            return Err(parse::error(
+                ParseErrorKind::InvalidLength,
+                fields[3].1,
+                "RAR5 password checks are 8 bytes",
+            ));
+        }
         Ok(Self {
-            salt: parse::decode_hex_field::<16>(fields[0].0, 9, "salt")?,
+            salt: parse::decode_hex_field::<16>(fields[0].0, fields[0].1, "salt")?,
             iterations,
             iv: parse::decode_hex_field::<16>(fields[2].0, fields[2].1, "iv")?,
             password_check: parse::decode_hex_field::<8>(

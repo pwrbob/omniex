@@ -1,7 +1,7 @@
 //! RAR3-p, rendered as a `$RAR3$` field sequence.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// RAR3 packed-file hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -52,32 +52,14 @@ impl Parse for Rar3p {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$RAR3$*", 0)?;
-        let fields = parse::split_fields(rest, '*', 8)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 8)?;
         Ok(Self {
             header_type: fields[0].0.to_owned(),
             salt: parse::decode_hex_field::<8>(fields[1].0, fields[1].1, "salt")?,
             crc: parse::decode_hex_field::<4>(fields[2].0, fields[2].1, "crc")?,
-            pack_size: fields[3].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[3].1,
-                    "invalid RAR pack size",
-                )
-            })?,
-            unpack_size: fields[4].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[4].1,
-                    "invalid RAR unpack size",
-                )
-            })?,
-            method: fields[5].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[5].1,
-                    "invalid RAR method",
-                )
-            })?,
+            pack_size: parse::decimal(fields[3].0, fields[3].1, "RAR pack size")?,
+            unpack_size: parse::decimal(fields[4].0, fields[4].1, "RAR unpack size")?,
+            method: parse::decimal(fields[5].0, fields[5].1, "RAR method")?,
             data: parse::decode_hex(fields[6].0, fields[6].1)?,
             check: parse::decode_hex_field::<1>(fields[7].0, fields[7].1, "check")?,
         })

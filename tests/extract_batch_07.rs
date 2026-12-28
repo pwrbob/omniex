@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
-use omniex::extract::{self, Artifact, ExtractOptions, Probe};
+use omniex::extract::{self, Artifact, ExtractError, ExtractOptions, Probe};
 use omniex::{Mode, RenderOptions, Tool};
 
 fn fixture(kind: &str, name: &str) -> PathBuf {
@@ -108,6 +108,21 @@ fn probes_require_structural_evidence() {
         assert!(extract::by_slug(slug).unwrap().extract(&text).is_err());
         assert!(extract::by_slug(slug).unwrap().extract(&empty).is_err());
     }
+}
+
+#[test]
+fn krb5tgs_aes_refuses_tickets_for_several_spns() {
+    let several = artifact("krb5tgs-aes", "several-spns.pcap");
+    assert!(matches!(probe("krb5tgs-aes", &several), Probe::Yes(_)));
+    let error = extract::by_slug("krb5tgs-aes")
+        .unwrap()
+        .extract(&several)
+        .err()
+        .expect("one account cannot cover two services");
+    assert!(
+        matches!(&error, ExtractError::Unsupported(message) if message.contains("several SPNs")),
+        "{error:?}"
+    );
 }
 
 #[test]

@@ -269,6 +269,10 @@ def main():
         write(f"krb5tgs-aes/tgsrep-{etype}.der", reply)
         wrpcap(str(ROOT / "krb5tgs-aes" / f"tgsrep-{etype}.pcap"), [udp(reply, True)])
 
+    web = tgs_rep(17, "EXAMPLE.COM", "alice", "srv_http", "HTTP/web.example.com", bytes(range(0x50, 0x60)))
+    sql = tgs_rep(18, "EXAMPLE.COM", "alice", "srv_sql", "MSSQLSvc/db.example.com", bytes(range(0xB0, 0xC0)))
+    wrpcap(str(ROOT / "krb5tgs-aes" / "several-spns.pcap"), [udp(web, True), udp(sql, True)])
+
     carol = bytes(range(0x70, 0x80))
     write("krb5pa-aes/asreq-17.der", as_req(17, "EXAMPLE.COM", "carol", carol, False))
     write("krb5pa-aes/asreq-17-wrapped.der", as_req(17, "EXAMPLE.COM", "carol", carol, True))

@@ -66,15 +66,9 @@ impl Parse for Dpapi {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$DPAPImk$", 0)?;
-        let fields = parse::split_fields(rest, '*', 9)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 9)?;
         fn number(value: &str, offset: usize, name: &str) -> Result<u32, ParseError> {
-            value.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    offset,
-                    format!("invalid DPAPI {name}"),
-                )
-            })
+            parse::decimal(value, offset, &format!("DPAPI {name}"))
         }
 
         let contents = parse::decode_hex(fields[8].0, fields[8].1)?;
@@ -91,14 +85,14 @@ impl Parse for Dpapi {
             version: u8::try_from(number(fields[0].0, fields[0].1, "version")?).map_err(|_| {
                 parse::error(
                     ParseErrorKind::InvalidCharacter,
-                    11,
+                    fields[0].1,
                     "invalid DPAPI version",
                 )
             })?,
             context: u8::try_from(number(fields[1].0, fields[1].1, "context")?).map_err(|_| {
                 parse::error(
                     ParseErrorKind::InvalidCharacter,
-                    13,
+                    fields[1].1,
                     "invalid DPAPI context",
                 )
             })?,

@@ -52,20 +52,7 @@ const MAX_SALT: usize = 64;
 const MAX_KEY: usize = 256;
 
 fn decimal(text: &str, offset: usize, name: &str) -> Result<u32, ParseError> {
-    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(parse::error(
-            ParseErrorKind::InvalidCharacter,
-            offset,
-            format!("invalid BestCrypt {name}"),
-        ));
-    }
-    text.parse::<u32>().map_err(|_| {
-        parse::error(
-            ParseErrorKind::InvalidLength,
-            offset,
-            format!("BestCrypt {name} is too large"),
-        )
-    })
+    parse::decimal(text, offset, &format!("BestCrypt {name}"))
 }
 
 fn lower_hex(text: &str, offset: usize, max: usize, name: &str) -> Result<Vec<u8>, ParseError> {

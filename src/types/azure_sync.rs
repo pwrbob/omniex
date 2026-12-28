@@ -2,7 +2,7 @@
 //! `v1;PPH1_MD4,<object id>,<iterations>,<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Microsoft Azure AD Sync hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -27,14 +27,9 @@ impl Parse for AzureSync {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "v1;PPH1_MD4,", 0)?.trim_end_matches(';');
-        let fields = parse::split_fields(rest, ',', 3)?;
-        let iterations = fields[1].0.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[1].1,
-                "invalid Azure Sync iteration count",
-            )
-        })?;
+        let fields = parse::split_fields_at(rest, "v1;PPH1_MD4,".len(), ',', 3)?;
+        let iterations =
+            parse::decimal::<u32>(fields[1].0, fields[1].1, "Azure Sync iteration count")?;
         Ok(Self {
             object_id: fields[0].0.to_owned(),
             iterations,

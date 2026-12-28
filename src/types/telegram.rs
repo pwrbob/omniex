@@ -54,23 +54,11 @@ impl Parse for Telegram {
                 "Telegram values have three or four fields",
             ));
         }
-        let fields = parse::split_fields(rest, '*', count)?;
-        let version = fields[0].0.parse::<u8>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                10,
-                "invalid Telegram version",
-            )
-        })?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', count)?;
+        let version = parse::decimal::<u8>(fields[0].0, fields[0].1, "Telegram version")?;
         let (iterations, salt, digest) = if count == 4 {
             (
-                fields[1].0.parse::<u32>().map_err(|_| {
-                    parse::error(
-                        ParseErrorKind::InvalidCharacter,
-                        fields[1].1,
-                        "invalid Telegram iteration count",
-                    )
-                })?,
+                parse::decimal::<u32>(fields[1].0, fields[1].1, "Telegram iteration count")?,
                 fields[2],
                 fields[3],
             )

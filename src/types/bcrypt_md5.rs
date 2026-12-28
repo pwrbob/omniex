@@ -61,9 +61,7 @@ impl Parse for BcryptMd5 {
             ));
         }
 
-        let cost = input[4..6].parse::<u32>().map_err(|_| {
-            parse::error(ParseErrorKind::InvalidCharacter, 4, "invalid bcrypt cost")
-        })?;
+        let cost: u32 = parse::decimal(&input[4..6], 4, "bcrypt cost")?;
         if !(4..=31).contains(&cost) {
             return Err(parse::error(
                 ParseErrorKind::Other,

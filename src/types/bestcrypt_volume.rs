@@ -85,7 +85,7 @@ impl Parse for BestcryptVolume {
         }
         Ok(Self {
             version,
-            cipher: cipher.parse().expect("one or two digits"),
+            cipher: parse::decimal(cipher, cipher_offset, "BestCrypt cipher ID")?,
             salt,
             data: parse::decode_hex_field::<96>(field(3).0, field(3).1, "encrypted header")?,
         })

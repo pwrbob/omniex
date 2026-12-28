@@ -2,7 +2,7 @@
 //! `$MSONLINEACCOUNT$<version>$<iterations>$<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Microsoft Online Account hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -31,21 +31,10 @@ impl Parse for MicrosoftOnline {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$MSONLINEACCOUNT$", 0)?;
-        let fields = parse::split_fields(rest, '$', 3)?;
-        let version = fields[0].0.parse::<u8>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[0].1,
-                "invalid Microsoft Online version",
-            )
-        })?;
-        let iterations = fields[1].0.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[1].1,
-                "invalid Microsoft Online iteration count",
-            )
-        })?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 3)?;
+        let version = parse::decimal::<u8>(fields[0].0, fields[0].1, "Microsoft Online version")?;
+        let iterations =
+            parse::decimal::<u32>(fields[1].0, fields[1].1, "Microsoft Online iteration count")?;
         Ok(Self {
             version,
             iterations,

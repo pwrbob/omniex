@@ -1,7 +1,7 @@
 //! Ethereum PBKDF2 wallets, rendered as `$ethereum$p*<iterations>*<salt>*<ciphertext>*<mac>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Ethereum PBKDF2-HMAC-SHA256 wallets.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -34,15 +34,9 @@ impl Parse for EthereumPbkdf2 {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$ethereum$p*", 0)?;
-        let fields = parse::split_fields(rest, '*', 4)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 4)?;
         Ok(Self {
-            iterations: fields[0].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    12,
-                    "invalid Ethereum iteration count",
-                )
-            })?,
+            iterations: parse::decimal(fields[0].0, fields[0].1, "Ethereum iteration count")?,
             salt: parse::decode_hex(fields[1].0, fields[1].1)?,
             ciphertext: parse::decode_hex(fields[2].0, fields[2].1)?,
             mac: parse::decode_hex(fields[3].0, fields[3].1)?,

@@ -1,7 +1,7 @@
 //! Blockchain wallet, rendered as `$blockchain$[v2$]<iterations>$<length>$<data>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Blockchain wallet hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -46,37 +46,19 @@ impl Parse for Blockchain {
         }
         let rest = parse::strip_prefix(input, "$blockchain$", 0)?;
         if let Some(rest) = rest.strip_prefix("v2$") {
-            let fields = parse::split_fields(rest, '$', 3)?;
+            let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 3)?;
             return Ok(Self {
                 version: "v2".to_owned(),
-                iterations: fields[0].0.parse::<u32>().map_err(|_| {
-                    parse::error(
-                        ParseErrorKind::InvalidCharacter,
-                        fields[0].1,
-                        "invalid Blockchain iteration count",
-                    )
-                })?,
-                length: fields[1].0.parse::<u32>().map_err(|_| {
-                    parse::error(
-                        ParseErrorKind::InvalidCharacter,
-                        fields[1].1,
-                        "invalid Blockchain data length",
-                    )
-                })?,
+                iterations: parse::decimal(fields[0].0, fields[0].1, "Blockchain iteration count")?,
+                length: parse::decimal(fields[1].0, fields[1].1, "Blockchain data length")?,
                 data: parse::decode_hex(fields[2].0, fields[2].1)?,
             });
         }
-        let fields = parse::split_fields(rest, '$', 2)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 2)?;
         let data = parse::decode_hex(fields[1].0, fields[1].1)?;
         Ok(Self {
             version: "1".to_owned(),
-            iterations: fields[0].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[0].1,
-                    "invalid Blockchain iteration count",
-                )
-            })?,
+            iterations: parse::decimal(fields[0].0, fields[0].1, "Blockchain iteration count")?,
             length: data.len() as u32,
             data,
         })

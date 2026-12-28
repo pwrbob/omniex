@@ -1,9 +1,7 @@
 //! scrypt, rendered as `SCRYPT:<n>:<r>:<p>:<salt>:<digest>`.
 
 use crate::parse;
-use crate::{
-    HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions, Tool,
-};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions, Tool};
 
 /// scrypt password hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -41,15 +39,9 @@ impl Parse for Scrypt {
             return Err(parse::empty());
         }
         if let Some(rest) = input.strip_prefix("$ScryptKDF.pm$") {
-            let fields = parse::split_fields(rest, '*', 5)?;
+            let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 5)?;
             let number = |field: (&str, usize), name: &str| {
-                field.0.parse::<u32>().map_err(|_| {
-                    parse::error(
-                        ParseErrorKind::InvalidCharacter,
-                        field.1,
-                        format!("invalid scrypt {name}"),
-                    )
-                })
+                parse::decimal::<u32>(field.0, field.1, &format!("scrypt {name}"))
             };
             return Ok(Self {
                 n: number(fields[0], "cost")?,
@@ -60,15 +52,9 @@ impl Parse for Scrypt {
             });
         }
         let rest = parse::strip_prefix(input, "SCRYPT:", 0)?;
-        let fields = parse::split_fields(rest, ':', 5)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), ':', 5)?;
         let number = |field: (&str, usize), name: &str| {
-            field.0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    field.1,
-                    format!("invalid scrypt {name}"),
-                )
-            })
+            parse::decimal::<u32>(field.0, field.1, &format!("scrypt {name}"))
         };
         Ok(Self {
             n: number(fields[0], "cost")?,

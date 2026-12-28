@@ -59,15 +59,9 @@ impl Parse for Office {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$office$*", 0)?;
-        let fields = parse::split_fields(rest, '*', 7)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 7)?;
         fn number(value: &str, offset: usize, name: &str) -> Result<u32, ParseError> {
-            value.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    offset,
-                    format!("invalid Office {name}"),
-                )
-            })
+            parse::decimal(value, offset, &format!("Office {name}"))
         }
 
         let year = number(fields[0].0, fields[0].1, "year")?;

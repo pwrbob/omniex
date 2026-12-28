@@ -48,13 +48,8 @@ impl Parse for AixSsha512 {
             ));
         }
         let (exponent, rest) = rest.split_at(2);
-        let exponent = exponent.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                "ssha512".len() + 2,
-                "invalid AIX iteration exponent",
-            )
-        })?;
+        let exponent =
+            parse::decimal::<u32>(exponent, "ssha512".len() + 2, "AIX iteration exponent")?;
         if exponent > 31 {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
@@ -63,20 +58,20 @@ impl Parse for AixSsha512 {
             ));
         }
 
-        let rest = parse::strip_prefix(rest, "$", "ssha512".len() + 2)?;
-        let (salt, digest, digest_offset) = parse::split_once(rest, '$', "ssha512".len() + 3)?;
+        let rest = parse::strip_prefix(rest, "$", "ssha512".len() + 4)?;
+        let (salt, digest, digest_offset) = parse::split_once(rest, '$', "ssha512".len() + 5)?;
 
         if !salt.bytes().all(is_crypt_character) {
             return Err(parse::error(
                 ParseErrorKind::InvalidCharacter,
-                "ssha512".len() + 3,
+                "ssha512".len() + 5,
                 "AIX salt must use the crypt alphabet",
             ));
         }
         if digest.len() != 86 || !digest.bytes().all(is_crypt_character) {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
-                "ssha512".len() + 3 + digest_offset,
+                digest_offset,
                 "AIX ssha512 digest has the wrong length or alphabet",
             ));
         }

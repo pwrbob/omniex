@@ -1,7 +1,7 @@
 //! MIFARE Ultralight C key recovery hashes, rendered as a `$mfulc$` field sequence.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// MIFARE Ultralight C 3DES key recovery hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -42,15 +42,9 @@ impl Parse for Mifare {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$mfulc$", 0)?;
-        let fields = parse::split_fields(rest, '$', 7)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 7)?;
         fn number(value: &str, offset: usize, name: &str) -> Result<u8, ParseError> {
-            value.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    offset,
-                    format!("invalid MIFARE {name}"),
-                )
-            })
+            parse::decimal(value, offset, &format!("MIFARE {name}"))
         }
         Ok(Self {
             version: number(fields[0].0, fields[0].1, "version")?,

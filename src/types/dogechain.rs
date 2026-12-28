@@ -2,7 +2,7 @@
 //! `$dogechain$<type>*<iterations>*<data>*<salt>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Dogechain.info wallet hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -31,21 +31,10 @@ impl Parse for Dogechain {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$dogechain$", 0)?;
-        let fields = parse::split_fields(rest, '*', 4)?;
-        let kind = fields[0].0.parse::<u8>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[0].1,
-                "invalid Dogechain type",
-            )
-        })?;
-        let iterations = fields[1].0.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[1].1,
-                "invalid Dogechain iteration count",
-            )
-        })?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 4)?;
+        let kind = parse::decimal::<u8>(fields[0].0, fields[0].1, "Dogechain type")?;
+        let iterations =
+            parse::decimal::<u32>(fields[1].0, fields[1].1, "Dogechain iteration count")?;
         Ok(Self {
             kind,
             iterations,

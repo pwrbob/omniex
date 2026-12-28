@@ -33,6 +33,7 @@ impl Extractor for Krb5DbOldExtractor {
                 etype: Some(record.etype),
                 username,
                 realm,
+                spn: None,
                 salt,
                 key,
             }) as Box<dyn HashValue>);

@@ -117,20 +117,7 @@ struct Fields {
 }
 
 fn number<T: std::str::FromStr>(text: &str, offset: usize, name: &str) -> Result<T, ParseError> {
-    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(parse::error(
-            ParseErrorKind::InvalidCharacter,
-            offset,
-            format!("invalid {name}"),
-        ));
-    }
-    text.parse::<T>().map_err(|_| {
-        parse::error(
-            ParseErrorKind::InvalidCharacter,
-            offset,
-            format!("invalid {name}"),
-        )
-    })
+    parse::decimal(text, offset, name)
 }
 
 fn parse_fields(input: &str, tag: &str) -> Result<Fields, ParseError> {

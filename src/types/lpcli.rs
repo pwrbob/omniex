@@ -2,7 +2,7 @@
 //! `$lpcli$<version>$<email>$<pin>$<encrypted key>$<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// LastPass CLI hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -35,15 +35,9 @@ impl Parse for Lpcli {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$lpcli$", 0)?;
-        let fields = parse::split_fields(rest, '$', 5)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 5)?;
         Ok(Self {
-            version: fields[0].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    7,
-                    "invalid LP CLI version",
-                )
-            })?,
+            version: parse::decimal(fields[0].0, fields[0].1, "LP CLI version")?,
             email: fields[1].0.to_owned(),
             pin: fields[2].0.to_owned(),
             encrypted: parse::decode_hex(fields[3].0, fields[3].1)?,

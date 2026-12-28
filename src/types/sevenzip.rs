@@ -129,7 +129,8 @@ fn crc(fields: &mut FieldReader) -> Result<u32, ParseError> {
     let text = fields.text("CRC")?;
     let signed = text
         .strip_prefix('-')
-        .and_then(|_| text.parse::<i32>().ok())
+        .map(|_| crate::parse::signed_decimal::<i32>(text, fields.offset(), "CRC"))
+        .transpose()?
         .map(|crc| crc as u32);
     match signed {
         Some(crc) => Ok(crc),

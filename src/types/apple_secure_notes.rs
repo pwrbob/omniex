@@ -1,7 +1,7 @@
 //! Apple Secure Notes, rendered as `$ASN$*<version>*<iterations>*<salt>*<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Apple Secure Notes hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -34,22 +34,14 @@ impl Parse for AppleSecureNotes {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$ASN$*", 0)?;
-        let fields = parse::split_fields(rest, '*', 4)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 4)?;
         Ok(Self {
-            version: fields[0].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    6,
-                    "invalid Apple Secure Notes version",
-                )
-            })?,
-            iterations: fields[1].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[1].1,
-                    "invalid Apple Secure Notes iteration count",
-                )
-            })?,
+            version: parse::decimal(fields[0].0, fields[0].1, "Apple Secure Notes version")?,
+            iterations: parse::decimal(
+                fields[1].0,
+                fields[1].1,
+                "Apple Secure Notes iteration count",
+            )?,
             salt: fields[2].0.to_owned(),
             digest: parse::decode_hex_field::<24>(fields[3].0, fields[3].1, "digest")?,
         })

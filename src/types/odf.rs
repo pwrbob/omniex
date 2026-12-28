@@ -1,8 +1,10 @@
-//! OpenDocument files, rendered as an `$odf$*` field sequence.
+//! OpenDocument files, rendered as an `$odf$*` field sequence. StarOffice
+//! and old OpenOffice files, which John's converter writes as `$sxc$*` with
+//! an extra content length, use the same scheme.
 
 use crate::parse::FieldReader;
 use crate::{
-    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions, Tool,
 };
 
 /// Encrypted OpenDocument file.
@@ -39,7 +41,7 @@ pub struct Odf {
     #[field(role = salt, encoding = hex)]
     pub salt: Vec<u8>,
 
-    /// Content length (StarOffice only, else 0)
+    /// Content length without padding (StarOffice only, else 0)
     #[field(role = other, encoding = decimal)]
     pub original_length: u32,
 
@@ -49,6 +51,7 @@ pub struct Odf {
 }
 
 const TAG: &str = "$odf$*";
+const STAROFFICE_TAG: &str = "$sxc$*";
 const ALGORITHM_BLOWFISH: u8 = 0;
 const MAX_IV: usize = 16;
 const MAX_SALT: usize = 32;
@@ -56,6 +59,14 @@ const MAX_DATA: usize = 1024;
 const HASHCAT_SALT: usize = 16;
 const HASHCAT_MIN_DATA: usize = 8;
 const HASHCAT_ITERATIONS: std::ops::RangeInclusive<u32> = 1_000..=999_999;
+
+impl Odf {
+    /// Whether the checksum covers all of the data, which is all hashcat
+    /// supports. John reads an original length of 0 that way too.
+    fn checks_all_data(&self) -> bool {
+        self.original_length == 0 || self.original_length as usize == self.data.len()
+    }
+}
 
 fn odf_modes(value: &Odf) -> Vec<Mode> {
     let (mode, key_size, iv) = match value.algorithm {
@@ -66,7 +77,7 @@ fn odf_modes(value: &Odf) -> Vec<Mode> {
     if value.key_size == key_size
         && value.iv.len() == iv
         && value.salt.len() == HASHCAT_SALT
-        && value.original_length == 0
+        && value.checks_all_data()
         && value.data.len() >= HASHCAT_MIN_DATA
         && HASHCAT_ITERATIONS.contains(&value.iterations)
     {
@@ -78,7 +89,9 @@ fn odf_modes(value: &Odf) -> Vec<Mode> {
 
 impl Parse for Odf {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        let mut fields = FieldReader::new(input, TAG, '*')?;
+        let staroffice = input.starts_with(STAROFFICE_TAG);
+        let tag = if staroffice { STAROFFICE_TAG } else { TAG };
+        let mut fields = FieldReader::new(input, tag, '*')?;
         let algorithm = fields.decimal_max("cipher", 1)? as u8;
         fields.expect(&algorithm.to_string(), "checksum type")?;
         let iterations = fields.iterations()?;
@@ -94,7 +107,7 @@ impl Parse for Odf {
         } else {
             32
         };
-        let value = Self {
+        let mut value = Self {
             algorithm,
             iterations,
             key_size,
@@ -102,7 +115,12 @@ impl Parse for Odf {
             iv: fields.sized_hex("IV", MAX_IV)?,
             salt: fields.sized_hex("salt", MAX_SALT)?,
             original_length: fields.decimal_max("original length", MAX_DATA as u32)?,
-            data: fields.hex("content", MAX_DATA)?,
+            data: Vec::new(),
+        };
+        value.data = if staroffice {
+            fields.sized_hex("content", MAX_DATA)?
+        } else {
+            fields.hex("content", MAX_DATA)?
         };
         fields.finish()?;
         Ok(value)
@@ -110,7 +128,12 @@ impl Parse for Odf {
 }
 
 impl Render for Odf {
-    fn render_value(&self, _opts: &RenderOptions) -> String {
+    fn render_value(&self, opts: &RenderOptions) -> String {
+        let original_length = if opts.tool == Tool::Hashcat && self.checks_all_data() {
+            0
+        } else {
+            self.original_length
+        };
         format!(
             "{TAG}{0}*{0}*{1}*{2}*{3}*{4}*{5}*{6}*{7}*{8}*{9}",
             self.algorithm,
@@ -121,7 +144,7 @@ impl Render for Odf {
             crate::format::hex(&self.iv),
             self.salt.len(),
             crate::format::hex(&self.salt),
-            self.original_length,
+            original_length,
             crate::format::hex(&self.data)
         )
     }

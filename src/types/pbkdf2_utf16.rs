@@ -2,7 +2,7 @@
 //! `sha512utf16le:<iterations>:<salt>:<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// PBKDF2-HMAC-SHA512 over UTF-16LE passwords.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -31,14 +31,8 @@ impl Parse for Pbkdf2Sha512Utf16 {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "sha512utf16le:", 0)?;
-        let fields = parse::split_fields(rest, ':', 3)?;
-        let iterations = fields[0].0.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[0].1,
-                "invalid PBKDF2 iteration count",
-            )
-        })?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), ':', 3)?;
+        let iterations = parse::decimal::<u32>(fields[0].0, fields[0].1, "PBKDF2 iteration count")?;
         Ok(Self {
             iterations,
             salt: parse::decode_base64(fields[1].0, fields[1].1)?,
