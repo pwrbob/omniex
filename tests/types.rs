@@ -4411,6 +4411,47 @@ fn pdf_version_and_key_length_select_the_modes() {
 }
 
 #[test]
+fn odf_reads_staroffice_lines() {
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    let head = format!("0*0*1024*16*{}*8*{}*16*{}", hex(20), hex(8), hex(16));
+    let parse = |line: &str| omniex::types::Odf::parse(line, &ParseOptions::default());
+    let john = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+
+    let padded = parse(&format!("$sxc$*{head}*756*760*{}", hex(760))).unwrap();
+    assert_eq!(padded.modes(), [Mode::John("ODF")]);
+    let line = padded.render(&john).unwrap();
+    assert_eq!(line, format!("$odf$*{head}*756*{}", hex(760)));
+    assert_eq!(parse(&line).unwrap(), padded);
+
+    let whole = parse(&format!("$sxc$*{head}*1024*1024*{}", hex(1024))).unwrap();
+    assert_eq!(whole.modes(), [Mode::Hashcat(18600), Mode::John("ODF")]);
+    assert_eq!(
+        whole.render(&john).unwrap(),
+        format!("$odf$*{head}*1024*{}", hex(1024))
+    );
+    assert_eq!(
+        whole.render(&RenderOptions::default()).unwrap(),
+        format!("$odf$*{head}*0*{}", hex(1024)),
+        "hashcat reads only an original length of 0"
+    );
+
+    for line in [
+        format!("$sxc$*{head}*756*{}", hex(760)),
+        format!("$sxc$*{head}*756*756*{}", hex(760)),
+        format!("$sxc$*{head}*756*x*{}", hex(760)),
+        format!("$sxc$*{head}*1025*1024*{}", hex(1024)),
+        format!("$sxc$*{head}*1024*1025*{}", hex(1025)),
+        format!("$sxc$*{head}*756*760*{}*0", hex(760)),
+        format!("$odf$*{head}*756*760*{}", hex(760)),
+    ] {
+        assert!(parse(&line).is_err(), "{line}");
+    }
+}
+
+#[test]
 fn pdf_reads_johns_older_form() {
     let hex = |byte: &str, count: usize| byte.repeat(count);
     let (owner, user, id) = (hex("0b", 32), hex("0c", 32), hex("0d", 16));
