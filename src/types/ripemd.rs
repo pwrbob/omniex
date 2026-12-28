@@ -1,7 +1,7 @@
 //! RIPEMD, rendered as a bare hexadecimal digest.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// A single RIPEMD digest.
 ///
@@ -36,18 +36,12 @@ pub fn ripemd_modes(value: &Ripemd) -> Vec<crate::Mode> {
 
 impl Parse for Ripemd {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let digest = parse::decode_hex(input, 0)?;
-        if !matches!(digest.len(), 16 | 20 | 32 | 40) {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                0,
-                "RIPEMD digests are 16, 20, 32, or 40 bytes",
-            ));
-        }
-        Ok(Self { digest })
+        Ok(Self {
+            digest: parse::sized_digest(
+                input,
+                &[("$ripemd$", &[16, 20]), ("", &[16, 20, 32, 40])],
+            )?,
+        })
     }
 }
 

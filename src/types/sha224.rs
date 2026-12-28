@@ -19,12 +19,8 @@ pub struct Sha224 {
 
 impl Parse for Sha224 {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-
         Ok(Self {
-            digest: parse::decode_hex_field::<28>(input, 0, "digest")?,
+            digest: parse::tagged_digest(input, &["$SHA224$"])?,
         })
     }
 }

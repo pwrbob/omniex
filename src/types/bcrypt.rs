@@ -58,11 +58,11 @@ impl Parse for Bcrypt {
 
         let bytes = input.as_bytes();
         let prefix = &input[..4];
-        if !matches!(prefix, "$2a$" | "$2b$" | "$2y$") {
+        if !matches!(prefix, "$2a$" | "$2b$" | "$2x$" | "$2y$") {
             return Err(parse::error(
                 ParseErrorKind::InvalidCharacter,
                 0,
-                "expected `$2a$`, `$2b$`, or `$2y$` prefix",
+                "expected `$2a$`, `$2b$`, `$2x$`, or `$2y$` prefix",
             ));
         }
 

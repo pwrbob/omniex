@@ -275,10 +275,13 @@ mod iscsi {
 
 pub struct ChapExtractor;
 
-fn value(kind: u8, challenge: &[u8], response: &[u8]) -> Option<Chap> {
+fn value(id: u8, challenge: &[u8], response: &[u8]) -> Option<Chap> {
+    if !(1..=Chap::MAX_CHALLENGE).contains(&challenge.len()) {
+        return None;
+    }
     Some(Chap {
-        kind,
-        challenge: challenge.try_into().ok()?,
+        id,
+        challenge: challenge.to_vec(),
         response: response.try_into().ok()?,
     })
 }
@@ -286,25 +289,19 @@ fn value(kind: u8, challenge: &[u8], response: &[u8]) -> Option<Chap> {
 fn values(artifact: &Artifact) -> Result<Vec<Chap>, ExtractError> {
     let mut records = BTreeSet::new();
     for exchange in ppp::exchanges(artifact)? {
-        if exchange.challenge.len() == 16
-            && exchange.response.len() == 16
-            && let Some(chap) = value(exchange.id, &exchange.challenge, &exchange.response)
-        {
-            records.insert((chap.kind, chap.challenge, chap.response));
+        if let Some(chap) = value(exchange.id, &exchange.challenge, &exchange.response) {
+            records.insert((chap.id, chap.challenge, chap.response));
         }
     }
     for exchange in iscsi::exchanges(artifact)? {
-        if exchange.challenge.len() == 16
-            && exchange.response.len() == 16
-            && let Some(chap) = value(exchange.id, &exchange.challenge, &exchange.response)
-        {
-            records.insert((chap.kind, chap.challenge, chap.response));
+        if let Some(chap) = value(exchange.id, &exchange.challenge, &exchange.response) {
+            records.insert((chap.id, chap.challenge, chap.response));
         }
     }
     Ok(records
         .into_iter()
-        .map(|(kind, challenge, response)| Chap {
-            kind,
+        .map(|(id, challenge, response)| Chap {
+            id,
             challenge,
             response,
         })
@@ -321,10 +318,10 @@ impl Extractor for ChapExtractor {
             (Ok(ppp), Ok(iscsi)) => {
                 let ppp_match = ppp
                     .iter()
-                    .any(|value| value.challenge.len() == 16 && value.response.len() == 16);
+                    .any(|found| value(found.id, &found.challenge, &found.response).is_some());
                 let iscsi_match = iscsi
                     .iter()
-                    .any(|value| value.challenge.len() == 16 && value.response.len() == 16);
+                    .any(|found| value(found.id, &found.challenge, &found.response).is_some());
                 if ppp_match || iscsi_match {
                     Probe::yes("CHAP challenge-response")
                 } else {

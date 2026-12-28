@@ -21,7 +21,14 @@ impl Parse for FormSpring {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        let (digest, salt, salt_offset) = parse::split_once(input, '$', 0)?;
+        let (digest, digest_offset, salt, salt_offset) =
+            if let Some(line) = parse::dynamic_line(input, 61)? {
+                let salt = line.salt_text()?;
+                (line.digest, line.digest_offset, salt, line.salt_offset)
+            } else {
+                let (digest, salt, salt_offset) = parse::split_once(input, '$', 0)?;
+                (digest, 0, salt.to_owned(), salt_offset)
+            };
         if salt.is_empty() {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
@@ -30,8 +37,8 @@ impl Parse for FormSpring {
             ));
         }
         Ok(Self {
-            digest: parse::decode_hex_field::<32>(digest, 0, "digest")?,
-            salt: salt.to_owned(),
+            digest: parse::decode_hex_field::<32>(digest, digest_offset, "digest")?,
+            salt,
         })
     }
 }

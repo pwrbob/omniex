@@ -41,9 +41,10 @@ fn values(artifact: &Artifact) -> Result<Vec<Mschapv2>, ExtractError> {
             |(domain, username, server_challenge, nt_response, peer_challenge)| Mschapv2 {
                 domain,
                 username,
-                server_challenge,
+                server_challenge: Some(server_challenge),
                 nt_response,
-                peer_challenge,
+                peer_challenge: Some(peer_challenge),
+                challenge_hash: None,
             },
         )
         .collect())

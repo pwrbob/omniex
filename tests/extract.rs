@@ -368,13 +368,13 @@ fn pgp2hc_encrypted_private_key_fields() {
     );
     assert_eq!(
         parsed.salt,
-        [0xcb, 0x18, 0xe7, 0x78, 0x84, 0xf2, 0xf0, 0x55]
+        Some([0xcb, 0x18, 0xe7, 0x78, 0x84, 0xf2, 0xf0, 0x55])
     );
     assert_eq!(parsed.s2k_type, 3);
     assert_eq!(parsed.s2k_mode, 254);
     assert_eq!(parsed.s2k_hash, 8);
     assert_eq!(parsed.cipher, 7);
-    assert_eq!(parsed.iterations, 65536);
+    assert_eq!(parsed.iterations, Some(65536));
     assert_eq!(parsed.encrypted_size as usize, parsed.encrypted_data.len());
     assert_eq!(parsed.iv_size as usize, parsed.iv.len());
 }

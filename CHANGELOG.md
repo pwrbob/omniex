@@ -10,6 +10,43 @@ version is zero, a minor release may change the CLI or a serialization.
 - Lines that 0.2.4 read are read again: RIP and OSPF packets without the
   `$netmd5$` tag, and `$krb5tgs$23$` lines whose account holds only an SPN.
   A computer account, whose name ends with `$`, is read too.
+- Lines that John loads but omniex refused are read:
+  - John's tags on plain digests, such as `$NT$`, `$MD4$`, `$SHA256$`,
+    `$keccak256$`, `$ripemd$` and `$haval$`, which name the type, so the line
+    needs no `--type`. `$gost$` and `$gost-cp$` also tell the S-box set, which
+    `gost` keeps in the new field `sbox` and uses to choose the hashcat mode.
+    `{MD4}` and `{MD5}` with base64 are read too.
+  - The `$dynamic_N$` spelling that John writes to its pot file for a named
+    format: MD5, SHA1, Cisco PIX and ASA, OSC, PHPS, MediaWiki, FormSpring and
+    AS/400 SSHA1. Other `$dynamic_N$` lines stay unread.
+  - `$NETNTLM$`, `$NETLM$`, `$NETHALFLM$`, `$NETNTLMv2$` and `$MSCHAPv2$`,
+    which convert to hashcat where it has a mode. The challenges of `mschapv2`
+    are optional, next to a new `challenge_hash`.
+  - `$mongodb$1$` network logins, with the server's nonce in the new field
+    `salt`; `version` is gone and other versions are refused.
+  - SunMD5 with `$md5$`, a salt of up to 16 characters or a single `$` before
+    the digest; bcrypt `$2x$`; md5crypt with an empty salt or any characters;
+    SHA-crypt with a salt over 16 characters, which is cut there as crypt(3)
+    does; DCC2 without an iteration count or with a `#` in the user name;
+    mscash as `M$user#digest`; `$LION$`; `$sisha256$`; `$crc32c$`; `$cisco4$`;
+    SAP user names with a `$`; MediaWiki and PHPS salts that are not decimal
+    digits.
+  - QNX hashes with a round count, and `qnx-sha256` and `qnx-sha512` are
+    offered to John. S/Key chains of MD5, SHA1 and RIPEMD-160, CHAP challenges
+    of up to 128 bytes, which the extractor also finds, eCryptfs lines without
+    a salt, AxCrypt 1 with a key file, and GPG keys with a simple
+    string-to-key or protected only by a checksum.
+- Fields that were misread have their real meaning: `andotp` holds the IV,
+  ciphertext and GCM tag, not a salt and iteration count, and `osc` a 2-byte
+  salt, not a year. `iterated-sha256` shows its iterations and salt, `chap`
+  its `id` (was `kind`), and `axcrypt1` its `wrapped_key` (was `data`).
+- A SunMD5 line with a single `$` before the digest was written with two,
+  which makes it another hash.
+- `cisco-asa` is written for John as `$dynamic_20$`. Of a file with several
+  `user:hash` lines John loads only the first.
+- NetNTLMv2 exchanges are offered to John only when the user name and domain
+  hold no `$` and the blob has 14 to 512 bytes, and DCC2 hashes to each tool
+  only within its limits.
 - Hashes that a tool loads but omniex refused are read again: PDF lines with
   a known user password (hashcat 25400), KeePass 1 databases over 8 MiB
   (John), `sm3crypt` salts of 17 to 20 characters (hashcat), `$7$` scrypt

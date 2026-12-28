@@ -35,13 +35,7 @@ impl Parse for Md5Crypt {
 
         let (rounds, rest, base) = if let Some(after_rounds) = rest.strip_prefix("rounds=") {
             let (rounds, rest, next) = parse::split_once(after_rounds, '$', 10)?;
-            let rounds = rounds.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    10,
-                    "invalid md5crypt round count",
-                )
-            })?;
+            let rounds = parse::decimal(rounds, 10, "md5crypt round count")?;
             (rounds, rest, next)
         } else {
             (0, rest, 3)
@@ -49,18 +43,18 @@ impl Parse for Md5Crypt {
 
         let (salt, digest, digest_offset) = parse::split_once(rest, '$', base)?;
 
-        if salt.is_empty() || salt.len() > 8 {
+        if salt.len() > 8 {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
                 base,
-                "md5crypt salt must contain 1 to 8 characters",
+                "md5crypt salt must contain at most 8 characters",
             ));
         }
-        if !salt.bytes().all(is_crypt_character) {
+        if salt.contains(':') {
             return Err(parse::error(
                 ParseErrorKind::InvalidCharacter,
                 base,
-                "md5crypt salt must use the crypt alphabet",
+                "md5crypt salt must not contain `:`",
             ));
         }
         if digest.len() != 22 {

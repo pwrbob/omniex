@@ -26,12 +26,25 @@ pub struct Dcc2 {
     pub digest: [u8; 16],
 }
 
-pub fn dcc2_modes(_value: &Dcc2) -> Vec<crate::Mode> {
-    vec![
-        crate::Mode::Hashcat(2100),
-        crate::Mode::Hashcat(31600),
-        crate::Mode::John("mscash2"),
-    ]
+const TAG: &str = "$DCC2$";
+/// The count both tools use for a line without one.
+const DEFAULT_ITERATIONS: u32 = 10240;
+const HASHCAT_MAX_ITERATIONS: u32 = 999_999;
+const HASHCAT_MAX_USERNAME: usize = 256;
+const JOHN_MAX_ITERATIONS: u32 = 0xffff;
+const JOHN_MAX_USERNAME: usize = 128;
+
+pub fn dcc2_modes(value: &Dcc2) -> Vec<crate::Mode> {
+    let mut modes = Vec::new();
+    if value.iterations <= HASHCAT_MAX_ITERATIONS && value.username.len() <= HASHCAT_MAX_USERNAME {
+        modes.extend([crate::Mode::Hashcat(2100), crate::Mode::Hashcat(31600)]);
+    }
+    if value.iterations <= JOHN_MAX_ITERATIONS
+        && value.username.encode_utf16().count() <= JOHN_MAX_USERNAME
+    {
+        modes.push(crate::Mode::John("mscash2"));
+    }
+    modes
 }
 
 impl Parse for Dcc2 {
@@ -40,21 +53,26 @@ impl Parse for Dcc2 {
             return Err(parse::empty());
         }
 
-        let rest = parse::strip_prefix(input, "$DCC2$", 0)?;
-        let (iterations, rest, rest_offset) = parse::split_once(rest, '#', 6)?;
-        let iterations = iterations.parse::<u32>().map_err(|_| {
-            parse::error(
+        let rest = parse::strip_prefix(input, TAG, 0)?;
+        let Some((account, digest)) = rest.rsplit_once('#') else {
+            return Err(parse::error(
                 ParseErrorKind::InvalidCharacter,
-                6,
-                "invalid DCC2 iteration count",
-            )
-        })?;
-        let (username, digest, digest_offset) = parse::split_once(rest, '#', rest_offset)?;
+                input.len(),
+                "expected `#` before the DCC2 digest",
+            ));
+        };
+        let (iterations, username) = match account.split_once('#') {
+            Some((iterations, username)) => (
+                parse::decimal(iterations, TAG.len(), "DCC2 iteration count")?,
+                username,
+            ),
+            None => (DEFAULT_ITERATIONS, account),
+        };
 
         Ok(Self {
             iterations,
             username: username.to_owned(),
-            digest: parse::decode_hex_field::<16>(digest, digest_offset, "digest")?,
+            digest: parse::decode_hex_field::<16>(digest, TAG.len() + account.len() + 1, "digest")?,
         })
     }
 }

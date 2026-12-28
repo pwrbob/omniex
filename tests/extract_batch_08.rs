@@ -868,3 +868,20 @@ fn mschapv2_extractor_refuses_names_that_break_the_hash_line() {
         ));
     }
 }
+
+#[test]
+fn chap_extractor_reads_challenges_of_other_lengths() {
+    let mut data = std::fs::read(fixture("chap", "ppp.pcap")).unwrap();
+    let challenge = data
+        .windows(4)
+        .position(|window| window == [0xcc, 0x7e, 0x52, 0x47])
+        .expect("fixture challenge");
+    data[challenge - 1] = 8;
+    let artifact = Artifact::from_bytes("ppp.pcap", data);
+    let extractor = extract::by_slug("chap").unwrap();
+    assert!(matches!(extractor.probe(&artifact), Probe::Yes(_)));
+    assert_eq!(
+        rendered(&extractor.extract(&artifact).unwrap(), Tool::John),
+        ["$chap$0*cc7e5247514551ac*fdfdad5277812ae40956a66f3db23308"]
+    );
+}

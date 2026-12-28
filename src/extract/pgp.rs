@@ -19,7 +19,7 @@ struct SymmetricSession {
     s2k_hash: u32,
     cipher: u8,
     iterations: u32,
-    salt: Vec<u8>,
+    salt: [u8; 8],
 }
 
 fn skip_space(data: &[u8], mut pos: usize) -> usize {
@@ -109,8 +109,12 @@ fn pgp_ocb(data: &[u8]) -> Option<Pgp> {
         cipher: 7,
         iv_size: 12,
         iv: nonce,
-        iterations,
-        salt,
+        iterations: Some(iterations),
+        salt: Some(salt.try_into().ok()?),
+        modulus: None,
+        order: None,
+        generator: None,
+        public_value: None,
     })
 }
 
@@ -262,7 +266,7 @@ impl Extractor for PgpExtractor {
 struct StringToKeyFields {
     kind: u8,
     hash: u32,
-    salt: Vec<u8>,
+    salt: [u8; 8],
     iterations: u32,
 }
 
@@ -275,7 +279,7 @@ fn string_to_key(s2k: &StringToKey) -> Result<StringToKeyFields, ExtractError> {
         } => Ok(StringToKeyFields {
             kind: 3,
             hash: u32::from(hash_algorithm(*hash_alg)),
-            salt: salt.to_vec(),
+            salt: *salt,
             iterations: (16 + u32::from(count & 15)) << (u32::from(count >> 4) + 6),
         }),
         other => Err(ExtractError::Unsupported(format!(
@@ -319,8 +323,12 @@ fn symmetric_hash(session: SymmetricSession, usage: u8, data: &[u8]) -> Result<P
         cipher: session.cipher,
         iv_size: 0,
         iv: Vec::new(),
-        iterations: session.iterations,
-        salt: session.salt,
+        iterations: Some(session.iterations),
+        salt: Some(session.salt),
+        modulus: None,
+        order: None,
+        generator: None,
+        public_value: None,
     })
 }
 
@@ -482,8 +490,12 @@ fn convert(
         iv_size: u8::try_from(iv.len())
             .map_err(|_| ExtractError::Invalid("OpenPGP IV is too large".to_owned()))?,
         iv: iv.to_vec(),
-        iterations: s2k.iterations,
-        salt: s2k.salt,
+        iterations: Some(s2k.iterations),
+        salt: Some(s2k.salt),
+        modulus: None,
+        order: None,
+        generator: None,
+        public_value: None,
     })
 }
 

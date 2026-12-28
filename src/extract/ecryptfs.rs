@@ -7,8 +7,6 @@ use crate::{HashType, HashValue};
 
 pub struct EcryptfsExtractor;
 
-const DEFAULT_SALT: [u8; 8] = [0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77];
-
 fn parse(artifact: &Artifact) -> Result<Ecryptfs, ExtractError> {
     let data = artifact.primary().read_all().map_err(|error| {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
@@ -68,8 +66,6 @@ fn parse_version_two(data: &[u8]) -> Result<Ecryptfs, ExtractError> {
     let signature = parse::decode_hex_field::<8>(signature, 10, "signature")
         .map_err(|error| ExtractError::Invalid(format!("invalid eCryptfs signature: {error}")))?;
     Ok(Ecryptfs {
-        version: 0,
-        flags: 1,
         salt: salt.try_into().expect("8-byte salt"),
         signature,
     })
@@ -86,9 +82,7 @@ fn parse_version_one(data: &[u8]) -> Result<Ecryptfs, ExtractError> {
     let signature = parse::decode_hex_field::<8>(signature, 0, "signature")
         .map_err(|error| ExtractError::Invalid(format!("invalid eCryptfs signature: {error}")))?;
     Ok(Ecryptfs {
-        version: 0,
-        flags: 1,
-        salt: DEFAULT_SALT,
+        salt: Ecryptfs::DEFAULT_SALT,
         signature,
     })
 }

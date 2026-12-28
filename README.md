@@ -848,7 +848,7 @@ checked against that command in CI.
 | `ike-psk` | IKE-PSK | 5300, 5400 | `IKE` |
 | `netntlmv1` | NetNTLMv1 | 5500, 27000 | `netntlm, netntlm-naive, netlm, nethalflm` |
 | `netntlmv2` | NetNTLMv2 | 5600, 27100 | `netntlmv2, ntlmv2-opencl, netlmv2` |
-| `cisco-ios4` | Cisco-IOS type 4 | 5700 | - |
+| `cisco-ios4` | Cisco-IOS type 4 | 5700 | `Raw-SHA256` |
 | `samsung-android` | Samsung Android | 5800 | - |
 | `whirlpool` | Whirlpool | 6100, 40174, 40175 | `whirlpool, whirlpool0, whirlpool1` |
 | `gost` | GOST R 34.11-94 | 6900, 40088 | `gost` |
@@ -928,8 +928,8 @@ checked against that command in CI.
 | `citrix-netscaler-sha1` | Citrix NetScaler SHA1 | 8100 | `Citrix_NS10` |
 | `wbb3` | WBB3 | 8400 | `wbb3` |
 | `qnx-md5` | QNX MD5 | 19000 | `qnx` |
-| `qnx-sha256` | QNX SHA2-256 | 19100 | - |
-| `qnx-sha512` | QNX SHA2-512 | 19200 | - |
+| `qnx-sha256` | QNX SHA2-256 | 19100 | `qnx` |
+| `qnx-sha512` | QNX SHA2-512 | 19200 | `qnx` |
 | `pbkdf2-hmac` | PBKDF2-HMAC | 40031, 40032, 40024, 40034 | `PBKDF2-HMAC-MD4, PBKDF2-HMAC-MD5, PBKDF2-HMAC-SHA1, PBKDF2-HMAC-SHA256, PBKDF2-HMAC-SHA512` |
 | `passlib-pbkdf2-sha512` | Python passlib pbkdf2-sha512 | 40042 | - |
 | `passlib-pbkdf2-sha256` | Python passlib pbkdf2-sha256 | 40043 | - |
@@ -944,7 +944,7 @@ checked against that command in CI.
 | `pbkdf1-sha1` | PBKDF1-SHA1 | 40070 | - |
 | `web2py-pbkdf2-sha512` | Web2py pbkdf2-sha512 | 40050 | - |
 | `crc32` | CRC32 | 11500 | `CRC32` |
-| `crc32c` | CRC32C | 27900 | - |
+| `crc32c` | CRC32C | 27900 | `CRC32` |
 | `murmurhash` | MurmurHash | 25700 | - |
 | `murmurhash3` | MurmurHash3 | 27800 | - |
 | `crc64jones` | CRC64Jones | 28000 | - |

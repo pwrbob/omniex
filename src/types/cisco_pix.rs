@@ -24,9 +24,10 @@ impl Parse for CiscoPix {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        parse::check_crypt64(input, 0, LEN, "digest")?;
+        let (digest, base) = parse::strip_tag(input, &["$dynamic_19$"]);
+        parse::check_crypt64(digest, base, LEN, "digest")?;
         Ok(Self {
-            digest: input.to_owned(),
+            digest: digest.to_owned(),
         })
     }
 }

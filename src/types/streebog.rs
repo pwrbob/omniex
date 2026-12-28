@@ -1,7 +1,7 @@
 //! Streebog, rendered as a bare hexadecimal digest.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// A single Streebog digest.
 ///
@@ -36,18 +36,16 @@ pub fn streebog_modes(value: &Streebog) -> Vec<crate::Mode> {
 
 impl Parse for Streebog {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let digest = parse::decode_hex(input, 0)?;
-        if !matches!(digest.len(), 32 | 64) {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                0,
-                "Streebog digests are 32 or 64 bytes",
-            ));
-        }
-        Ok(Self { digest })
+        Ok(Self {
+            digest: parse::sized_digest(
+                input,
+                &[
+                    ("$stribog256$", &[32]),
+                    ("$stribog512$", &[64]),
+                    ("", &[32, 64]),
+                ],
+            )?,
+        })
     }
 }
 

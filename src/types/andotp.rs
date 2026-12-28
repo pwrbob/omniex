@@ -1,65 +1,58 @@
-//! andOTP hashes, rendered as `$andotp$<version>*<salt>*<iterations>*<digest>`.
+//! andOTP encrypted backups, rendered as `$andotp$0*<iv>*<ciphertext>*<tag>`.
 
-use crate::parse;
+use crate::parse::FieldReader;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
-/// andOTP hashes.
+/// andOTP encrypted backups (AES-256-GCM).
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(name = "andOTP", slug = "andotp", hashcat = [], john = ["andOTP"])]
 pub struct Andotp {
-    /// Format version
-    #[field(role = other, encoding = decimal)]
-    pub version: u8,
+    /// 12-byte IV
+    #[field(role = iv, encoding = hex)]
+    pub iv: [u8; 12],
 
-    /// Salt
-    #[field(role = salt, encoding = hex)]
-    pub salt: String,
+    /// Ciphertext (at most 1 MiB)
+    #[field(role = ciphertext, encoding = hex)]
+    pub ciphertext: Vec<u8>,
 
-    /// Iteration count
-    #[field(role = iterations, encoding = decimal)]
-    pub iterations: u32,
-
-    /// 16-byte digest
+    /// 16-byte GCM tag
     #[field(role = digest, encoding = hex)]
-    pub digest: [u8; 16],
+    pub tag: [u8; 16],
 }
+
+const TAG: &str = "$andotp$";
+const MIN_CIPHERTEXT: usize = 2;
+const MAX_CIPHERTEXT: usize = 1 << 20;
 
 impl Parse for Andotp {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
+        let mut fields = FieldReader::new(input, TAG, '*')?;
+        fields.expect("0", "andOTP version")?;
+        let iv = fields.hex_array("IV")?;
+        let ciphertext = fields.hex("ciphertext", MAX_CIPHERTEXT)?;
+        if ciphertext.len() < MIN_CIPHERTEXT {
+            return Err(fields.error(
+                ParseErrorKind::InvalidLength,
+                "ciphertext must be at least 2 bytes",
+            ));
         }
-        let rest = parse::strip_prefix(input, "$andotp$", 0)?;
-        let fields = parse::split_fields(rest, '*', 4)?;
-        Ok(Self {
-            version: fields[0].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    8,
-                    "invalid andOTP version",
-                )
-            })?,
-            salt: fields[1].0.to_owned(),
-            iterations: u32::from_str_radix(fields[2].0, 16).map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[2].1,
-                    "invalid andOTP iteration count",
-                )
-            })?,
-            digest: parse::decode_hex_field::<16>(fields[3].0, fields[3].1, "digest")?,
-        })
+        let value = Self {
+            iv,
+            ciphertext,
+            tag: fields.hex_array("GCM tag")?,
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
 impl Render for Andotp {
     fn render_value(&self, _opts: &RenderOptions) -> String {
         format!(
-            "$andotp${}*{}*{:x}*{}",
-            self.version,
-            self.salt,
-            self.iterations,
-            crate::format::hex(self.digest)
+            "{TAG}0*{}*{}*{}",
+            crate::format::hex(self.iv),
+            crate::format::hex(&self.ciphertext),
+            crate::format::hex(self.tag)
         )
     }
 }

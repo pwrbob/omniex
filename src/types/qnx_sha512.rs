@@ -1,7 +1,7 @@
-//! QNX SHA2-512, rendered as `@S@<digest>@<salt>`.
+//! QNX SHA2-512, rendered as `@S[,<rounds>]@<digest>@<salt>`.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use super::qnx_md5::{self, QnxLine};
+use crate::{HashType, Mode, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// QNX SHA2-512 shadow hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -9,40 +9,44 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "QNX SHA2-512",
     slug = "qnx-sha512",
     hashcat = [19200],
+    john = ["qnx"],
+    modes_fn = qnx_sha512_modes,
 )]
 pub struct QnxSha512 {
+    /// Round count (default 1000)
+    #[field(role = iterations, encoding = decimal)]
+    pub rounds: Option<u32>,
+
     /// 64-byte digest
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 64],
 
-    /// Decimal salt
+    /// Salt (at most 32 hexadecimal digits)
     #[field(role = salt, encoding = ascii)]
     pub salt: String,
 }
 
+fn qnx_sha512_modes(value: &QnxSha512) -> Vec<Mode> {
+    qnx_md5::modes(19200, value.rounds, &value.salt)
+}
+
 impl Parse for QnxSha512 {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
-        if input.is_empty() {
-            return Err(parse::empty());
-        }
-        let rest = parse::strip_prefix(input, "@S@", 0)?;
-        let (digest, salt, salt_offset) = parse::split_once(rest, '@', 3)?;
-        if salt.len() < 8 || salt.len() > 16 || !salt.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(parse::error(
-                ParseErrorKind::InvalidCharacter,
-                3 + salt_offset,
-                "QNX salt must be 8 to 16 hexadecimal digits",
-            ));
-        }
+        let QnxLine {
+            rounds,
+            digest,
+            salt,
+        } = qnx_md5::parse_line(input, 'S')?;
         Ok(Self {
-            digest: parse::decode_hex_field::<64>(digest, 3, "digest")?,
-            salt: salt.to_owned(),
+            rounds,
+            digest,
+            salt,
         })
     }
 }
 
 impl Render for QnxSha512 {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!("@S@{}@{}", crate::format::hex(self.digest), self.salt)
+        qnx_md5::render_line('S', self.rounds, &self.digest, &self.salt)
     }
 }
