@@ -16,8 +16,8 @@ that understands both hashcat and John the Ripper serializations.
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
-![extractor formats](https://img.shields.io/badge/extractor_formats-206%2F206-8957e5)
-![exact extractors](https://img.shields.io/badge/exact_extractors-179%2F230-8957e5)
+![extractor formats](https://img.shields.io/badge/extractor_formats-204%2F204-8957e5)
+![exact extractors](https://img.shields.io/badge/exact_extractors-179%2F228-8957e5)
 ![external samples](https://img.shields.io/badge/external_samples-66_formats_%2F_619_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
@@ -27,7 +27,7 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 registry and its conformance vectors.
 
 - Over 430 hash types covering 720 hashcat modes and 293 John labels.
-- 230 extractors for 206 artifact formats, 179 of which recognise their input
+- 228 extractors for 204 artifact formats, 179 of which recognise their input
   without being told the type.
 - 619 pinned external files across 66 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
@@ -413,7 +413,7 @@ Registered extractors and their supported serializations are documented in
 | Browsers | 3 |
 | Wallets and cryptocurrency stores | 24 |
 | Mobile and application stores | 10 |
-| Plain hash lists | 39 |
+| Plain hash lists | 37 |
 | Textual credential exports | 6 |
 | Network captures | 24 |
 
@@ -573,8 +573,8 @@ checked against that command in CI.
 | `md5crypt` | md5crypt | 500 | `md5crypt, md5crypt-long` |
 | `juniper-ive` | Juniper IVE | 501 | - |
 | `juniper-screenos` | Juniper ScreenOS | 22 | - |
-| `blake2b-512` | BLAKE2b-512 | 600 | `Raw-Blake2` |
-| `salted-blake2b-512` | Salted BLAKE2b-512 | 610, 620 | - |
+| `blake2b` | BLAKE2b | 600, 34800 | `Raw-Blake2` |
+| `salted-blake2b` | Salted BLAKE2b | 610, 620, 34810, 34820 | - |
 | `ntlm` | NTLM | 1000, 40080 | `NT, NT-long` |
 | `dcc` | Domain Cached Credentials | 1100, 31500 | - |
 | `sha224` | SHA2-224 | 1300, 40076, 40077 | `Raw-SHA224` |
@@ -671,8 +671,6 @@ checked against that command in CI.
 | `sshng` | OpenSSH private keys | 22911, 22921, 22931, 22941, 22951, 36800 | `SSH` |
 | `bitlocker` | BitLocker | 22100 | `BitLocker` |
 | `blake2s-256` | BLAKE2s-256 | 31000 | - |
-| `blake2b-256` | BLAKE2b-256 | 34800 | - |
-| `salted-blake2b-256` | Salted BLAKE2b-256 | 34810, 34820 | - |
 | `sm3` | ShangMi 3 (SM3) | 31100 | `Raw-SM3` |
 | `as400-ssha1` | AS/400 SSHA1 | 35200 | `as400-ssha1` |
 | `werkzeug-md5` | Python Werkzeug MD5 | 30000 | - |
@@ -886,8 +884,7 @@ checked against that command in CI.
 | `panama` | PANAMA | 40100 | `Panama` |
 | `mdc2` | MDC-2 | 40101 | `mdc2` |
 | `has-160` | HAS-160 | 40165 | `has-160` |
-| `edon-r-256` | EDON-R-256 | 40166 | - |
-| `edon-r-512` | EDON-R-512 | 40167 | - |
+| `edon-r` | EDON-R | 40166, 40167 | - |
 | `whirlpool-cubecart` | CubeCart salted Whirlpool | 40069 | - |
 | `sha1-two-salts` | SHA1 with two salts | 19300 | - |
 | `authme-sha256` | AuthMe SHA2-256 | 20711 | - |

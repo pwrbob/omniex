@@ -381,18 +381,24 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "blake2b-512",
-        hashcat: &[hc!(
-            600,
-            "$BLAKE2$296c269e70ac5f0095e6fb47693480f0f7b97ccd0307f5c3bfa4df8f5ca5c9308a0e7108e80a0a9c0ebb715e8b7109b072046c6cd5e155b4cfd2f27216283b1e"
-        )],
+        slug: "blake2b",
+        hashcat: &[
+            hc!(
+                600,
+                "$BLAKE2$296c269e70ac5f0095e6fb47693480f0f7b97ccd0307f5c3bfa4df8f5ca5c9308a0e7108e80a0a9c0ebb715e8b7109b072046c6cd5e155b4cfd2f27216283b1e"
+            ),
+            hc_ambiguous!(
+                34800,
+                "$BLAKE2$68b163391b3e779dcddba4e6d8fa03e962c29569b430efa5ba014303358557e1"
+            ),
+        ],
         john: &[john!(
             "Raw-Blake2",
             "$BLAKE2$296c269e70ac5f0095e6fb47693480f0f7b97ccd0307f5c3bfa4df8f5ca5c9308a0e7108e80a0a9c0ebb715e8b7109b072046c6cd5e155b4cfd2f27216283b1e"
         )],
     },
     Vector {
-        slug: "salted-blake2b-512",
+        slug: "salted-blake2b",
         hashcat: &[
             hc!(
                 610,
@@ -401,6 +407,14 @@ pub const VECTORS: &[Vector] = &[
             hc!(
                 620,
                 "$BLAKE2$f0325fdfc3f82a014935442f7adbc069d4636d67276a85b09f8de368f122cf5195a0b780d7fee709fbf1dcd02ddcb581df84508cf1fb0f3393af1be0565491c6:3301"
+            ),
+            hc!(
+                34810,
+                "$BLAKE2$2b51353016a512b60e587bea98d799c2de243468085ca6cd67f983b2e55bfb67:2353288289"
+            ),
+            hc!(
+                34820,
+                "$BLAKE2$a4cad0b026ed24adf13fb70ec31d35b02751dcb33354e2c9d20ef3f968748501:3601"
             ),
         ],
         john: &[],
@@ -1021,19 +1035,17 @@ pub const VECTORS: &[Vector] = &[
         john: &[john!("has-160", "307964ef34151d37c8047adec7ab50f4ff89762d")],
     },
     Vector {
-        slug: "edon-r-256",
-        hashcat: &[hc_ambiguous!(
-            40166,
-            "31b2db8e815040dd1cc7b632fbe7cca6b9acc8e2045076fe27e9105015d418f0"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "edon-r-512",
-        hashcat: &[hc_ambiguous!(
-            40167,
-            "3f27d20214108d30863c32e73d64b1d51041fe478dbdb3c16e9b4c280472a7c1373efd6bdd81b530217e2f58c5f981ff244b50587fc528fca61023066f4a0e20"
-        )],
+        slug: "edon-r",
+        hashcat: &[
+            hc_ambiguous!(
+                40166,
+                "31b2db8e815040dd1cc7b632fbe7cca6b9acc8e2045076fe27e9105015d418f0"
+            ),
+            hc_ambiguous!(
+                40167,
+                "3f27d20214108d30863c32e73d64b1d51041fe478dbdb3c16e9b4c280472a7c1373efd6bdd81b530217e2f58c5f981ff244b50587fc528fca61023066f4a0e20"
+            ),
+        ],
         john: &[],
     },
     Vector {
@@ -3895,14 +3907,6 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "blake2b-256",
-        hashcat: &[hc_ambiguous!(
-            34800,
-            "$BLAKE2$68b163391b3e779dcddba4e6d8fa03e962c29569b430efa5ba014303358557e1"
-        )],
-        john: &[],
-    },
-    Vector {
         slug: "sm3",
         hashcat: &[hc!(
             31100,
@@ -3923,20 +3927,6 @@ pub const VECTORS: &[Vector] = &[
             "as400-ssha1",
             "$as400ssha1$4C106E52CA196986E1C52C7FCD02AF046B76C73C$ROB"
         )],
-    },
-    Vector {
-        slug: "salted-blake2b-256",
-        hashcat: &[
-            hc!(
-                34810,
-                "$BLAKE2$2b51353016a512b60e587bea98d799c2de243468085ca6cd67f983b2e55bfb67:2353288289"
-            ),
-            hc!(
-                34820,
-                "$BLAKE2$a4cad0b026ed24adf13fb70ec31d35b02751dcb33354e2c9d20ef3f968748501:3601"
-            ),
-        ],
-        john: &[],
     },
     Vector {
         slug: "werkzeug-md5",

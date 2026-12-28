@@ -4,7 +4,7 @@ mod common;
 
 use common::{VECTORS, vector_for};
 use omniex::types::{
-    ArubaSha1, Blake2b512, DjangoSha1, Episerver, Hmac, JuniperScreenos, LdapSha1, LdapSsha1,
+    ArubaSha1, Blake2b, DjangoSha1, Episerver, Hmac, JuniperScreenos, LdapSha1, LdapSsha1,
     MacosSha1, Md4, Md5Crypt, MongodbScram, Mschapv2, Mssql2000, OracleSha1, Phpass, SaltedMd5,
     ScramSha256, WpaPmkid, XmppScram,
 };
@@ -37,8 +37,8 @@ fn every_type_describes_every_field() {
         ("md5crypt", &["rounds", "salt", "digest"]),
         ("juniper-ive", &["iv", "ciphertext"]),
         ("juniper-screenos", &["digest", "salt"]),
-        ("blake2b-512", &["digest"]),
-        ("salted-blake2b-512", &["digest", "salt"]),
+        ("blake2b", &["digest"]),
+        ("salted-blake2b", &["digest", "salt"]),
         ("ntlm", &["digest"]),
         ("dcc", &["digest", "username"]),
         ("sha224", &["digest"]),
@@ -324,17 +324,17 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidCharacter,
         ),
         (
-            "blake2b-512".into(),
+            "blake2b".into(),
             "$BLAKE2$abcd".into(),
             ParseErrorKind::InvalidLength,
         ),
         (
-            "blake2b-512".into(),
+            "blake2b".into(),
             "abcd".into(),
             ParseErrorKind::InvalidCharacter,
         ),
         (
-            "salted-blake2b-512".into(),
+            "salted-blake2b".into(),
             "$BLAKE2$abcd".into(),
             ParseErrorKind::InvalidCharacter,
         ),
@@ -1581,7 +1581,7 @@ fn structured_fields_are_decoded_not_kept_as_whole_strings() {
     assert_eq!(md5crypt.salt, "38652870");
     assert_eq!(md5crypt.digest, "DUjsu4TTlTsOe/xxZ05uf/");
 
-    let blake = Blake2b512::parse(
+    let blake = Blake2b::parse(
         "$BLAKE2$296c269e70ac5f0095e6fb47693480f0f7b97ccd0307f5c3bfa4df8f5ca5c9308a0e7108e80a0a9c0ebb715e8b7109b072046c6cd5e155b4cfd2f27216283b1e",
         &opts,
     )
@@ -1804,8 +1804,8 @@ fn value_dependent_modes_track_salt_and_key_limits() {
     assert!(sha512.modes().contains(&omniex::Mode::Hashcat(1710)));
     assert!(!sha512.modes().contains(&omniex::Mode::Hashcat(1730)));
 
-    let blake = omniex::types::SaltedBlake2b512::parse(
-        &format!("$BLAKE2${}:{}", "0".repeat(128), "s".repeat(200)),
+    let blake = omniex::types::SaltedBlake2b::parse(
+        &format!("$BLAKE2${}:{}", "0".repeat(128), "s".repeat(257)),
         &opts,
     )
     .unwrap();
@@ -4722,6 +4722,28 @@ fn tool_limits_select_the_modes() {
         ),
         ("odf", odf(999, 8), vec![Mode::John("ODF")]),
         ("odf", odf(1000, 7), vec![Mode::John("ODF")]),
+        (
+            "blake2b",
+            format!("$BLAKE2${}", hex(32)),
+            vec![Mode::Hashcat(34800)],
+        ),
+        (
+            "blake2b",
+            format!("$BLAKE2${}", hex(64)),
+            vec![Mode::Hashcat(600), Mode::John("Raw-Blake2")],
+        ),
+        (
+            "salted-blake2b",
+            format!("$BLAKE2${}:{}", hex(32), "s".repeat(256)),
+            vec![Mode::Hashcat(34810), Mode::Hashcat(34820)],
+        ),
+        (
+            "salted-blake2b",
+            format!("$BLAKE2${}:{}", hex(64), "s".repeat(256)),
+            vec![Mode::Hashcat(610), Mode::Hashcat(620)],
+        ),
+        ("edon-r", hex(32), vec![Mode::Hashcat(40166)]),
+        ("edon-r", hex(64), vec![Mode::Hashcat(40167)]),
         (
             "sspr",
             format!("$sspr$2$100000${}${}", "s".repeat(32), hex(20)),

@@ -413,6 +413,11 @@ version is zero, a minor release may change the CLI or a serialization.
   `sha1` replaces `sha1-double-md5`, `sha224` replaces `sha224-double` and
   `sha224-sha1`, `sha256` replaces `sha256-md5` and `sha256-double`, `sha384`
   replaces `sha384-utf16`, and `ntlm` replaces `ntlm-double`.
+- `blake2b` replaces `blake2b-256` and `blake2b-512`, `salted-blake2b`
+  replaces `salted-blake2b-256` and `salted-blake2b-512`, and `edon-r`
+  replaces `edon-r-256` and `edon-r-512`; the digest length selects the mode.
+  The salt of hashcat 34810 and 34820 is text, not hex, and salts of up to 256
+  characters are offered to hashcat 610 and 620 instead of 127.
 - `aes-ecb-nokdf` replaces `aes128-ecb-nokdf`, `aes192-ecb-nokdf` and
   `aes256-ecb-nokdf`; the line does not state the key size.
 - LastPass vault extraction accepts an encrypted username of more than one AES
