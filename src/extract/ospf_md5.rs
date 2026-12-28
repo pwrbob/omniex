@@ -2,7 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, report_too_long};
+use crate::types::OSPF_MD5_MAX_PACKET as MAX_PACKET;
 use crate::types::OspfMd5;
 use crate::{HashType, HashValue};
 
@@ -268,6 +269,18 @@ fn rip(data: &[u8]) -> Option<OspfMd5> {
     })
 }
 
+/// Separates the records the tools read from the number that are too long.
+fn split_too_long(values: Vec<OspfMd5>) -> (Vec<OspfMd5>, usize) {
+    let found = values.len();
+    let too_long = |value: &OspfMd5| value.packet.len() > MAX_PACKET;
+    let values: Vec<_> = values
+        .into_iter()
+        .filter(|value| !too_long(value))
+        .collect();
+    let skipped = found - values.len();
+    (values, skipped)
+}
+
 fn probe_records(artifact: &Artifact) -> Probe {
     if !super::wpa_pmkid::net::is_capture(artifact.primary()) {
         return Probe::No;
@@ -293,7 +306,14 @@ impl Extractor for OspfMd5Extractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let values = scan_records(artifact)?;
+        let (values, too_long) = split_too_long(scan_records(artifact)?);
+        report_too_long(
+            artifact,
+            !values.is_empty(),
+            too_long,
+            "OSPFv2/RIPv2 packets",
+            MAX_PACKET,
+        )?;
         if values.is_empty() {
             return Err(ExtractError::Unsupported(
                 "no OSPFv2/RIPv2 MD5 authentication records".to_owned(),

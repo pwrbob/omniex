@@ -65,13 +65,17 @@ const TAG: &str = "$7z$";
 pub(crate) const TRUNCATED: u8 = 128;
 const LZMA1: u8 = 1;
 const LZMA2: u8 = 2;
+/// Separators of a line with a CRC length and one attribute field.
+const FIELDS_WITH_ONE_ATTRIBUTE: usize = 13;
 const MAX_CYCLES_POWER: u32 = 24;
-const HASHCAT_MAX_DATA: usize = 0x80_0000;
+/// hashcat reads lines shorter than 16 MiB, which leaves this much for the
+/// data next to the other fields.
+const HASHCAT_MAX_DATA: usize = 0x7f_ff00;
 const HASHCAT_MAX_ATTRIBUTES: usize = 5;
 const HASHCAT_MAX_CRC_LENGTH: u32 = 9_999_999;
 
 /// hashcat 11600 takes uncompressed, LZMA1, LZMA2, Deflate or Zstandard data
-/// without a preprocessing filter, no salt, at most 8 MiB of data, and coder
+/// without a preprocessing filter, no salt, just under 8 MiB of data, and coder
 /// attributes of at most five bytes.
 fn sevenzip_modes(value: &SevenZip) -> Vec<Mode> {
     let attributes = value.coder_attributes.as_deref().unwrap_or_default();
@@ -83,12 +87,41 @@ fn sevenzip_modes(value: &SevenZip) -> Vec<Mode> {
         && value.unpacked_size as usize <= value.data.len()
         && value.filter_attributes.is_none()
         && attributes.len() <= HASHCAT_MAX_ATTRIBUTES
+        && (value.data_type == 0 || value.coder_attributes.is_some())
         && value.crc_length.unwrap_or_default() <= HASHCAT_MAX_CRC_LENGTH
     {
         modes.push(Mode::Hashcat(11600));
     }
-    modes.extend(SevenZip::DESCRIPTOR.john_modes());
+    if john_loads(value) {
+        modes.extend(SevenZip::DESCRIPTOR.john_modes());
+    }
     modes
+}
+
+/// John decompresses LZMA1, LZMA2, bzip2 and Deflate and undoes the filters up
+/// to Delta, whose attribute is one byte.
+fn john_loads(value: &SevenZip) -> bool {
+    let (filter, compression) = (value.data_type >> 4, value.data_type & 0x0f);
+    let has_attributes = value
+        .coder_attributes
+        .as_ref()
+        .is_some_and(|attributes| !attributes.is_empty());
+    match (filter, compression) {
+        (0, 0) | (8, 0) => true,
+        (0..=7, 0..=2) => has_attributes,
+        (0..=7, 6 | 7) => true,
+        (8, 1 | 2 | 6 | 7) => value
+            .filter_attributes
+            .as_ref()
+            .is_some_and(|attributes| attributes.len() == 1),
+        _ => false,
+    }
+}
+
+/// Whether John reads the filter attributes where other lines have those of
+/// the coder, as it does for Delta over bzip2 or Deflate.
+fn omits_coder_attributes(data_type: u8) -> bool {
+    data_type >> 4 == 8 && matches!(data_type & 0x0f, 6 | 7)
 }
 
 /// Reads the CRC, which some converters write as a signed number.
@@ -152,7 +185,10 @@ impl Parse for SevenZip {
         };
         if !matches!(data_type, 0 | TRUNCATED) {
             value.crc_length = Some(fields.decimal("CRC length")?);
-            if !fields.is_done() {
+            let single = input.matches('$').count() == FIELDS_WITH_ONE_ATTRIBUTE;
+            if omits_coder_attributes(data_type) && single {
+                value.coder_attributes = Some(Vec::new());
+            } else if !fields.is_done() {
                 value.coder_attributes = Some(fields.hex("coder attributes", 16)?);
             }
             if !fields.is_done() {
@@ -199,7 +235,11 @@ impl Render for SevenZip {
         if let Some(length) = self.crc_length {
             line.push_str(&format!("${length}"));
         }
-        for attributes in [&self.coder_attributes, &self.filter_attributes]
+        let coder_attributes = match opts.tool {
+            Tool::John if omits_coder_attributes(self.data_type) => &None,
+            _ => &self.coder_attributes,
+        };
+        for attributes in [coder_attributes, &self.filter_attributes]
             .into_iter()
             .flatten()
         {

@@ -324,7 +324,7 @@ omniex extract secret-key.asc --format human
 omniex extract secret-key.asc --tool john
 omniex extract artifact --all
 omniex extract artifact --all --format json
-omniex extract filesystem.dat --type encdv \
+omniex extract filesystem.dat --type encdatavault-pbkdf2 \
   --companion enckey=/path/to/enckey.dat
 omniex extract disk.vdi --type bitlocker --opt deep
 omniex extract archive.zip --type pkzip --opt checksum-only

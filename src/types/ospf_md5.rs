@@ -23,7 +23,7 @@ pub struct OspfMd5 {
 }
 
 const TAG: &str = "$netmd5$";
-const MAX_PACKET: usize = 1500;
+pub(crate) const MAX_PACKET: usize = 1500;
 const HASHCAT_MAX_PACKET: usize = 256;
 
 fn ospf_md5_modes(value: &OspfMd5) -> Vec<Mode> {

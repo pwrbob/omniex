@@ -676,6 +676,9 @@ fn run_extract(args: ExtractArgs) -> Result<(), CliError> {
                     args.artifact.display()
                 ))
             })?;
+        for reason in artifact.take_skipped() {
+            eprintln!("omniex: warning: `{slug}` skipped {reason}");
+        }
         for value in hashes {
             let key = serde_json::to_string(&json_fields(value.as_ref()))
                 .expect("JSON values always serialize");

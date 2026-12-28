@@ -4458,3 +4458,80 @@ fn sevenzip_iv_sizes_are_adapted_to_john() {
     };
     assert_eq!(value.render(&john).unwrap(), line(16));
 }
+
+#[test]
+fn sevenzip_compression_and_filter_select_the_tools() {
+    let hashcat = Mode::Hashcat(11600);
+    let john = Mode::John("7z");
+    let line = |data_type: u8, tail: &str| {
+        format!(
+            "$7z${data_type}$19$0$$16${}$1$32$30${}{tail}",
+            "0a".repeat(16),
+            "0a".repeat(32)
+        )
+    };
+    let parse = |line: &str| {
+        omniex::types::SevenZip::parse(line, &ParseOptions::default())
+            .unwrap_or_else(|error| panic!("{line}: {error}"))
+    };
+    for (data_type, tail, modes) in [
+        (0, "", vec![hashcat, john]),
+        (128, "", vec![john]),
+        (1, "$20$5d00000100", vec![hashcat, john]),
+        (3, "$20$5d00000100", vec![]),
+        (6, "$20$", vec![john]),
+        (7, "$20$", vec![hashcat, john]),
+        (7, "$20", vec![john]),
+        (8, "$20$0104030000", vec![hashcat]),
+        (16, "$20$", vec![]),
+        (18, "$20$18", vec![john]),
+        (130, "$20$18", vec![]),
+        (130, "$20$18$03", vec![john]),
+        (135, "$20$03", vec![john]),
+        (146, "$20$18", vec![]),
+    ] {
+        assert_eq!(
+            parse(&line(data_type, tail)).modes(),
+            modes,
+            "{data_type}{tail}"
+        );
+    }
+
+    let options = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    for tail in ["$20$$03", "$20$03"] {
+        let value = parse(&line(135, tail));
+        assert_eq!(value.filter_attributes, Some(vec![3]));
+        assert_eq!(value.render(&options).unwrap(), line(135, "$20$03"));
+    }
+}
+
+#[test]
+fn sip_digest_follows_each_tools_field_limits() {
+    let modes = |user: usize, method: usize, resource: usize, nonce: usize, qop: &str| {
+        let line = format!(
+            "$sip$***{}*realm*{}*sip*{}**{}***{qop}*MD5*{}",
+            "u".repeat(user),
+            "M".repeat(method),
+            "x".repeat(resource),
+            "n".repeat(nonce),
+            "0a".repeat(16)
+        );
+        omniex::types::SipDigest::parse(&line, &ParseOptions::default())
+            .unwrap()
+            .modes()
+    };
+    let (hashcat, john) = (Mode::Hashcat(11400), Mode::John("SIP"));
+    assert_eq!(modes(112, 16, 233, 128, "auth"), [hashcat, john]);
+    assert_eq!(modes(113, 16, 11, 16, ""), [john]);
+    assert_eq!(modes(129, 16, 11, 16, ""), []);
+    assert_eq!(modes(4, 17, 11, 16, ""), [hashcat]);
+    assert_eq!(modes(4, 16, 234, 16, ""), [john]);
+    assert_eq!(modes(4, 16, 0, 16, ""), [john]);
+    assert_eq!(modes(4, 16, 11, 989, ""), [hashcat]);
+    assert_eq!(modes(4, 16, 11, 990, ""), []);
+    assert_eq!(modes(4, 16, 11, 982, "auth"), [hashcat]);
+    assert_eq!(modes(4, 16, 11, 983, "auth"), []);
+}

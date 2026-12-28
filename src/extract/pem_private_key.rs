@@ -201,7 +201,11 @@ fn parse_encrypted_private_key(der: &[u8]) -> Result<PemPrivateKey, ExtractError
     Ok(key)
 }
 
-fn parts_from_artifact(artifact: &Artifact) -> Result<Vec<PemPrivateKey>, ExtractError> {
+/// The keys the tools read, and why others were skipped. Fails if every key
+/// is unsupported or any is malformed.
+fn parts_from_artifact(
+    artifact: &Artifact,
+) -> Result<(Vec<PemPrivateKey>, Vec<String>), ExtractError> {
     if artifact.primary().len() > PEM_MAX_BYTES {
         return Err(ExtractError::Unsupported(format!(
             "{} is larger than the PEM limit",
@@ -213,11 +217,12 @@ fn parts_from_artifact(artifact: &Artifact) -> Result<Vec<PemPrivateKey>, Extrac
     })?;
 
     if data.starts_with(&[0x30]) {
-        return Ok(vec![parse_encrypted_private_key(&data)?]);
+        return Ok((vec![parse_encrypted_private_key(&data)?], Vec::new()));
     }
 
     let text = String::from_utf8_lossy(&data);
     let mut parts = Vec::new();
+    let mut skipped = Vec::new();
     let mut rest = text.as_ref();
     while let Some(offset) = rest.find(BEGIN) {
         let block = &rest[offset..];
@@ -225,15 +230,22 @@ fn parts_from_artifact(artifact: &Artifact) -> Result<Vec<PemPrivateKey>, Extrac
             .find(END)
             .map(|end| end + END.len())
             .ok_or_else(|| ExtractError::Invalid("unterminated PEM armor".to_owned()))?;
-        parts.push(parse_encrypted_private_key(&decode_armor(&block[..end])?)?);
+        match parse_encrypted_private_key(&decode_armor(&block[..end])?) {
+            Ok(key) => parts.push(key),
+            Err(ExtractError::Unsupported(reason)) => skipped.push(reason),
+            Err(error) => return Err(error),
+        }
         rest = &block[end..];
     }
     if parts.is_empty() {
         return Err(ExtractError::Unsupported(
-            "no encrypted PKCS#8 private key found".to_owned(),
+            skipped
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| "no encrypted PKCS#8 private key found".to_owned()),
         ));
     }
-    Ok(parts)
+    Ok((parts, skipped))
 }
 
 pub struct PemPrivateKeyExtractor;
@@ -251,7 +263,11 @@ impl Extractor for PemPrivateKeyExtractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(parts_from_artifact(artifact)?
+        let (parts, skipped) = parts_from_artifact(artifact)?;
+        for reason in skipped {
+            artifact.note_skipped(format!("a private key: {reason}"));
+        }
+        Ok(parts
             .into_iter()
             .map(|key| Box::new(key) as Box<dyn HashValue>)
             .collect())

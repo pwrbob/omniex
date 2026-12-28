@@ -792,7 +792,6 @@ fn step(codec: &[u8]) -> Option<Step> {
     Some(match codec {
         [0x03, 0x01, 0x01] => Step::Compressor(1),
         [0x21] => Step::Compressor(2),
-        [0x03, 0x04, 0x01] => Step::Compressor(3),
         [0x04, 0x02, 0x02] => Step::Compressor(6),
         [0x04, 0x01, 0x08] => Step::Compressor(7),
         [0x03, 0x03, 0x01, 0x03] => Step::Preprocessor(1),
@@ -851,8 +850,12 @@ fn coder_fields(coders: &[Coder]) -> Option<CoderFields> {
 }
 
 /// The AES-encrypted folders of the archive. The probe passes
-/// `with_data = false` and reads no ciphertext.
-fn hashes(source: &dyn ReadAt, with_data: bool) -> Result<Vec<SevenZip>, ExtractError> {
+/// `with_data = false` and reads no ciphertext. Folders the tools cannot read
+/// are skipped with a reason, which is the error if no other folder is left.
+fn hashes(
+    source: &dyn ReadAt,
+    with_data: bool,
+) -> Result<(Vec<SevenZip>, Vec<String>), ExtractError> {
     let (streams, base) = archive_streams(source)?;
     let pack = streams
         .pack
@@ -874,7 +877,7 @@ fn hashes(source: &dyn ReadAt, with_data: bool) -> Result<Vec<SevenZip>, Extract
     }
 
     let mut hashes = Vec::new();
-    let mut skipped = None;
+    let mut skipped = Vec::new();
     let mut pack_index = 0usize;
     for (folder_index, folder) in unpack.folders.iter().enumerate() {
         let first_pack = pack_index;
@@ -884,15 +887,11 @@ fn hashes(source: &dyn ReadAt, with_data: bool) -> Result<Vec<SevenZip>, Extract
             continue;
         };
         if folder.packed_streams != 1 {
-            skipped.get_or_insert(ExtractError::Unsupported(
-                "7-Zip encrypted folder reads several pack streams".to_owned(),
-            ));
+            skipped.push("7-Zip encrypted folder reads several pack streams".to_owned());
             continue;
         }
         let Some(coders) = coder_fields(&folder.coders[aes_index + 1..]) else {
-            skipped.get_or_insert(ExtractError::Unsupported(
-                "7-Zip encrypted folder uses an unsupported coder".to_owned(),
-            ));
+            skipped.push("7-Zip encrypted folder uses an unsupported coder".to_owned());
             continue;
         };
         let data_size = *pack
@@ -932,6 +931,26 @@ fn hashes(source: &dyn ReadAt, with_data: bool) -> Result<Vec<SevenZip>, Extract
         // AES blocks, which John checks through the padding; that needs at
         // least four padding bytes.
         let truncated = data_size > MAX_INLINE && data_size.saturating_sub(unpacked_size) > 3;
+        // A truncated hash holds only the size of the last block.
+        let hashed_size = if truncated {
+            unpacked_size % 16
+        } else {
+            unpacked_size
+        };
+        let length = substreams
+            .as_ref()
+            .and_then(|substreams| {
+                let file = substreams.first_file.get(folder_index).copied().flatten()?;
+                substreams.unpack_sizes.get(file).copied()
+            })
+            .unwrap_or(folder_size);
+        let crc_length = if truncated { 0 } else { length };
+        let (Ok(hashed_size), Ok(crc_length)) =
+            (u32::try_from(hashed_size), u32::try_from(crc_length))
+        else {
+            skipped.push("7-Zip file is over 4 GiB".to_owned());
+            continue;
+        };
         let mut hash = SevenZip {
             data_type: coders.data_type,
             cycles_power: attributes.cycles,
@@ -940,7 +959,7 @@ fn hashes(source: &dyn ReadAt, with_data: bool) -> Result<Vec<SevenZip>, Extract
             iv: attributes.iv,
             crc,
             data: Vec::new(),
-            unpacked_size: u32::try_from(unpacked_size).unwrap_or(u32::MAX),
+            unpacked_size: hashed_size,
             crc_length: None,
             coder_attributes: None,
             filter_attributes: None,
@@ -955,32 +974,20 @@ fn hashes(source: &dyn ReadAt, with_data: bool) -> Result<Vec<SevenZip>, Extract
             hash.iv.copy_from_slice(&tail[..16]);
             hash.data_type = SEVENZIP_TRUNCATED;
             hash.data = tail[16..].to_vec();
-            hash.unpacked_size %= 16;
         } else if with_data {
             hash.data = read(source, data_offset_usize, data_size_usize, "stream")?;
             if coders.data_type != 0 {
-                let length = substreams
-                    .as_ref()
-                    .and_then(|substreams| {
-                        let file = substreams.first_file.get(folder_index).copied().flatten()?;
-                        substreams.unpack_sizes.get(file).copied()
-                    })
-                    .unwrap_or(folder_size);
-                hash.crc_length = Some(u32::try_from(length).map_err(|_| {
-                    ExtractError::Unsupported("7-Zip file is over 4 GiB".to_owned())
-                })?);
+                hash.crc_length = Some(crc_length);
                 hash.coder_attributes = Some(coders.coder_attributes);
                 hash.filter_attributes = coders.filter_attributes;
             }
         }
         hashes.push(hash);
     }
-    if hashes.is_empty()
-        && let Some(error) = skipped
-    {
-        return Err(error);
+    if hashes.is_empty() && !skipped.is_empty() {
+        return Err(ExtractError::Unsupported(skipped.swap_remove(0)));
     }
-    Ok(hashes)
+    Ok((hashes, skipped))
 }
 
 impl Extractor for SevenZipExtractor {
@@ -990,13 +997,16 @@ impl Extractor for SevenZipExtractor {
 
     fn probe(&self, artifact: &Artifact) -> Probe {
         match hashes(artifact.primary(), false) {
-            Ok(hashes) if !hashes.is_empty() => Probe::yes("7-Zip AES coder"),
+            Ok((hashes, _)) if !hashes.is_empty() => Probe::yes("7-Zip AES coder"),
             _ => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let hashes = hashes(artifact.primary(), true)?;
+        let (hashes, skipped) = hashes(artifact.primary(), true)?;
+        for reason in skipped {
+            artifact.note_skipped(format!("a folder: {reason}"));
+        }
         if hashes.is_empty() {
             return Err(ExtractError::Unsupported(
                 "no AES-encrypted 7-Zip streams found".to_owned(),

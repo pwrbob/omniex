@@ -226,6 +226,10 @@ omniex extract <artifact> [--type <slug>|--all] [--format human|hash|json] [--to
   output if one extractor fails, and deduplicates by type and rendered hash.
 - `extract --format json` emits a versioned envelope whose `results` entries
   contain `type` and `hash`.
+- `extract` prints one warning on stderr for each reason a recognized record
+  was left out, such as a packet longer than the tools read. Extractors record
+  it with `Artifact::note_skipped`; `extract::run` does so for values without
+  a mode. If nothing is left, the reason is the error.
 - Auto-detection gives every probe a 2 MiB read budget. A probe that needs
   more does full-artifact analysis and must be selected with `--type`, so
   detection time stays bounded regardless of artifact size. Probes inspect

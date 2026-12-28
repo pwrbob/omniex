@@ -22,7 +22,7 @@ pub struct Hsrp {
 }
 
 const TAG: &str = "$hsrp$";
-const MAX_PACKET: usize = 2048;
+pub(crate) const MAX_PACKET: usize = 2048;
 
 impl Parse for Hsrp {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {

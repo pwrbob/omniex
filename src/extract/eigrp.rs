@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::ospf_md5::packet;
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, report_too_long};
 use crate::types::EIGRP_MAX_PACKET as MAX_PACKET;
 use crate::types::Eigrp;
 use crate::{HashType, HashValue};
@@ -129,9 +129,6 @@ fn record(ip: &packet::Ip<'_>) -> Option<Eigrp> {
     }
 
     let extra = extra_salt(data, 60);
-    if frame.len() > MAX_PACKET || extra.as_ref().is_some_and(|extra| extra.len() > MAX_PACKET) {
-        return None;
-    }
     Some(Eigrp {
         algorithm: algorithm as u8,
         packet: frame,
@@ -156,6 +153,24 @@ fn scan_records(artifact: &Artifact) -> Result<Vec<Eigrp>, ExtractError> {
         }
     })?;
     Ok(values)
+}
+
+/// Separates the records the tools read from the number that are too long.
+fn split_too_long(values: Vec<Eigrp>) -> (Vec<Eigrp>, usize) {
+    let found = values.len();
+    let too_long = |value: &Eigrp| {
+        value.packet.len() > MAX_PACKET
+            || value
+                .extra
+                .as_ref()
+                .is_some_and(|extra| extra.len() > MAX_PACKET)
+    };
+    let values: Vec<_> = values
+        .into_iter()
+        .filter(|value| !too_long(value))
+        .collect();
+    let skipped = found - values.len();
+    (values, skipped)
 }
 
 fn probe_records(artifact: &Artifact) -> Probe {
@@ -183,7 +198,14 @@ impl Extractor for EigrpExtractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let values = scan_records(artifact)?;
+        let (values, too_long) = split_too_long(scan_records(artifact)?);
+        report_too_long(
+            artifact,
+            !values.is_empty(),
+            too_long,
+            "EIGRP packets",
+            MAX_PACKET,
+        )?;
         if values.is_empty() {
             return Err(ExtractError::Unsupported(
                 "no EIGRP authentication records".to_owned(),

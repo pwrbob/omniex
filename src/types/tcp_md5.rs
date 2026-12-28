@@ -22,7 +22,7 @@ pub struct TcpMd5 {
 }
 
 const TAG: &str = "$tcpmd5$";
-const MAX_PACKET: usize = 1500;
+pub(crate) const MAX_PACKET: usize = 1500;
 
 impl Parse for TcpMd5 {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
