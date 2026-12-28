@@ -7,6 +7,9 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- Lines that 0.2.4 read are read again: RIP and OSPF packets without the
+  `$netmd5$` tag, and `$krb5tgs$23$` lines whose account holds only an SPN.
+  A computer account, whose name ends with `$`, is read too.
 - Hashes that a tool loads but omniex refused are read again: PDF lines with
   a known user password (hashcat 25400), KeePass 1 databases over 8 MiB
   (John), `sm3crypt` salts of 17 to 20 characters (hashcat), `$7$` scrypt

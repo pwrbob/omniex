@@ -1,7 +1,7 @@
 //! Kerberos 5, etype 23, TGS-REP, rendered as
-//! `$krb5tgs$23$*<user>$<realm>$<spn>*$<checksum>$<ciphertext>`, or without
-//! the account as `$krb5tgs$23$<checksum>$<ciphertext>`. hashcat and John
-//! read both.
+//! `$krb5tgs$23$*<user>$<realm>$<spn>*$<checksum>$<ciphertext>`, with only the
+//! SPN as `$krb5tgs$23$*<spn>*$<checksum>$<ciphertext>`, or without the account
+//! as `$krb5tgs$23$<checksum>$<ciphertext>`. hashcat and John read all three.
 
 use crate::parse;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
@@ -60,12 +60,35 @@ pub fn krb5tgs23_modes(value: &Krb5Tgs23) -> Vec<crate::Mode> {
 }
 
 impl Krb5Tgs23 {
-    /// The account part as written, `*<user>$<realm>$<spn>*$`, or empty.
+    /// The account part as written, `*<user>$<realm>$<spn>*$` or `*<spn>*$`, or empty.
     fn account(&self) -> String {
         match (&self.username, &self.realm, &self.spn) {
             (Some(username), Some(realm), Some(spn)) => format!("*{username}${realm}${spn}*$"),
+            (None, None, Some(spn)) => format!("*{spn}*$"),
             _ => String::new(),
         }
+    }
+}
+
+/// Splits `<user>$<realm>$<spn>`; an account without these three parts is an
+/// SPN alone. The name of a computer account ends with `$`, so with more
+/// separators than two the user name keeps every `$` before the realm.
+fn split_account(account: &str) -> [Option<String>; 3] {
+    let own = |text: &str| Some(text.to_owned());
+    let mut fields = account.split('$');
+    let (Some(username), Some(realm), Some(spn)) = (fields.next(), fields.next(), fields.next())
+    else {
+        return [None, None, own(account)];
+    };
+    if fields.next().is_none() {
+        return [own(username), own(realm), own(spn)];
+    }
+    let name = username.len();
+    let dollars = account[name..].bytes().take_while(|&b| b == b'$').count();
+    let (username, rest) = (&account[..name + dollars - 1], &account[name + dollars..]);
+    match rest.split_once('$') {
+        Some((realm, spn)) => [own(username), own(realm), own(spn)],
+        None => [None, None, own(account)],
     }
 }
 
@@ -75,20 +98,13 @@ impl Parse for Krb5Tgs23 {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, TAG, 0)?;
-        let (account, rest, base) = match rest.strip_prefix('*') {
+        let ([username, realm, spn], rest, base) = match rest.strip_prefix('*') {
             Some(account) => {
-                let Some(end) = account.find("*$") else {
-                    return Err(parse::error(
-                        ParseErrorKind::InvalidCharacter,
-                        TAG.len() + 1,
-                        "expected `*$` after Kerberos account information",
-                    ));
-                };
-                let fields = parse::split_fields(&account[..end], '$', 3)?;
-                let names = [fields[0].0, fields[1].0, fields[2].0].map(str::to_owned);
-                (Some(names), &account[end + 2..], TAG.len() + 1 + end + 2)
+                let (account, rest, base) = parse::split_once(account, '*', TAG.len() + 1)?;
+                let rest = parse::strip_prefix(rest, "$", base)?;
+                (split_account(account), rest, base + 1)
             }
-            None => (None, rest, TAG.len()),
+            None => ([None, None, None], rest, TAG.len()),
         };
         let (checksum, ciphertext, ciphertext_offset) = parse::split_once(rest, '$', base)?;
         let ciphertext = parse::decode_hex(ciphertext, ciphertext_offset)?;
@@ -99,10 +115,6 @@ impl Parse for Krb5Tgs23 {
                 "Kerberos TGS-REP ciphertexts are at least 32 bytes",
             ));
         }
-        let [username, realm, spn] = match account {
-            Some([username, realm, spn]) => [Some(username), Some(realm), Some(spn)],
-            None => [None, None, None],
-        };
         Ok(Self {
             username,
             realm,

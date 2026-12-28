@@ -2881,6 +2881,63 @@ fn kerberos_etype_23_accounts_are_optional_where_the_tools_allow() {
 }
 
 #[test]
+fn krb5tgs23_reads_accounts_that_are_not_three_fields() {
+    let john = RenderOptions {
+        tool: omniex::Tool::John,
+        ..RenderOptions::default()
+    };
+    let tail = format!("${}${}", "0a".repeat(16), "0b".repeat(48));
+    let parse = |line: &str| omniex::types::Krb5Tgs23::parse(line, &ParseOptions::default());
+    for (account, username, realm, spn) in [
+        (
+            "sql/host.example.org/65498",
+            None,
+            None,
+            "sql/host.example.org/65498",
+        ),
+        ("EXAMPLE/HOST$", None, None, "EXAMPLE/HOST$"),
+        (
+            "user$REALM$sql/host",
+            Some("user"),
+            Some("REALM"),
+            "sql/host",
+        ),
+        ("user$$sql/host", Some("user"), Some(""), "sql/host"),
+        (
+            "HOST$$REALM$sql/host",
+            Some("HOST$"),
+            Some("REALM"),
+            "sql/host",
+        ),
+        (
+            "HOST$$REALM$REALM/HOST$",
+            Some("HOST$"),
+            Some("REALM"),
+            "REALM/HOST$",
+        ),
+    ] {
+        let line = format!("$krb5tgs$23$*{account}*{tail}");
+        let value = parse(&line).unwrap();
+        assert_eq!(value.username.as_deref(), username, "{account}");
+        assert_eq!(value.realm.as_deref(), realm, "{account}");
+        assert_eq!(value.spn.as_deref(), Some(spn), "{account}");
+        assert_eq!(
+            value.modes(),
+            [
+                Mode::Hashcat(13100),
+                Mode::Hashcat(35300),
+                Mode::John("krb5tgs")
+            ]
+        );
+        assert_eq!(value.render(&RenderOptions::default()).unwrap(), line);
+        assert_eq!(value.render(&john).unwrap(), line);
+    }
+    for account in ["*sql/host", "*sql/host*x", "*sql*host*"] {
+        assert!(parse(&format!("$krb5tgs$23${account}{tail}")).is_err());
+    }
+}
+
+#[test]
 fn netntlmv2_with_a_client_challenge_is_johns_lmv2() {
     let john = RenderOptions {
         tool: omniex::Tool::John,
@@ -4382,6 +4439,40 @@ fn ospf_md5_packets_over_256_bytes_are_for_john_only() {
     };
     assert_eq!(modes(256), [Mode::Hashcat(40001), Mode::John("net-md5")]);
     assert_eq!(modes(257), [Mode::John("net-md5")]);
+}
+
+#[test]
+fn ospf_md5_tag_is_optional() {
+    let slugs = |line: &str| {
+        registry::identify(line, &ParseOptions::default())
+            .iter()
+            .map(|found| found.descriptor.slug)
+            .collect::<Vec<_>>()
+    };
+    let digest = "1e372a8a233c6556253a0909bc3dcce6";
+    let rip = "02020000ffff0003002c01145267d48d000000000000000000020000ac100100ffffff000000000000000001ffff0001";
+    let ospf =
+        "0201002cac1001010000000000000002000001105267ff8fffffff00000a0201000000280000000000000000";
+    for packet in [rip, ospf] {
+        let line = format!("{packet}${digest}");
+        assert_eq!(slugs(&line), ["ospf-md5"]);
+        let value = omniex::types::OspfMd5::parse(&line, &ParseOptions::default()).unwrap();
+        let tagged = format!("$netmd5${line}");
+        assert_eq!(value.render(&RenderOptions::default()).unwrap(), tagged);
+        assert_eq!(
+            omniex::types::OspfMd5::parse(&tagged, &ParseOptions::default()).unwrap(),
+            value
+        );
+    }
+    for line in [
+        format!("abcd${digest}"),
+        format!("{}${digest}", ospf.replace("0002000001", "0001000001")),
+        format!("{rip}${}", &digest[2..]),
+        format!("{rip}{}${digest}", "00".repeat(1500)),
+        format!("{rip}${digest}$"),
+    ] {
+        assert!(omniex::types::OspfMd5::parse(&line, &ParseOptions::default()).is_err());
+    }
 }
 
 #[test]
