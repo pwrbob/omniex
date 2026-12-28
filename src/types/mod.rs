@@ -2,8 +2,6 @@
 //!
 //! The first sweep covers hashcat modes below 1000.
 
-mod adobe_aem_sha256_salt;
-mod adobe_aem_sha512_salt;
 mod adxcrypt;
 mod aes128_ecb_nokdf;
 mod aes192_ecb_nokdf;
@@ -420,14 +418,9 @@ mod solarwinds;
 mod sqlcipher;
 mod sshng;
 mod sspr;
-mod sspr_md5;
 mod sspr_pbkdf2_sha1;
 mod sspr_pbkdf2_sha256;
 mod sspr_pbkdf2_sha512;
-mod sspr_sha1;
-mod sspr_sha1_salt;
-mod sspr_sha256_salt;
-mod sspr_sha512_salt;
 mod stellar;
 mod streebog;
 mod streebog256;
@@ -479,8 +472,6 @@ mod yescrypt;
 mod zed;
 mod zipmonster;
 
-pub use adobe_aem_sha256_salt::AdobeAemSha256Salt;
-pub use adobe_aem_sha512_salt::AdobeAemSha512Salt;
 pub use adxcrypt::Adxcrypt;
 pub use aes_crypt_sha256::AesCryptSha256;
 pub use aes128_ecb_nokdf::Aes128EcbNokdf;
@@ -908,14 +899,10 @@ pub use sntp_ms::SntpMs;
 pub use solarwinds::Solarwinds;
 pub use sqlcipher::Sqlcipher;
 pub use sshng::Sshng;
-pub use sspr_md5::SsprMd5;
+pub use sspr::{Sspr, SsprAlgorithm};
 pub use sspr_pbkdf2_sha1::SsprPbkdf2Sha1;
 pub use sspr_pbkdf2_sha256::SsprPbkdf2Sha256;
 pub use sspr_pbkdf2_sha512::SsprPbkdf2Sha512;
-pub use sspr_sha1::SsprSha1;
-pub use sspr_sha1_salt::SsprSha1Salt;
-pub use sspr_sha256_salt::SsprSha256Salt;
-pub use sspr_sha512_salt::SsprSha512Salt;
 pub use stellar::Stellar;
 pub use streebog::Streebog;
 pub use streebog256::Streebog256;

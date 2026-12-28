@@ -20,7 +20,7 @@ version is zero, a minor release may change the CLI or a serialization.
   packets over 814 bytes, RC4 plaintexts that run past the ciphertext and
   SASL DIGEST-MD5 lines with an authorization identity load in no tool and
   are refused.
-- NetIQ SSPR and Adobe AEM: John's `sspr` is offered for every `$sspr$` type,
+- NetIQ SSPR and Adobe AEM: John's `sspr` is offered for every `$sspr$` hash,
   and hashcat only for the iteration count and salt length its modes read.
 - `bitcoin-wif` writes a Bech32 address given in upper case in lower case, as
   hashcat requires.
@@ -377,6 +377,13 @@ version is zero, a minor release may change the CLI or a serialization.
   say which build wrote it), `encdatavault-md5` and `encdatavault-pbkdf2`
   (ENCSecurity DataVault), and `epi` (EPiServer SID). Every format of the
   pinned John build that describes a hash is now named (286 of 286).
+- **Breaking:** hash types that describe the same hash are merged, and the old
+  slugs are gone. Lines that matched several of them now match one type.
+- `sspr` holds every NetIQ SSPR and Adobe AEM `$sspr$` hash. It replaces
+  `sspr-md5`, `sspr-sha1`, `sspr-sha1-salt`, `sspr-sha256-salt`,
+  `sspr-sha512-salt`, `adobe-aem-sha256-salt` and `adobe-aem-sha512-salt`,
+  which differed only in the algorithm number that the hash itself states, or
+  in the iteration count and salt length that select the hashcat mode.
 
 ## [0.2.4] - 2026-12-14
 

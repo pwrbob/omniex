@@ -990,13 +990,7 @@ checked against that command in CI.
 | `krb5tgs3` | Kerberos 5, etype 3, TGS-REP | 38500 | - |
 | `krb5asrep23` | Kerberos 5, etype 23, AS-REP | 18200, 35400 | `krb5asrep` |
 | `krb5asrep3` | Kerberos 5, etype 3, AS-REP | 38600 | - |
-| `sspr-md5` | NetIQ SSPR (MD5) | 40057 | `sspr` |
-| `sspr-sha1` | NetIQ SSPR (SHA1) | 40058 | `sspr` |
-| `sspr-sha1-salt` | NetIQ SSPR (SHA-1 with Salt) | 40059 | `sspr` |
-| `sspr-sha256-salt` | NetIQ SSPR (SHA-256 with Salt) | 40060 | `sspr` |
-| `adobe-aem-sha256-salt` | Adobe AEM (SSPR, SHA-256 with Salt) | 40061 | `sspr` |
-| `sspr-sha512-salt` | NetIQ SSPR (SHA-512 with Salt) | 40062 | `sspr` |
-| `adobe-aem-sha512-salt` | Adobe AEM (SSPR, SHA-512 with Salt) | 40063 | `sspr` |
+| `sspr` | NetIQ SSPR / Adobe AEM | 40057, 40058, 40059, 40060, 40061, 40062, 40063 | `sspr` |
 | `sspr-pbkdf2-sha1` | NetIQ SSPR (PBKDF2WithHmacSHA1) | 40064 | - |
 | `sspr-pbkdf2-sha256` | NetIQ SSPR (PBKDF2WithHmacSHA256) | 40065 | - |
 | `sspr-pbkdf2-sha512` | NetIQ SSPR (PBKDF2WithHmacSHA512) | 40066 | - |

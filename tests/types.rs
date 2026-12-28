@@ -1318,12 +1318,12 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
-            "sspr-md5".into(),
+            "sspr".into(),
             "$sspr$0$100000$NONE$abcd".into(),
             ParseErrorKind::InvalidLength,
         ),
         (
-            "sspr-sha1-salt".into(),
+            "sspr".into(),
             "$sspr$2$abc$salt$abcd".into(),
             ParseErrorKind::InvalidCharacter,
         ),
@@ -4483,6 +4483,30 @@ fn rakp_digest_selects_the_format() {
 }
 
 #[test]
+fn sspr_algorithm_selects_the_salt_and_digest_length() {
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    let parse = |line: &str| omniex::types::Sspr::parse(line, &ParseOptions::default());
+    let value = parse(&format!("$sspr$1$1000$NONE${}", hex(20))).unwrap();
+    assert_eq!(value.algorithm, omniex::types::SsprAlgorithm::Sha1);
+    assert_eq!(value.salt, None);
+    let value = parse(&format!("$sspr$2$1000$NONE${}", hex(20))).unwrap();
+    assert_eq!(value.salt.as_deref(), Some("NONE"));
+    for line in [
+        format!("$sspr$5$1000$salt${}", hex(64)),
+        format!("$sspr$0$1000$salt${}", hex(16)),
+        format!("$sspr$1$1000$NONE${}", hex(16)),
+        format!("$sspr$3$1000$salt${}", hex(64)),
+        format!("$sspr$4$1000$salt${}", hex(32)),
+        format!("$sspr$3$0$salt${}", hex(32)),
+        format!("$sspr$3$+1000$salt${}", hex(32)),
+        format!("$sspr$3$1000$salt${}$", hex(32)),
+        format!("$sspr$3$1000${}", hex(32)),
+    ] {
+        assert!(parse(&line).is_err(), "accepted `{line}`");
+    }
+}
+
+#[test]
 fn tool_limits_select_the_modes() {
     let hex = |bytes: usize| "0a".repeat(bytes);
     let scrypt = "SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb/";
@@ -4559,27 +4583,47 @@ fn tool_limits_select_the_modes() {
         ("odf", odf(999, 8), vec![Mode::John("ODF")]),
         ("odf", odf(1000, 7), vec![Mode::John("ODF")]),
         (
-            "sspr-sha1-salt",
+            "sspr",
             format!("$sspr$2$100000${}${}", "s".repeat(32), hex(20)),
             vec![Mode::Hashcat(40059), Mode::John("sspr")],
         ),
         (
-            "sspr-sha256-salt",
+            "sspr",
             format!("$sspr$3$1000${}${}", "s".repeat(32), hex(32)),
             vec![Mode::John("sspr")],
         ),
         (
-            "adobe-aem-sha256-salt",
+            "sspr",
             format!("$sspr$3$1000${}${}", "0".repeat(16), hex(32)),
             vec![Mode::Hashcat(40061), Mode::John("sspr")],
         ),
         (
-            "sspr-md5",
+            "sspr",
+            format!("$sspr$3$100000${}${}", "s".repeat(32), hex(32)),
+            vec![Mode::Hashcat(40060), Mode::John("sspr")],
+        ),
+        (
+            "sspr",
+            format!("$sspr$4$1000${}${}", "0".repeat(16), hex(64)),
+            vec![Mode::Hashcat(40063), Mode::John("sspr")],
+        ),
+        (
+            "sspr",
+            format!("$sspr$2$1000${}${}", "0".repeat(16), hex(20)),
+            vec![Mode::John("sspr")],
+        ),
+        (
+            "sspr",
+            format!("$sspr$2$2147483648${}${}", "s".repeat(32), hex(20)),
+            vec![],
+        ),
+        (
+            "sspr",
             format!("$sspr$0$1000$NONE${}", hex(16)),
             vec![Mode::John("sspr")],
         ),
         (
-            "sspr-sha512-salt",
+            "sspr",
             format!("$sspr$4$100000${}${}", "s".repeat(31), hex(64)),
             vec![Mode::John("sspr")],
         ),
