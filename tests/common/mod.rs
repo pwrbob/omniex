@@ -150,6 +150,8 @@ pub const VECTORS: &[Vector] = &[
             hc!(3500, "9882d0778518b095917eb589f6998441"),
             hc!(4300, "b8c385461bb9f9d733d3af832cf60b27"),
             hc!(4400, "288496df99b33f8f75a7ce4837d1b480"),
+            hc_ambiguous!(20900, "100b3a4fc1dc8d60d9bf40688d8b740a"),
+            hc!(32800, "7b4f60b54472980e922280e225150dfa"),
         ],
         john: &[
             john!("Raw-MD5", "8743b52063cd84097a65d1633f5c74f5"),
@@ -193,6 +195,17 @@ pub const VECTORS: &[Vector] = &[
                 4430,
                 "df0e9ede5b6c7d1f1b47199f86029002:59132809201799180722359939692710461886"
             ),
+            hc!(30500, "e13bb4b8e5a98db7277df344aa3363cf:28945624531"),
+            hc!(40048, "799dc7d9aa4d3f404cc21a4936dbdcde:68617368636174"),
+            hc!(40071, "866244ca1d318292a6f40b60e03fd29c:72219426709"),
+            hc!(
+                21200,
+                "e69b7a7fe1bf2ad9ef116f79551ee919:baa038987e582431a6d"
+            ),
+            hc!(
+                40051,
+                "86d173f13213d1e48bce9647bdc306d5:8e86a279d6e182b3c811c559e6b15484"
+            ),
         ],
         john: &[],
     },
@@ -204,6 +217,7 @@ pub const VECTORS: &[Vector] = &[
             hc!(300, "fcf7c1b8749cf99d88e5f34271d636178fb5d130"),
             hc!(4500, "3db9184f5da4e463832b086211af8d2314919951"),
             hc!(4700, "92d85978d884eb1d99a51652b1139c8279fa8663"),
+            hc_ambiguous!(40039, "888a2ffcb3854fba0321110c5d0d434ad1aa2880"),
         ],
         john: &[
             john!("Raw-SHA1", "b89eaac7e61417341b710b727768294d0e6a277b"),
@@ -240,6 +254,11 @@ pub const VECTORS: &[Vector] = &[
             hc!(
                 5000,
                 "05ac0c544060af48f993f9c3cdf2fc03937ea35b:232725102020"
+            ),
+            hc!(21100, "aade80a61c6e3cd3cac614f47c1991e0a87dd028:6"),
+            hc!(
+                24300,
+                "94520b02c04e79e08a75a84c2a6e3ed4e3874fe8:ThisIsATestSalt"
             ),
         ],
         john: &[],
@@ -362,18 +381,24 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "blake2b-512",
-        hashcat: &[hc!(
-            600,
-            "$BLAKE2$296c269e70ac5f0095e6fb47693480f0f7b97ccd0307f5c3bfa4df8f5ca5c9308a0e7108e80a0a9c0ebb715e8b7109b072046c6cd5e155b4cfd2f27216283b1e"
-        )],
+        slug: "blake2b",
+        hashcat: &[
+            hc!(
+                600,
+                "$BLAKE2$296c269e70ac5f0095e6fb47693480f0f7b97ccd0307f5c3bfa4df8f5ca5c9308a0e7108e80a0a9c0ebb715e8b7109b072046c6cd5e155b4cfd2f27216283b1e"
+            ),
+            hc_ambiguous!(
+                34800,
+                "$BLAKE2$68b163391b3e779dcddba4e6d8fa03e962c29569b430efa5ba014303358557e1"
+            ),
+        ],
         john: &[john!(
             "Raw-Blake2",
             "$BLAKE2$296c269e70ac5f0095e6fb47693480f0f7b97ccd0307f5c3bfa4df8f5ca5c9308a0e7108e80a0a9c0ebb715e8b7109b072046c6cd5e155b4cfd2f27216283b1e"
         )],
     },
     Vector {
-        slug: "salted-blake2b-512",
+        slug: "salted-blake2b",
         hashcat: &[
             hc!(
                 610,
@@ -383,12 +408,23 @@ pub const VECTORS: &[Vector] = &[
                 620,
                 "$BLAKE2$f0325fdfc3f82a014935442f7adbc069d4636d67276a85b09f8de368f122cf5195a0b780d7fee709fbf1dcd02ddcb581df84508cf1fb0f3393af1be0565491c6:3301"
             ),
+            hc!(
+                34810,
+                "$BLAKE2$2b51353016a512b60e587bea98d799c2de243468085ca6cd67f983b2e55bfb67:2353288289"
+            ),
+            hc!(
+                34820,
+                "$BLAKE2$a4cad0b026ed24adf13fb70ec31d35b02751dcb33354e2c9d20ef3f968748501:3601"
+            ),
         ],
         john: &[],
     },
     Vector {
         slug: "ntlm",
-        hashcat: &[hc!(1000, "b4b9b02e6f09a9bd760f388b67351e2b")],
+        hashcat: &[
+            hc!(1000, "b4b9b02e6f09a9bd760f388b67351e2b"),
+            hc_ambiguous!(40080, "7f30a0c84b2a806d93c39cea3b760716"),
+        ],
         john: &[
             john!("NT", "b4b9b02e6f09a9bd760f388b67351e2b"),
             john!("NT-long", "b4b9b02e6f09a9bd760f388b67351e2b"),
@@ -404,10 +440,20 @@ pub const VECTORS: &[Vector] = &[
     },
     Vector {
         slug: "sha224",
-        hashcat: &[hc!(
-            1300,
-            "e4fa1555ad877bf0ec455483371867200eee89550a93eff2f95a6198"
-        )],
+        hashcat: &[
+            hc!(
+                1300,
+                "e4fa1555ad877bf0ec455483371867200eee89550a93eff2f95a6198"
+            ),
+            hc_ambiguous!(
+                40076,
+                "b7d9a0e57e6e94e8b87996b81ffa64b05d237c58fff1d7a4e4fe2a77"
+            ),
+            hc_ambiguous!(
+                40077,
+                "10d302483c927df95abba98d69dcd9608365241d1523a8cc5fcbcedc"
+            ),
+        ],
         john: &[john!(
             "Raw-SHA224",
             "e4fa1555ad877bf0ec455483371867200eee89550a93eff2f95a6198"
@@ -423,6 +469,14 @@ pub const VECTORS: &[Vector] = &[
             hc!(
                 1470,
                 "9e9283e633f4a7a42d3abc93701155be8afe5660da24c8758e7d3533e2f2dc82"
+            ),
+            hc_ambiguous!(
+                20800,
+                "74ee1fae245edd6f27bf36efc3604942479fceefbadab5dc5c0b538c196eb0f1"
+            ),
+            hc_ambiguous!(
+                21400,
+                "0cc1b58a543f372327aa0281e97ab56e345267ee46feabf7709515debb7ec43c"
             ),
         ],
         john: &[john!(
@@ -448,6 +502,30 @@ pub const VECTORS: &[Vector] = &[
             hc!(
                 1440,
                 "84ebe1bc3d59919a8c4f9337d66bd163661586c828b24b8067a27a6dc4228c64:05662"
+            ),
+            hc!(
+                20710,
+                "bfede293ecf6539211a7305ea218b9f3f608953130405cda9eaba6fb6250f824:7218532375810603"
+            ),
+            hc!(
+                22300,
+                "755a8ce4e0cf0baee41d714aa35c9fca803106608f718f973eab006578285007:11265"
+            ),
+            hc!(
+                40046,
+                "bae9edada8358fcebcd811f7d362f46277fb9d488379869fba65d79701d48b8b:869dc2ed80187919"
+            ),
+            hc!(
+                40047,
+                "ad66bdc0841d7e08d96c03de271ce14e77de078746b535adbf9d4b6ccbf2a517:7218532375810603"
+            ),
+            hc!(
+                40049,
+                "5934ea4d670c13a71155faba42056b2525f71bdc9215d31108990c11bf3d98e3:9269771356270099311432765354522635185291064175409115041569"
+            ),
+            hc!(
+                35800,
+                "e65e9e4f3cd2f28dd8f18de72a465b3a8cd982ba615fada61842ecea05ca0c9c:3fd6486e7c9d4eb920275412198bb7f8ed7eacd53ba953dd50f1e481952c15b5"
             ),
         ],
         john: &[],
@@ -498,6 +576,14 @@ pub const VECTORS: &[Vector] = &[
             hc!(
                 1740,
                 "ce77bf8a8ca9b9cf0ed67edde58ed7fafd4542ce1378fc8bd87b05656ebf92e5711517d5930c18de93a71990e77e1037423e5b64c2f293be7d859d7b6921622e:1512373"
+            ),
+            hc!(
+                40067,
+                "25d509824028a999f4ee851b5de404bb316b78ae8e974874376484018f58520e082747a7ce9f769bcaccb5f63878356c780f602e23393f12b650a6931e4b9338:21881837027919828109608"
+            ),
+            hc!(
+                40068,
+                "c1bade2bd4ebc8db841ac6ab3e0a5035a29619e5b1a6135782b77da5d7cfaccee096f3ddb9ee23b9866378cfc2fb19f2c013fed1b7e1fffd18340a4f39238412:789"
             ),
         ],
         john: &[],
@@ -678,6 +764,14 @@ pub const VECTORS: &[Vector] = &[
                 "036a81bc84e01700faf965c3caaa3954:0243402616975530019305541949338903179746132451440267505028190519468680111713847350899833009965414425621884797638402856957040435715380438220464016:0757380776148401126145133134435506200715895167468508855794708942913462135276430452032928239699197100625556660484150983610760766285767453357925167463064045123083116191440783332986105343359475417787249790516137833723344398087127577224833364437305770807742238"
             ),
             hc!(3730, "0e1484eb061b8e9cfd81868bba1dc4a0:229381927:182719643"),
+            hc!(
+                21310,
+                "dc91b5a658ef4b7d859e90742f340e24:708237:d270e9eea5802e346bcaa9b229f37766"
+            ),
+            hc!(
+                21900,
+                "2c749af6c65cf3e82e5837e3056727f5:59331674906582121215362940957615121466283616005471:17254656838978443692786064919357750120910718779182716907569266"
+            ),
         ],
         john: &[],
     },
@@ -866,10 +960,16 @@ pub const VECTORS: &[Vector] = &[
     },
     Vector {
         slug: "sha384",
-        hashcat: &[hc!(
-            10800,
-            "07371af1ca1fca7c6941d2399f3610f1e392c56c6d73fddffe38f18c430a2817028dae1ef09ac683b62148a2c8757f42"
-        )],
+        hashcat: &[
+            hc!(
+                10800,
+                "07371af1ca1fca7c6941d2399f3610f1e392c56c6d73fddffe38f18c430a2817028dae1ef09ac683b62148a2c8757f42"
+            ),
+            hc!(
+                10870,
+                "48e61d68e93027fae35d405ed16cd01b6f1ae66267833b4a7aa1759e45bab9bba652da2e4c07c155a3d8cf1d81f3a7e8"
+            ),
+        ],
         john: &[john!(
             "Raw-SHA384",
             "07371af1ca1fca7c6941d2399f3610f1e392c56c6d73fddffe38f18c430a2817028dae1ef09ac683b62148a2c8757f42"
@@ -895,14 +995,6 @@ pub const VECTORS: &[Vector] = &[
                 "316e93ea8e04de3e5a909c53d36923a31a16c1b9e89b44201d6082f87ca49c5bca53cad65f685207db3ea2ccc7ca40f8:700067651"
             ),
         ],
-        john: &[],
-    },
-    Vector {
-        slug: "sha384-utf16",
-        hashcat: &[hc!(
-            10870,
-            "48e61d68e93027fae35d405ed16cd01b6f1ae66267833b4a7aa1759e45bab9bba652da2e4c07c155a3d8cf1d81f3a7e8"
-        )],
         john: &[],
     },
     Vector {
@@ -943,162 +1035,17 @@ pub const VECTORS: &[Vector] = &[
         john: &[john!("has-160", "307964ef34151d37c8047adec7ab50f4ff89762d")],
     },
     Vector {
-        slug: "edon-r-256",
-        hashcat: &[hc_ambiguous!(
-            40166,
-            "31b2db8e815040dd1cc7b632fbe7cca6b9acc8e2045076fe27e9105015d418f0"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "edon-r-512",
-        hashcat: &[hc_ambiguous!(
-            40167,
-            "3f27d20214108d30863c32e73d64b1d51041fe478dbdb3c16e9b4c280472a7c1373efd6bdd81b530217e2f58c5f981ff244b50587fc528fca61023066f4a0e20"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha256-md5",
-        hashcat: &[hc_ambiguous!(
-            20800,
-            "74ee1fae245edd6f27bf36efc3604942479fceefbadab5dc5c0b538c196eb0f1"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "md5-sha1-md5-sha1",
-        hashcat: &[hc_ambiguous!(20900, "100b3a4fc1dc8d60d9bf40688d8b740a")],
-        john: &[],
-    },
-    Vector {
-        slug: "sha256-double",
-        hashcat: &[hc_ambiguous!(
-            21400,
-            "0cc1b58a543f372327aa0281e97ab56e345267ee46feabf7709515debb7ec43c"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha1-double-md5",
-        hashcat: &[hc_ambiguous!(
-            40039,
-            "888a2ffcb3854fba0321110c5d0d434ad1aa2880"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha224-double",
-        hashcat: &[hc_ambiguous!(
-            40076,
-            "b7d9a0e57e6e94e8b87996b81ffa64b05d237c58fff1d7a4e4fe2a77"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha224-sha1",
-        hashcat: &[hc_ambiguous!(
-            40077,
-            "10d302483c927df95abba98d69dcd9608365241d1523a8cc5fcbcedc"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "ntlm-double",
-        hashcat: &[hc_ambiguous!(40080, "7f30a0c84b2a806d93c39cea3b760716")],
-        john: &[],
-    },
-    Vector {
-        slug: "sha256-double-salt",
-        hashcat: &[hc!(
-            20710,
-            "bfede293ecf6539211a7305ea218b9f3f608953130405cda9eaba6fb6250f824:7218532375810603"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha1-md5",
-        hashcat: &[hc!(21100, "aade80a61c6e3cd3cac614f47c1991e0a87dd028:6")],
-        john: &[],
-    },
-    Vector {
-        slug: "md5-sha1-md5",
-        hashcat: &[hc!(
-            21200,
-            "e69b7a7fe1bf2ad9ef116f79551ee919:baa038987e582431a6d"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha256-sandwich-salt",
-        hashcat: &[hc!(
-            22300,
-            "755a8ce4e0cf0baee41d714aa35c9fca803106608f718f973eab006578285007:11265"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha1-nested-salt",
-        hashcat: &[hc!(
-            24300,
-            "94520b02c04e79e08a75a84c2a6e3ed4e3874fe8:ThisIsATestSalt"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha256-salt-sha256",
-        hashcat: &[hc!(
-            40046,
-            "bae9edada8358fcebcd811f7d362f46277fb9d488379869fba65d79701d48b8b:869dc2ed80187919"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha256-nested-salted",
-        hashcat: &[hc!(
-            40047,
-            "ad66bdc0841d7e08d96c03de271ce14e77de078746b535adbf9d4b6ccbf2a517:7218532375810603"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "md5-salt-sha1-salt",
-        hashcat: &[hc!(
-            40048,
-            "799dc7d9aa4d3f404cc21a4936dbdcde:68617368636174"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha256-salt-sha256-bin",
-        hashcat: &[hc!(
-            40049,
-            "5934ea4d670c13a71155faba42056b2525f71bdc9215d31108990c11bf3d98e3:9269771356270099311432765354522635185291064175409115041569"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "md5-simpla",
-        hashcat: &[hc!(
-            40051,
-            "86d173f13213d1e48bce9647bdc306d5:8e86a279d6e182b3c811c559e6b15484"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha512-double-salt",
-        hashcat: &[hc!(
-            40067,
-            "25d509824028a999f4ee851b5de404bb316b78ae8e974874376484018f58520e082747a7ce9f769bcaccb5f63878356c780f602e23393f12b650a6931e4b9338:21881837027919828109608"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha512-double-bin-salt",
-        hashcat: &[hc!(
-            40068,
-            "c1bade2bd4ebc8db841ac6ab3e0a5035a29619e5b1a6135782b77da5d7cfaccee096f3ddb9ee23b9866378cfc2fb19f2c013fed1b7e1fffd18340a4f39238412:789"
-        )],
+        slug: "edon-r",
+        hashcat: &[
+            hc_ambiguous!(
+                40166,
+                "31b2db8e815040dd1cc7b632fbe7cca6b9acc8e2045076fe27e9105015d418f0"
+            ),
+            hc_ambiguous!(
+                40167,
+                "3f27d20214108d30863c32e73d64b1d51041fe478dbdb3c16e9b4c280472a7c1373efd6bdd81b530217e2f58c5f981ff244b50587fc528fca61023066f4a0e20"
+            ),
+        ],
         john: &[],
     },
     Vector {
@@ -1106,27 +1053,6 @@ pub const VECTORS: &[Vector] = &[
         hashcat: &[hc!(
             40069,
             "a2c0342a2617026fbaeed01130c826cc3f58242799894b3ecc1abfa811ede03fd712efd14a886af6fa74045502f22c9feb1c45a291cf2d7bbe9bb94c388b6403:deadbeef"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "md5-sandwich-salt",
-        hashcat: &[hc!(40071, "866244ca1d318292a6f40b60e03fd29c:72219426709")],
-        john: &[],
-    },
-    Vector {
-        slug: "md5-two-nested-salts",
-        hashcat: &[hc!(
-            21310,
-            "dc91b5a658ef4b7d859e90742f340e24:708237:d270e9eea5802e346bcaa9b229f37766"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "md5-triple-two-salts",
-        hashcat: &[hc!(
-            21900,
-            "2c749af6c65cf3e82e5837e3056727f5:59331674906582121215362940957615121466283616005471:17254656838978443692786064919357750120910718779182716907569266"
         )],
         john: &[],
     },
@@ -1632,19 +1558,6 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "md5-double-salt-md5",
-        hashcat: &[hc!(30500, "e13bb4b8e5a98db7277df344aa3363cf:28945624531")],
-        john: &[],
-    },
-    Vector {
-        slug: "symfony-legacy-sha256",
-        hashcat: &[hc!(
-            35800,
-            "e65e9e4f3cd2f28dd8f18de72a465b3a8cd982ba615fada61842ecea05ca0c9c:3fd6486e7c9d4eb920275412198bb7f8ed7eacd53ba953dd50f1e481952c15b5"
-        )],
-        john: &[],
-    },
-    Vector {
         slug: "sha1-cx",
         hashcat: &[hc!(
             14400,
@@ -1681,27 +1594,21 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "aes128-ecb-nokdf",
-        hashcat: &[hc!(
-            26401,
-            "e7a32f3210455cc044f26117c4612aab:86046627772965328523223752173724"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "aes192-ecb-nokdf",
-        hashcat: &[hc!(
-            26402,
-            "2995e91b798ef51232a91579edb1d176:49869364034411376791729962721320"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "aes256-ecb-nokdf",
-        hashcat: &[hc!(
-            26403,
-            "264a4248c9522cb74d33fe26cb596895:61270210011294880287232432636227"
-        )],
+        slug: "aes-ecb-nokdf",
+        hashcat: &[
+            hc!(
+                26401,
+                "e7a32f3210455cc044f26117c4612aab:86046627772965328523223752173724"
+            ),
+            hc!(
+                26402,
+                "2995e91b798ef51232a91579edb1d176:49869364034411376791729962721320"
+            ),
+            hc!(
+                26403,
+                "264a4248c9522cb74d33fe26cb596895:61270210011294880287232432636227"
+            ),
+        ],
         john: &[],
     },
     Vector {
@@ -1841,81 +1748,67 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "sspr-md5",
-        hashcat: &[hc!(
-            40057,
-            "$sspr$0$100000$NONE$2c8586ef492e3c3dd3795395507dc14f"
-        )],
-        john: &[john!(
-            "sspr",
-            "$sspr$0$100000$NONE$1e6172e71e6af1c15f4c5ca658815835"
-        )],
-    },
-    Vector {
-        slug: "sspr-sha1",
-        hashcat: &[hc!(
-            40058,
-            "$sspr$1$100000$NONE$b3485214dfa55b038a606a183a560dab7db4ecf1"
-        )],
-        john: &[john!(
-            "sspr",
-            "$sspr$1$100000$NONE$64840051a425cbc0b4e2d3750d9e0de3e800de18"
-        )],
-    },
-    Vector {
-        slug: "sspr-sha1-salt",
-        hashcat: &[hc!(
-            40059,
-            "$sspr$2$100000$CxCpGqosk9PkCBcoRFp6DLjjRhVEJKK8$a33283d71c2ecaf4f3017b0a89feca2fc879221c"
-        )],
-        john: &[john!(
-            "sspr",
-            "$sspr$2$100000$tMR6sNepv6M6nOqOy3SWnAUWo22p0GI7$f0ae3140ce2cf46c13d0b6c4bd4fab65b45b27c0"
-        )],
-    },
-    Vector {
-        slug: "sspr-sha256-salt",
-        hashcat: &[hc!(
-            40060,
-            "$sspr$3$100000$ODk2NDA5Mjc2NDIwMjMwMjQyMTQ1NzMz$7195873d47c7e3627510862e37fe7cab9bc83b91feecb9864841bf80cff92419"
-        )],
-        john: &[john!(
-            "sspr",
-            "$sspr$3$100000$blwmhFBUiq67iEX9WFc8EG8mCxWL4tCR$c0706a057dfdb5d31d6dd40f060c8982e1e134fdf1e7eb0d299009c2f56c1936"
-        )],
-    },
-    Vector {
-        slug: "adobe-aem-sha256-salt",
-        hashcat: &[hc!(
-            40061,
-            "$sspr$3$1000$f9bbf1381f481427$a1b45fd7eb190cc7f0bf831698cb777207eebbb4b7ea2abd6fff84be539aae62"
-        )],
-        john: &[john!(
-            "sspr",
-            "$sspr$3$1000$a9d4b340cb43807b$33b8875ff3f9619e6ae984add262fb6b6f043e8ff9b065f4fb0863021aada275"
-        )],
-    },
-    Vector {
-        slug: "sspr-sha512-salt",
-        hashcat: &[hc!(
-            40062,
-            "$sspr$4$100000$NzYwNjMyNDc2MTQ2OTE4NTUzODAyODE3$0ce2e8b8efa4280e6e003d77cb45d45300dff3960c5c073f68303565fe62fe4ff3ada8cee7d3b87d0457335ab0df73c5c64ee1f71ccf6b8bd43a316ecb42ecd4"
-        )],
-        john: &[john!(
-            "sspr",
-            "$sspr$4$100000$ZP3ftUBQwrovglISxt9ujUtwslsSMCjj$a2a89e0e185f2a32f18512415e4dfc379629f0222ead58f0207e9c9f7424c36fe9c7a615be6035849c11da1293da78e50e725a664b7f5fe123ede7871f13ae7f"
-        )],
-    },
-    Vector {
-        slug: "adobe-aem-sha512-salt",
-        hashcat: &[hc!(
-            40063,
-            "$sspr$4$1000$9ad596c50a5c9acd$d4cdc3c7d227e3cc57a9c9014b1eff1684808ef40191482cd8ae6e9d7b66211a5f04e4b34f494b0513a5f67b9614c5ff16e95e624a60f41b16b90533f305146e"
-        )],
-        john: &[john!(
-            "sspr",
-            "$sspr$4$1000$9ad596c50a5c9acd$d4cdc3c7d227e3cc57a9c9014b1eff1684808ef40191482cd8ae6e9d7b66211a5f04e4b34f494b0513a5f67b9614c5ff16e95e624a60f41b16b90533f305146e"
-        )],
+        slug: "sspr",
+        hashcat: &[
+            hc!(
+                40057,
+                "$sspr$0$100000$NONE$2c8586ef492e3c3dd3795395507dc14f"
+            ),
+            hc!(
+                40058,
+                "$sspr$1$100000$NONE$b3485214dfa55b038a606a183a560dab7db4ecf1"
+            ),
+            hc!(
+                40059,
+                "$sspr$2$100000$CxCpGqosk9PkCBcoRFp6DLjjRhVEJKK8$a33283d71c2ecaf4f3017b0a89feca2fc879221c"
+            ),
+            hc!(
+                40060,
+                "$sspr$3$100000$ODk2NDA5Mjc2NDIwMjMwMjQyMTQ1NzMz$7195873d47c7e3627510862e37fe7cab9bc83b91feecb9864841bf80cff92419"
+            ),
+            hc!(
+                40061,
+                "$sspr$3$1000$f9bbf1381f481427$a1b45fd7eb190cc7f0bf831698cb777207eebbb4b7ea2abd6fff84be539aae62"
+            ),
+            hc!(
+                40062,
+                "$sspr$4$100000$NzYwNjMyNDc2MTQ2OTE4NTUzODAyODE3$0ce2e8b8efa4280e6e003d77cb45d45300dff3960c5c073f68303565fe62fe4ff3ada8cee7d3b87d0457335ab0df73c5c64ee1f71ccf6b8bd43a316ecb42ecd4"
+            ),
+            hc!(
+                40063,
+                "$sspr$4$1000$9ad596c50a5c9acd$d4cdc3c7d227e3cc57a9c9014b1eff1684808ef40191482cd8ae6e9d7b66211a5f04e4b34f494b0513a5f67b9614c5ff16e95e624a60f41b16b90533f305146e"
+            ),
+        ],
+        john: &[
+            john!(
+                "sspr",
+                "$sspr$0$100000$NONE$1e6172e71e6af1c15f4c5ca658815835"
+            ),
+            john!(
+                "sspr",
+                "$sspr$1$100000$NONE$64840051a425cbc0b4e2d3750d9e0de3e800de18"
+            ),
+            john!(
+                "sspr",
+                "$sspr$2$100000$tMR6sNepv6M6nOqOy3SWnAUWo22p0GI7$f0ae3140ce2cf46c13d0b6c4bd4fab65b45b27c0"
+            ),
+            john!(
+                "sspr",
+                "$sspr$3$100000$blwmhFBUiq67iEX9WFc8EG8mCxWL4tCR$c0706a057dfdb5d31d6dd40f060c8982e1e134fdf1e7eb0d299009c2f56c1936"
+            ),
+            john!(
+                "sspr",
+                "$sspr$3$1000$a9d4b340cb43807b$33b8875ff3f9619e6ae984add262fb6b6f043e8ff9b065f4fb0863021aada275"
+            ),
+            john!(
+                "sspr",
+                "$sspr$4$100000$ZP3ftUBQwrovglISxt9ujUtwslsSMCjj$a2a89e0e185f2a32f18512415e4dfc379629f0222ead58f0207e9c9f7424c36fe9c7a615be6035849c11da1293da78e50e725a664b7f5fe123ede7871f13ae7f"
+            ),
+            john!(
+                "sspr",
+                "$sspr$4$1000$9ad596c50a5c9acd$d4cdc3c7d227e3cc57a9c9014b1eff1684808ef40191482cd8ae6e9d7b66211a5f04e4b34f494b0513a5f67b9614c5ff16e95e624a60f41b16b90533f305146e"
+            ),
+        ],
     },
     Vector {
         slug: "sspr-pbkdf2-sha1",
@@ -2651,7 +2544,32 @@ pub const VECTORS: &[Vector] = &[
                 "bebf6831b3f9f958acb345a88cb98f30cb0374cff13e6012818487c8dc8d5857f23bca2caed280195ad558b8ce393503e632e901e8d1eb2ccb349a544ac195fd:08151337"
             ),
         ],
-        john: &[],
+        john: &[
+            john!(
+                "HMAC-MD5",
+                "what do ya want for nothing?#750c783e6ab0b503eaa86e310a5db738"
+            ),
+            john!(
+                "HMAC-SHA1",
+                "The quick brown fox jumps over the lazy dog#de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9"
+            ),
+            john!(
+                "HMAC-SHA224",
+                "what do ya want for nothing?#a30e01098bc6dbbf45690f3a7e9e6d0f8bbea2a39e6148008fd05e44"
+            ),
+            john!(
+                "HMAC-SHA256",
+                "The quick brown fox jumps over the lazy dog#f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+            ),
+            john!(
+                "HMAC-SHA384",
+                "what do ya want for nothing?#af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649"
+            ),
+            john!(
+                "HMAC-SHA512",
+                "what do ya want for nothing?#164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737"
+            ),
+        ],
     },
     Vector {
         slug: "streebog",
@@ -3377,7 +3295,20 @@ pub const VECTORS: &[Vector] = &[
             6800,
             "02eb97e869e0ddc7dc760fc633b4b54d:100100:pmix@trash-mail.com:9b071db7b8e265d4cadd3eb65ac0864a"
         )],
-        john: &[],
+        john: &[
+            john!(
+                "LastPass",
+                "$lastpass$hackme@mailinator.com$500$i+hJCwPOj5eQN4tvHcMguoejx4VEmiqzOXOdWIsZKlk="
+            ),
+            john!(
+                "lp",
+                "$lp$hackme@mailinator.com$6f5d8cec3615fc9ac7ba2e0569bce4f5"
+            ),
+            john!(
+                "lp",
+                "$lp$lulu@mailinator.com$5000$d8d1e25680b3d9f73489d5769ac3a9c1"
+            ),
+        ],
     },
     Vector {
         slug: "lotus5",
@@ -3976,14 +3907,6 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "blake2b-256",
-        hashcat: &[hc_ambiguous!(
-            34800,
-            "$BLAKE2$68b163391b3e779dcddba4e6d8fa03e962c29569b430efa5ba014303358557e1"
-        )],
-        john: &[],
-    },
-    Vector {
         slug: "sm3",
         hashcat: &[hc!(
             31100,
@@ -4004,20 +3927,6 @@ pub const VECTORS: &[Vector] = &[
             "as400-ssha1",
             "$as400ssha1$4C106E52CA196986E1C52C7FCD02AF046B76C73C$ROB"
         )],
-    },
-    Vector {
-        slug: "salted-blake2b-256",
-        hashcat: &[
-            hc!(
-                34810,
-                "$BLAKE2$2b51353016a512b60e587bea98d799c2de243468085ca6cd67f983b2e55bfb67:2353288289"
-            ),
-            hc!(
-                34820,
-                "$BLAKE2$a4cad0b026ed24adf13fb70ec31d35b02751dcb33354e2c9d20ef3f968748501:3601"
-            ),
-        ],
-        john: &[],
     },
     Vector {
         slug: "werkzeug-md5",
@@ -4046,11 +3955,6 @@ pub const VECTORS: &[Vector] = &[
             30420,
             "127e6fbfe24a750e72930c220a8e138275656b8e5d8f48a98c3c92df"
         )],
-        john: &[],
-    },
-    Vector {
-        slug: "md5-sha1-md5-nested",
-        hashcat: &[hc!(32800, "7b4f60b54472980e922280e225150dfa")],
         john: &[],
     },
     Vector {
@@ -4633,36 +4537,6 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "hmac-legacy",
-        hashcat: &[],
-        john: &[
-            john!(
-                "HMAC-MD5",
-                "what do ya want for nothing?#750c783e6ab0b503eaa86e310a5db738"
-            ),
-            john!(
-                "HMAC-SHA1",
-                "The quick brown fox jumps over the lazy dog#de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9"
-            ),
-            john!(
-                "HMAC-SHA224",
-                "what do ya want for nothing?#a30e01098bc6dbbf45690f3a7e9e6d0f8bbea2a39e6148008fd05e44"
-            ),
-            john!(
-                "HMAC-SHA256",
-                "The quick brown fox jumps over the lazy dog#f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
-            ),
-            john!(
-                "HMAC-SHA384",
-                "what do ya want for nothing?#af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649"
-            ),
-            john!(
-                "HMAC-SHA512",
-                "what do ya want for nothing?#164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737"
-            ),
-        ],
-    },
-    Vector {
         slug: "adxcrypt",
         hashcat: &[],
         john: &[john!("adxcrypt", "$adxcrypt$54886955")],
@@ -4702,22 +4576,6 @@ pub const VECTORS: &[Vector] = &[
         slug: "mscash",
         hashcat: &[],
         john: &[john!("mscash", "root:176a4c2bd45ac73687676c2f09045353")],
-    },
-    Vector {
-        slug: "lastpass-legacy",
-        hashcat: &[],
-        john: &[john!(
-            "LastPass",
-            "$lastpass$hackme@mailinator.com$500$i+hJCwPOj5eQN4tvHcMguoejx4VEmiqzOXOdWIsZKlk="
-        )],
-    },
-    Vector {
-        slug: "lp",
-        hashcat: &[],
-        john: &[john!(
-            "lp",
-            "$lp$hackme@mailinator.com$6f5d8cec3615fc9ac7ba2e0569bce4f5"
-        )],
     },
     Vector {
         slug: "lpcli",

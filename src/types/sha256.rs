@@ -8,7 +8,7 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 #[hash(
     name = "SHA2-256",
     slug = "sha256",
-    hashcat = [1400, 1470],
+    hashcat = [1400, 1470, 20800, 21400],
     john = ["Raw-SHA256"],
 )]
 pub struct Sha256 {
