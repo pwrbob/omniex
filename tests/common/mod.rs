@@ -150,6 +150,8 @@ pub const VECTORS: &[Vector] = &[
             hc!(3500, "9882d0778518b095917eb589f6998441"),
             hc!(4300, "b8c385461bb9f9d733d3af832cf60b27"),
             hc!(4400, "288496df99b33f8f75a7ce4837d1b480"),
+            hc_ambiguous!(20900, "100b3a4fc1dc8d60d9bf40688d8b740a"),
+            hc!(32800, "7b4f60b54472980e922280e225150dfa"),
         ],
         john: &[
             john!("Raw-MD5", "8743b52063cd84097a65d1633f5c74f5"),
@@ -215,6 +217,7 @@ pub const VECTORS: &[Vector] = &[
             hc!(300, "fcf7c1b8749cf99d88e5f34271d636178fb5d130"),
             hc!(4500, "3db9184f5da4e463832b086211af8d2314919951"),
             hc!(4700, "92d85978d884eb1d99a51652b1139c8279fa8663"),
+            hc_ambiguous!(40039, "888a2ffcb3854fba0321110c5d0d434ad1aa2880"),
         ],
         john: &[
             john!("Raw-SHA1", "b89eaac7e61417341b710b727768294d0e6a277b"),
@@ -404,7 +407,10 @@ pub const VECTORS: &[Vector] = &[
     },
     Vector {
         slug: "ntlm",
-        hashcat: &[hc!(1000, "b4b9b02e6f09a9bd760f388b67351e2b")],
+        hashcat: &[
+            hc!(1000, "b4b9b02e6f09a9bd760f388b67351e2b"),
+            hc_ambiguous!(40080, "7f30a0c84b2a806d93c39cea3b760716"),
+        ],
         john: &[
             john!("NT", "b4b9b02e6f09a9bd760f388b67351e2b"),
             john!("NT-long", "b4b9b02e6f09a9bd760f388b67351e2b"),
@@ -420,10 +426,20 @@ pub const VECTORS: &[Vector] = &[
     },
     Vector {
         slug: "sha224",
-        hashcat: &[hc!(
-            1300,
-            "e4fa1555ad877bf0ec455483371867200eee89550a93eff2f95a6198"
-        )],
+        hashcat: &[
+            hc!(
+                1300,
+                "e4fa1555ad877bf0ec455483371867200eee89550a93eff2f95a6198"
+            ),
+            hc_ambiguous!(
+                40076,
+                "b7d9a0e57e6e94e8b87996b81ffa64b05d237c58fff1d7a4e4fe2a77"
+            ),
+            hc_ambiguous!(
+                40077,
+                "10d302483c927df95abba98d69dcd9608365241d1523a8cc5fcbcedc"
+            ),
+        ],
         john: &[john!(
             "Raw-SHA224",
             "e4fa1555ad877bf0ec455483371867200eee89550a93eff2f95a6198"
@@ -439,6 +455,14 @@ pub const VECTORS: &[Vector] = &[
             hc!(
                 1470,
                 "9e9283e633f4a7a42d3abc93701155be8afe5660da24c8758e7d3533e2f2dc82"
+            ),
+            hc_ambiguous!(
+                20800,
+                "74ee1fae245edd6f27bf36efc3604942479fceefbadab5dc5c0b538c196eb0f1"
+            ),
+            hc_ambiguous!(
+                21400,
+                "0cc1b58a543f372327aa0281e97ab56e345267ee46feabf7709515debb7ec43c"
             ),
         ],
         john: &[john!(
@@ -922,10 +946,16 @@ pub const VECTORS: &[Vector] = &[
     },
     Vector {
         slug: "sha384",
-        hashcat: &[hc!(
-            10800,
-            "07371af1ca1fca7c6941d2399f3610f1e392c56c6d73fddffe38f18c430a2817028dae1ef09ac683b62148a2c8757f42"
-        )],
+        hashcat: &[
+            hc!(
+                10800,
+                "07371af1ca1fca7c6941d2399f3610f1e392c56c6d73fddffe38f18c430a2817028dae1ef09ac683b62148a2c8757f42"
+            ),
+            hc!(
+                10870,
+                "48e61d68e93027fae35d405ed16cd01b6f1ae66267833b4a7aa1759e45bab9bba652da2e4c07c155a3d8cf1d81f3a7e8"
+            ),
+        ],
         john: &[john!(
             "Raw-SHA384",
             "07371af1ca1fca7c6941d2399f3610f1e392c56c6d73fddffe38f18c430a2817028dae1ef09ac683b62148a2c8757f42"
@@ -951,14 +981,6 @@ pub const VECTORS: &[Vector] = &[
                 "316e93ea8e04de3e5a909c53d36923a31a16c1b9e89b44201d6082f87ca49c5bca53cad65f685207db3ea2ccc7ca40f8:700067651"
             ),
         ],
-        john: &[],
-    },
-    Vector {
-        slug: "sha384-utf16",
-        hashcat: &[hc!(
-            10870,
-            "48e61d68e93027fae35d405ed16cd01b6f1ae66267833b4a7aa1759e45bab9bba652da2e4c07c155a3d8cf1d81f3a7e8"
-        )],
         john: &[],
     },
     Vector {
@@ -1012,56 +1034,6 @@ pub const VECTORS: &[Vector] = &[
             40167,
             "3f27d20214108d30863c32e73d64b1d51041fe478dbdb3c16e9b4c280472a7c1373efd6bdd81b530217e2f58c5f981ff244b50587fc528fca61023066f4a0e20"
         )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha256-md5",
-        hashcat: &[hc_ambiguous!(
-            20800,
-            "74ee1fae245edd6f27bf36efc3604942479fceefbadab5dc5c0b538c196eb0f1"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "md5-sha1-md5-sha1",
-        hashcat: &[hc_ambiguous!(20900, "100b3a4fc1dc8d60d9bf40688d8b740a")],
-        john: &[],
-    },
-    Vector {
-        slug: "sha256-double",
-        hashcat: &[hc_ambiguous!(
-            21400,
-            "0cc1b58a543f372327aa0281e97ab56e345267ee46feabf7709515debb7ec43c"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha1-double-md5",
-        hashcat: &[hc_ambiguous!(
-            40039,
-            "888a2ffcb3854fba0321110c5d0d434ad1aa2880"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha224-double",
-        hashcat: &[hc_ambiguous!(
-            40076,
-            "b7d9a0e57e6e94e8b87996b81ffa64b05d237c58fff1d7a4e4fe2a77"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "sha224-sha1",
-        hashcat: &[hc_ambiguous!(
-            40077,
-            "10d302483c927df95abba98d69dcd9608365241d1523a8cc5fcbcedc"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "ntlm-double",
-        hashcat: &[hc_ambiguous!(40080, "7f30a0c84b2a806d93c39cea3b760716")],
         john: &[],
     },
     Vector {
@@ -3999,11 +3971,6 @@ pub const VECTORS: &[Vector] = &[
             30420,
             "127e6fbfe24a750e72930c220a8e138275656b8e5d8f48a98c3c92df"
         )],
-        john: &[],
-    },
-    Vector {
-        slug: "md5-sha1-md5-nested",
-        hashcat: &[hc!(32800, "7b4f60b54472980e922280e225150dfa")],
         john: &[],
     },
     Vector {

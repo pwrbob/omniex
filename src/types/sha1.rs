@@ -11,7 +11,7 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 #[hash(
     name = "SHA1",
     slug = "sha1",
-    hashcat = [100, 170, 300, 4500, 4700],
+    hashcat = [100, 170, 300, 4500, 4700, 40039],
     john = ["Raw-SHA1", "Raw-SHA1-Linkedin"],
 )]
 pub struct Sha1 {

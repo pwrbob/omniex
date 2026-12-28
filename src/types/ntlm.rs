@@ -8,7 +8,7 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 #[hash(
     name = "NTLM",
     slug = "ntlm",
-    hashcat = [1000],
+    hashcat = [1000, 40080],
     john = ["NT", "NT-long"],
 )]
 pub struct Ntlm {

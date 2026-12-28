@@ -408,6 +408,11 @@ version is zero, a minor release may change the CLI or a serialization.
     `sha512-double-bin-salt`;
   - `md5-two-salts` replaces `md5-two-nested-salts` and
     `md5-triple-two-salts`.
+- Digests of a digest are modes of the outer algorithm, as `md5(md5($pass))`
+  already was: `md5` replaces `md5-sha1-md5-sha1` and `md5-sha1-md5-nested`,
+  `sha1` replaces `sha1-double-md5`, `sha224` replaces `sha224-double` and
+  `sha224-sha1`, `sha256` replaces `sha256-md5` and `sha256-double`, `sha384`
+  replaces `sha384-utf16`, and `ntlm` replaces `ntlm-double`.
 - LastPass vault extraction accepts an encrypted username of more than one AES
   block, which is any of 16 characters or more.
 

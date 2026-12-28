@@ -26,7 +26,7 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 [`EXTRACTION.md`](EXTRACTION.md); hash type and mode coverage is enforced by the
 registry and its conformance vectors.
 
-- Over 470 hash types covering 720 hashcat modes and 293 John labels.
+- Over 430 hash types covering 720 hashcat modes and 293 John labels.
 - 230 extractors for 206 artifact formats, 179 of which recognise their input
   without being told the type.
 - 619 pinned external files across 66 formats extracted in CI from 23 upstream
@@ -45,12 +45,12 @@ Identify an ambiguous hash across both hashcat and John:
 $ omniex identify 8743b52063cd84097a65d1633f5c74f5
 Input: 8743b52063cd84097a65d1633f5c74f5
 ───────────────────────────────────────
-Slug                Name                Hashcat             John
-md4                 MD4                 900                 Raw-MD4
-md5                 MD5                 0, 70, 2600, 3500,  Raw-MD5, Raw-MD5u
-                                        4300, 4400
-ntlm                NTLM                1000                NT, NT-long
-lotus5              Lotus Notes/Domino  8600                -
+Slug        Name                  Hashcat                    John
+md4         MD4                   900                        Raw-MD4
+md5         MD5                   0, 70, 2600, 3500, 4300,   Raw-MD5, Raw-MD5u
+                                  4400, 20900, 32800
+ntlm        NTLM                  1000, 40080                NT, NT-long
+lotus5      Lotus Notes/Domino 5  8600                       lotus5
 ...
 ```
 
@@ -554,9 +554,9 @@ checked against that command in CI.
 | Type (`--type`) | Name | Hashcat modes | John format |
 | --- | --- | --- | --- |
 | `md4` | MD4 | 900 | `Raw-MD4` |
-| `md5` | MD5 | 0, 70, 2600, 3500, 4300, 4400 | `Raw-MD5, Raw-MD5u` |
+| `md5` | MD5 | 0, 70, 2600, 3500, 4300, 4400, 20900, 32800 | `Raw-MD5, Raw-MD5u` |
 | `salted-md5` | Salted MD5 | 10, 11, 12, 20, 21, 23, 24, 30, 40, 2611, 2630, 2711, 2811, 3610, 3710, 3800, 3910, 4010, 4110, 4410, 4420, 4430, 21200, 30500, 40048, 40051, 40071 | - |
-| `sha1` | SHA1 | 100, 170, 300, 4500, 4700 | `Raw-SHA1, Raw-SHA1-Linkedin` |
+| `sha1` | SHA1 | 100, 170, 300, 4500, 4700, 40039 | `Raw-SHA1, Raw-SHA1-Linkedin` |
 | `salted-sha1` | Salted SHA1 | 110, 120, 121, 130, 140, 4510, 4520, 4521, 4522, 4710, 4711, 4900, 5000, 21100, 24300 | - |
 | `oracle-sha1` | Oracle 11g SHA1 | 112 | `oracle11` |
 | `ldap-sha1` | LDAP SHA1 (Base64) | 101 | - |
@@ -575,10 +575,10 @@ checked against that command in CI.
 | `juniper-screenos` | Juniper ScreenOS | 22 | - |
 | `blake2b-512` | BLAKE2b-512 | 600 | `Raw-Blake2` |
 | `salted-blake2b-512` | Salted BLAKE2b-512 | 610, 620 | - |
-| `ntlm` | NTLM | 1000 | `NT, NT-long` |
+| `ntlm` | NTLM | 1000, 40080 | `NT, NT-long` |
 | `dcc` | Domain Cached Credentials | 1100, 31500 | - |
-| `sha224` | SHA2-224 | 1300 | `Raw-SHA224` |
-| `sha256` | SHA2-256 | 1400, 1470 | `Raw-SHA256` |
+| `sha224` | SHA2-224 | 1300, 40076, 40077 | `Raw-SHA224` |
+| `sha256` | SHA2-256 | 1400, 1470, 20800, 21400 | `Raw-SHA256` |
 | `salted-sha256` | Salted SHA2-256 | 1410, 1420, 1430, 1440, 20710, 22300, 35800, 40046, 40047, 40049 | - |
 | `hmailserver` | hMailServer | 1421 | `hMailServer` |
 | `sha512` | SHA2-512 | 1700, 1770 | `Raw-SHA512` |
@@ -679,7 +679,6 @@ checked against that command in CI.
 | `werkzeug-sha256` | Python Werkzeug SHA256 | 30120 | - |
 | `anope-sha256` | Anope IRC Services | 30700 | - |
 | `dane-sha256` | DANE RFC7929/RFC8162 SHA2-256 | 30420 | - |
-| `md5-sha1-md5-nested` | md5(sha1(md5($pass))) | 32800 | - |
 | `grub2` | GRUB 2 | 40019 | - |
 | `oracle-t` | Oracle T: Type | 40036 | `Oracle12C` |
 | `azure-sync` | MS-AzureSync | 40037 | `AzureAD` |
@@ -879,9 +878,8 @@ checked against that command in CI.
 | `bmw` | BMW | 40121, 40122, 40123, 40124 | - |
 | `blake` | BLAKE | 40117, 40118, 40119, 40120 | - |
 | `haval` | HAVAL | 40102, 40103, 40104, 40105, 40106, 40107, 40108, 40109, 40110, 40111, 40112, 40113, 40114, 40115, 40116 | `HAVAL-128-4, HAVAL-256-3` |
-| `sha384` | SHA2-384 | 10800 | `Raw-SHA384` |
+| `sha384` | SHA2-384 | 10800, 10870 | `Raw-SHA384` |
 | `salted-sha384` | Salted SHA2-384 | 10810, 10820, 10830, 10840 | - |
-| `sha384-utf16` | SHA2-384 (UTF-16LE) | 10870 | - |
 | `md2` | MD2 | 40084 | `MD2` |
 | `sha0` | SHA-0 | 40085 | - |
 | `tiger` | Tiger | 40090, 40091, 40089, 40092, 40093 | `Tiger` |
@@ -890,13 +888,6 @@ checked against that command in CI.
 | `has-160` | HAS-160 | 40165 | `has-160` |
 | `edon-r-256` | EDON-R-256 | 40166 | - |
 | `edon-r-512` | EDON-R-512 | 40167 | - |
-| `sha256-md5` | SHA2-256 of MD5 | 20800 | - |
-| `md5-sha1-md5-sha1` | MD5 of SHA1, MD5, and SHA1 | 20900 | - |
-| `sha256-double` | SHA2-256 applied twice | 21400 | - |
-| `sha1-double-md5` | SHA1 of MD5 applied twice | 40039 | - |
-| `sha224-double` | SHA2-224 applied twice | 40076 | - |
-| `sha224-sha1` | SHA2-224 of SHA1 | 40077 | - |
-| `ntlm-double` | NTLM applied twice | 40080 | - |
 | `whirlpool-cubecart` | CubeCart salted Whirlpool | 40069 | - |
 | `sha1-two-salts` | SHA1 with two salts | 19300 | - |
 | `authme-sha256` | AuthMe SHA2-256 | 20711 | - |
