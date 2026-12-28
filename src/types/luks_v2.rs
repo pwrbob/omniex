@@ -62,7 +62,7 @@ impl Parse for LuksV2 {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$luks$2$", 0)?;
-        let fields = parse::split_fields(rest, '$', 9)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 9)?;
         let kdf = fields[0].0;
         if !matches!(kdf, "argon2i" | "argon2id") {
             return Err(parse::error(
@@ -89,16 +89,7 @@ impl Parse for LuksV2 {
                 "unsupported LUKS v2 cipher mode",
             ));
         }
-        let number = |field: (&str, usize), name: &str| {
-            field.0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    field.1,
-                    format!("invalid LUKS v2 {name}"),
-                )
-            })
-        };
-        let key_bytes = number(fields[4], "key size")? as u16;
+        let key_bytes = parse::decimal::<u16>(fields[4].0, fields[4].1, "LUKS v2 key size")?;
         if !matches!(key_bytes, 128 | 256 | 512) {
             return Err(parse::error(
                 ParseErrorKind::Other,
@@ -106,7 +97,7 @@ impl Parse for LuksV2 {
                 "LUKS v2 key size must be 128, 256, or 512",
             ));
         }
-        let params = parse::split_fields(fields[5].0, ',', 3)?;
+        let params = parse::split_fields_at(fields[5].0, fields[5].1, ',', 3)?;
         let parameter = |field: (&str, usize), prefix: &str, name: &str| {
             let value = field.0.strip_prefix(prefix).ok_or_else(|| {
                 parse::error(
@@ -115,13 +106,7 @@ impl Parse for LuksV2 {
                     format!("expected LUKS v2 {name} prefix `{prefix}`"),
                 )
             })?;
-            value.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    field.1 + prefix.len(),
-                    format!("invalid LUKS v2 {name}"),
-                )
-            })
+            parse::decimal::<u32>(value, field.1 + prefix.len(), &format!("LUKS v2 {name}"))
         };
         let af = parse::decode_hex(fields[7].0, fields[7].1)?;
         if !(64_000..=256_000).contains(&af.len()) {

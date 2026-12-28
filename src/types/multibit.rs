@@ -1,7 +1,7 @@
 //! MultiBit Classic .key, rendered as `$multibit$<version>*<salt>*<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// MultiBit Classic .key hashes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, HashType)]
@@ -30,15 +30,9 @@ impl Parse for Multibit {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$multibit$", 0)?;
-        let fields = parse::split_fields(rest, '*', 3)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 3)?;
         Ok(Self {
-            version: fields[0].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    10,
-                    "invalid MultiBit version",
-                )
-            })?,
+            version: parse::decimal(fields[0].0, fields[0].1, "MultiBit version")?,
             salt: parse::decode_hex_field::<8>(fields[1].0, fields[1].1, "salt")?,
             digest: parse::decode_hex_field::<32>(fields[2].0, fields[2].1, "digest")?,
         })

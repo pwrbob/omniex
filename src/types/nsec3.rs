@@ -128,21 +128,14 @@ fn salt(text: &str, offset: usize) -> Result<Vec<u8>, ParseError> {
 }
 
 fn iterations(text: &str, offset: usize, max_digits: usize) -> Result<u16, ParseError> {
-    if text.is_empty() || text.len() > max_digits || !text.bytes().all(|byte| byte.is_ascii_digit())
-    {
+    if text.len() > max_digits {
         return Err(parse::error(
             ParseErrorKind::InvalidCharacter,
             offset,
             "invalid NSEC3 iteration count",
         ));
     }
-    text.parse::<u16>().map_err(|_| {
-        parse::error(
-            ParseErrorKind::InvalidLength,
-            offset,
-            "NSEC3 iteration counts are at most 65535",
-        )
-    })
+    parse::decimal(text, offset, "NSEC3 iteration count")
 }
 
 fn lower_hex(text: &str, offset: usize) -> Result<(), ParseError> {

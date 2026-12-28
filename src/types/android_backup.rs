@@ -2,7 +2,7 @@
 //! `$ab$<version>*<cipher>*<iterations>*<user salt>*<checksum salt>*<user iv>*<master key blob>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Android Backup encryption hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -43,23 +43,12 @@ impl Parse for AndroidBackup {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$ab$", 0)?;
-        let fields = parse::split_fields(rest, '*', 7)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 7)?;
         let number = |field: (&str, usize), name: &str| -> Result<u8, ParseError> {
-            field.0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    field.1,
-                    format!("invalid Android backup {name}"),
-                )
-            })
+            parse::decimal(field.0, field.1, &format!("Android backup {name}"))
         };
-        let iterations = fields[2].0.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[2].1,
-                "invalid Android backup iteration count",
-            )
-        })?;
+        let iterations =
+            parse::decimal::<u32>(fields[2].0, fields[2].1, "Android backup iteration count")?;
         Ok(Self {
             version: number(fields[0], "version")?,
             cipher: number(fields[1], "cipher")?,

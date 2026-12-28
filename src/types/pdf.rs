@@ -143,11 +143,8 @@ fn check_key_length(fields: &FieldReader, key_length: u32) -> Result<(), ParseEr
 }
 
 fn read_permissions(fields: &mut FieldReader) -> Result<i32, ParseError> {
-    fields
-        .text("permissions")?
-        .parse()
-        .ok()
-        .and_then(signed_permissions)
+    let value = fields.signed_decimal("permissions")?;
+    signed_permissions(value)
         .ok_or_else(|| fields.error(ParseErrorKind::InvalidCharacter, "invalid permissions"))
 }
 

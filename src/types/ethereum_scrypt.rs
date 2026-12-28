@@ -1,7 +1,7 @@
 //! Ethereum scrypt wallets, rendered as `$ethereum$s*<n>*<r>*<p>*<salt>*<ciphertext>*<mac>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Ethereum scrypt wallets.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -42,15 +42,9 @@ impl Parse for EthereumScrypt {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$ethereum$s*", 0)?;
-        let fields = parse::split_fields(rest, '*', 6)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 6)?;
         let number = |field: (&str, usize), name: &str| {
-            field.0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    field.1,
-                    format!("invalid scrypt {name}"),
-                )
-            })
+            parse::decimal::<u32>(field.0, field.1, &format!("scrypt {name}"))
         };
         Ok(Self {
             n: number(fields[0], "cost")?,

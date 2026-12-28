@@ -38,8 +38,9 @@ impl Parse for MetamaskMobile {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$metamaskMobile$", 0)?;
-        let (iterations, rest) = super::metamask::parse_rounds(rest, DEFAULT_ITERATIONS)?;
-        let fields = parse::split_fields(rest, '$', 3)?;
+        let (iterations, rest) =
+            super::metamask::parse_rounds(rest, input.len() - rest.len(), DEFAULT_ITERATIONS)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 3)?;
         Ok(Self {
             iterations,
             salt: parse::decode_base64(fields[0].0, fields[0].1)?,

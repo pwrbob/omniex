@@ -55,7 +55,7 @@ impl Parse for LuksV1 {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$luks$1$", 0)?;
-        let fields = parse::split_fields(rest, '$', 8)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 8)?;
         let hash = fields[0].0;
         let cipher = fields[1].0;
         if !matches!(hash, "sha1" | "sha256" | "sha512" | "ripemd160") {
@@ -83,13 +83,7 @@ impl Parse for LuksV1 {
                 "unsupported LUKS v1 cipher mode",
             ));
         }
-        let key_bytes = fields[3].0.parse::<u16>().map_err(|_| {
-            parse::error(
-                crate::ParseErrorKind::InvalidCharacter,
-                fields[3].1,
-                "invalid LUKS v1 key size",
-            )
-        })?;
+        let key_bytes = parse::decimal::<u16>(fields[3].0, fields[3].1, "LUKS v1 key size")?;
         if !matches!(key_bytes, 128 | 256 | 512) {
             return Err(parse::error(
                 crate::ParseErrorKind::Other,
@@ -97,13 +91,8 @@ impl Parse for LuksV1 {
                 "LUKS v1 key size must be 128, 256, or 512",
             ));
         }
-        let iterations = fields[4].0.parse::<u32>().map_err(|_| {
-            parse::error(
-                crate::ParseErrorKind::InvalidCharacter,
-                fields[4].1,
-                "invalid LUKS v1 iteration count",
-            )
-        })?;
+        let iterations =
+            parse::decimal::<u32>(fields[4].0, fields[4].1, "LUKS v1 iteration count")?;
         let af = parse::decode_hex(fields[6].0, fields[6].1)?;
         if !(64_000..=256_000).contains(&af.len()) {
             return Err(parse::error(

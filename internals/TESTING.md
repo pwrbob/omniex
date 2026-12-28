@@ -32,6 +32,9 @@ Property tests:
 
 - arbitrary input never panics,
 - parser errors have a stable category and byte offset,
+- a number with a leading `+` is refused, and the error points at it; parse
+  numbers with `parse::decimal`, `parse::signed_decimal`, `parse::iterations`
+  or `FieldReader`, never with `str::parse`,
 - `render(parse(hash))` is stable for a fixed target.
 
 Macro tests use `trybuild`:

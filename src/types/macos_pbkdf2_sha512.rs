@@ -36,13 +36,8 @@ impl Parse for MacosPbkdf2Sha512 {
         let (salt, salt_offset) = fields[1];
         let (digest, digest_offset) = fields[2];
 
-        let iterations = iterations.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                4 + iterations_offset,
-                "invalid macOS iteration count",
-            )
-        })?;
+        let iterations =
+            parse::decimal::<u32>(iterations, 4 + iterations_offset, "macOS iteration count")?;
         let salt = parse::decode_hex(salt, 4 + salt_offset)?;
         if salt.len() != 32 {
             return Err(parse::error(

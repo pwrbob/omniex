@@ -1,7 +1,7 @@
 //! PGP SDA hashes, rendered as `$pgpsda$<version>*<iterations>*<salt>*<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// PGP SDA hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -30,22 +30,10 @@ impl Parse for Pgpsda {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$pgpsda$", 0)?;
-        let fields = parse::split_fields(rest, '*', 4)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 4)?;
         Ok(Self {
-            version: fields[0].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    8,
-                    "invalid PGP SDA version",
-                )
-            })?,
-            iterations: fields[1].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[1].1,
-                    "invalid PGP SDA iteration count",
-                )
-            })?,
+            version: parse::decimal(fields[0].0, fields[0].1, "PGP SDA version")?,
+            iterations: parse::decimal(fields[1].0, fields[1].1, "PGP SDA iteration count")?,
             salt: parse::decode_hex_field::<8>(fields[2].0, fields[2].1, "salt")?,
             digest: parse::decode_hex_field::<8>(fields[3].0, fields[3].1, "digest")?,
         })

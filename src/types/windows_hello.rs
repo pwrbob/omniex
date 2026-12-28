@@ -1,7 +1,7 @@
 //! Windows Hello PIN/password, rendered as a `$WINHELLO$` field sequence.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Windows Hello PIN and password hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -50,16 +50,10 @@ impl Parse for WindowsHello {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$WINHELLO$*", 0)?;
-        let fields = parse::split_fields(rest, '*', 8)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 8)?;
         Ok(Self {
             algorithm: fields[0].0.to_owned(),
-            iterations: fields[1].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[1].1,
-                    "invalid Windows Hello iteration count",
-                )
-            })?,
+            iterations: parse::decimal(fields[1].0, fields[1].1, "Windows Hello iteration count")?,
             salt: parse::decode_hex(fields[2].0, fields[2].1)?,
             signature: parse::decode_hex(fields[3].0, fields[3].1)?,
             master_key: parse::decode_hex(fields[4].0, fields[4].1)?,

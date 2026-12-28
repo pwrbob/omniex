@@ -51,7 +51,7 @@ impl Parse for Argon2 {
                 "expected an Argon2 variant",
             ));
         }
-        let fields = parse::split_fields(rest, '$', 4)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 4)?;
         let version = fields[0].0.strip_prefix("v=").ok_or_else(|| {
             parse::error(
                 ParseErrorKind::InvalidCharacter,
@@ -59,39 +59,19 @@ impl Parse for Argon2 {
                 "expected an Argon2 version",
             )
         })?;
-        let version = version.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                rest_offset,
-                "invalid Argon2 version",
-            )
-        })?;
-        let params = fields[1].0.split(',').collect::<Vec<_>>();
-        if params.len() != 3 {
-            return Err(parse::error(
-                ParseErrorKind::InvalidLength,
-                rest_offset,
-                "Argon2 parameters are memory, iterations, and parallelism",
-            ));
-        }
-        fn parameter(value: &str, prefix: &str, offset: usize) -> Result<u32, ParseError> {
-            value
-                .strip_prefix(prefix)
-                .and_then(|v| v.parse().ok())
-                .ok_or_else(|| {
-                    parse::error(
-                        ParseErrorKind::InvalidCharacter,
-                        offset,
-                        format!("invalid Argon2 {prefix} parameter"),
-                    )
-                })
-        }
+        let version = parse::decimal::<u32>(version, rest_offset + "v=".len(), "Argon2 version")?;
+        let params = parse::split_fields_at(fields[1].0, fields[1].1, ',', 3)?;
+        let parameter = |index: usize, prefix: &str, name: &str| -> Result<u32, ParseError> {
+            let (text, offset) = params[index];
+            let value = parse::strip_prefix(text, prefix, offset)?;
+            parse::decimal(value, offset + prefix.len(), name)
+        };
         Ok(Self {
             variant: variant.to_owned(),
             version,
-            memory: parameter(params[0], "m=", rest_offset)?,
-            iterations: parameter(params[1], "t=", rest_offset)?,
-            parallelism: parameter(params[2], "p=", rest_offset)?,
+            memory: parameter(0, "m=", "Argon2 memory cost")?,
+            iterations: parameter(1, "t=", "Argon2 iteration count")?,
+            parallelism: parameter(2, "p=", "Argon2 parallelism")?,
             salt: parse::decode_base64(fields[2].0, fields[2].1)?,
             digest: parse::decode_base64(fields[3].0, fields[3].1)?,
         })

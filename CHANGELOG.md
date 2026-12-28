@@ -109,6 +109,11 @@ version is zero, a minor release may change the CLI or a serialization.
   checksum covers all of the data, as it does for files of 1 KiB and more.
 - `krb5db-aes` and `krb5db-old` read hashcat's form with an SPN before the
   key and keep the SPN in a new `spn` field.
+- Numbers in a hash are digits only: nearly every type took a leading `+`,
+  which is now refused, and the error gives the position in the whole line.
+  Also refused are `rounds=0` in SHA-crypt and apr1 lines, which was read as
+  the default count, `$fvde$` and `$rar5$` length fields that do not match
+  their value, and LUKS2 key sizes over 65535.
 - The EIGRP extractor could panic on a truncated record, and the Enpass
   extractor accepted files too short to be a database.
 - 1Password: `agilekeychain` is merged into `onepassword-agile` and

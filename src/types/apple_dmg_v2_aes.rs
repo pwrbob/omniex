@@ -55,8 +55,7 @@ impl Parse for AppleDmgV2Aes {
         }
         let (count, count_offset) = field(5);
         let iterations = Some(count)
-            .filter(|text| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()))
-            .and_then(|text| text.parse::<u32>().ok())
+            .and_then(|text| parse::decimal(text, count_offset, "DMG iteration count").ok())
             .filter(|iterations| (1..=MAX_ITERATIONS).contains(iterations))
             .ok_or_else(|| {
                 parse::error(

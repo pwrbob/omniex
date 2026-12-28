@@ -31,21 +31,16 @@ impl Parse for Apfs {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$fvde$", 0)?;
-        let fields = parse::split_fields(rest, '$', 5)?;
-        let primary_key = fields[0].0.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[0].1,
-                "invalid APFS primary key",
-            )
-        })?;
-        let iterations = fields[3].0.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[3].1,
-                "invalid APFS iteration count",
-            )
-        })?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 5)?;
+        let primary_key = parse::decimal::<u32>(fields[0].0, fields[0].1, "APFS primary key")?;
+        if parse::decimal::<u32>(fields[1].0, fields[1].1, "APFS salt length")? != 16 {
+            return Err(parse::error(
+                ParseErrorKind::InvalidLength,
+                fields[1].1,
+                "APFS salts are 16 bytes",
+            ));
+        }
+        let iterations = parse::decimal::<u32>(fields[3].0, fields[3].1, "APFS iteration count")?;
         Ok(Self {
             primary_key,
             salt: parse::decode_hex_field::<16>(fields[2].0, fields[2].1, "salt")?,

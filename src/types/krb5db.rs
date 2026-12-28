@@ -163,7 +163,7 @@ pub(crate) fn parse_john<'a>(
 
 /// The etype of hashcat's form, which must be one of `allowed`.
 pub(crate) fn parse_etype(text: &str, allowed: &[u8], message: &str) -> Result<u8, ParseError> {
-    text.parse::<u8>()
+    parse::decimal::<u8>(text, 8, "encryption type")
         .ok()
         .filter(|etype| allowed.contains(etype) && text == etype.to_string())
         .ok_or_else(|| parse::error(ParseErrorKind::InvalidCharacter, 8, message.to_owned()))

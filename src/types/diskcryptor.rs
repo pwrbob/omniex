@@ -1,7 +1,7 @@
 //! DiskCryptor, rendered as `$diskcryptor$<version>*<hex data>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// DiskCryptor volume hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -28,13 +28,7 @@ impl Parse for Diskcryptor {
         let rest = parse::strip_prefix(input, "$diskcryptor$", 0)?;
         let (version, data, data_offset) = parse::split_once(rest, '*', 13)?;
         Ok(Self {
-            version: version.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    13,
-                    "invalid DiskCryptor version",
-                )
-            })?,
+            version: parse::decimal(version, 13, "DiskCryptor version")?,
             data: parse::decode_hex(data, data_offset)?,
         })
     }

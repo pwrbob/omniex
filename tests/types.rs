@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::collections::BTreeSet;
+
 use common::{VECTORS, vector_for};
 use omniex::types::{
     ArubaSha1, Blake2b512, DjangoSha1, Episerver, Hmac, JuniperScreenos, LdapSha1, LdapSsha1,
@@ -870,7 +872,7 @@ fn invalid_inputs_return_stable_error_kinds() {
         (
             "django-pbkdf2-sha256".into(),
             "$django$*1*pbkdf2_sha256$0$qPmFbibfAY06$x/geVEkdZSlJMqvIYJ7G6i5l/6KJ0UpvLUU6cfj83VM=".into(),
-            ParseErrorKind::InvalidCharacter,
+            ParseErrorKind::InvalidLength,
         ),
         (
             "django-pbkdf2-sha256".into(),
@@ -1745,6 +1747,193 @@ fn render_is_stable_across_repeated_round_trips() {
             let reparsed = registry::parse(descriptor, &first, &ParseOptions::default()).unwrap();
             assert_eq!(reparsed.render(&RenderOptions::default()).unwrap(), first);
         }
+    }
+}
+
+/// Types whose parsers still take a `+`. Temporary: they are being reworked
+/// separately, and the list must become empty.
+const LOOSE_NUMBERS: &[&str] = &[
+    "adobe-aem-sha256-salt",
+    "adobe-aem-sha512-salt",
+    "andotp",
+    "axcrypt1",
+    "axcrypt2",
+    "bcrypt",
+    "bcrypt-md5",
+    "bcrypt-sha1",
+    "bcrypt-sha512",
+    "chap",
+    "dcc2",
+    "ecryptfs",
+    "lastpass",
+    "lastpass-legacy",
+    "md5crypt",
+    "mongodb-legacy",
+    "pgp",
+    "skey",
+    "sspr-md5",
+    "sspr-sha1",
+    "sspr-sha1-salt",
+    "sspr-sha256-salt",
+    "sspr-sha512-salt",
+    "sunmd5",
+];
+
+/// Lines with numbers that the conformance vectors leave out.
+fn lines_with_optional_numbers() -> Vec<(&'static str, String)> {
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    let crypt = |digits: usize| "a".repeat(digits);
+    let base64 = |bytes: usize| omniex::format::base64(vec![7; bytes]);
+    vec![
+        ("apr1", format!("$apr1$rounds=2000$salt${}", crypt(22))),
+        ("sha256crypt", format!("$5$rounds=6000$salt${}", crypt(43))),
+        ("sha512crypt", format!("$6$rounds=6000$salt${}", crypt(86))),
+        (
+            "metamask",
+            format!(
+                "$metamask$rounds=600000${}${}${}",
+                base64(32),
+                base64(16),
+                base64(32)
+            ),
+        ),
+        (
+            "pdf",
+            format!(
+                "$pdf$Standard*{}*{}*16*{}*1*1*0*1*4*128*4294966268*3*2",
+                hex(32),
+                hex(32),
+                hex(16)
+            ),
+        ),
+        (
+            "odf",
+            format!(
+                "$sxc$*0*0*1024*16*{}*8*{}*16*{}*756*760*{}",
+                hex(20),
+                hex(8),
+                hex(16),
+                hex(760)
+            ),
+        ),
+    ]
+}
+
+/// Puts a `+` before every field that can be a number, and in place of its
+/// first digit for fields of a fixed width. A text field keeps the sign, and
+/// the value differs; a value that equals the one without the sign means that
+/// a number was read loosely. A refusal must point at the number,
+/// or at the start of a line whose tag the sign broke.
+#[test]
+fn numbers_never_accept_a_plus_sign() {
+    let vectors = VECTORS.iter().flat_map(|vector| {
+        let hashcat = vector.hashcat.iter().map(|entry| entry.text());
+        let john = vector.john.iter().map(|entry| entry.text());
+        hashcat.chain(john).map(|line| (vector.slug, line))
+    });
+    let mut loose = BTreeSet::new();
+    for (slug, line) in vectors.chain(lines_with_optional_numbers()) {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        let fields = |line: &str| {
+            let value = registry::parse(descriptor, line, &ParseOptions::default()).ok()?;
+            let described = value.describe().into_iter();
+            Some(described.map(|entry| entry.value).collect::<Vec<_>>())
+        };
+        assert!(fields(&line).is_some(), "`{slug}` does not parse: {line}");
+        let bytes = line.as_bytes();
+        let starts = (0..bytes.len()).filter(|&index| {
+            bytes[index].is_ascii_hexdigit()
+                && (index == 0 || !bytes[index - 1].is_ascii_alphanumeric())
+        });
+        for start in starts {
+            let (head, tail) = line.split_at(start);
+            let rest = &tail[1..];
+            for (plain, signed) in [
+                (line.clone(), format!("{head}+{tail}")),
+                (format!("{head}0{rest}"), format!("{head}+{rest}")),
+            ] {
+                match registry::parse(descriptor, &signed, &ParseOptions::default()) {
+                    Ok(_) if LOOSE_NUMBERS.contains(&slug) => {}
+                    Ok(_) if fields(&plain) == fields(&signed) => {
+                        loose.insert((slug, start));
+                    }
+                    Err(error) if error.message.ends_with("must be a decimal number") => {
+                        let field = &signed[error.offset..];
+                        assert!(
+                            error.offset == 0 || field.starts_with('+') || field.starts_with("-+"),
+                            "`{slug}`: {error} in {signed}"
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(
+        loose.is_empty(),
+        "a `+` was dropped at these offsets: {loose:?}"
+    );
+}
+
+#[test]
+fn numbers_that_would_not_render_back_are_refused() {
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    let luks = vector_for(registry::by_slug("luks-v2").expect("registered")).expect("vector");
+    let luks = luks.hashcat[0].text();
+    let cases = [
+        (
+            "apfs",
+            format!("$fvde$2$16${}$20000${}", hex(16), hex(40)),
+            format!("$fvde$2$17${}$20000${}", hex(16), hex(40)),
+            8,
+        ),
+        (
+            "filevault2",
+            format!("$fvde$1$16${}$20000${}", hex(16), hex(24)),
+            format!("$fvde$1$15${}$20000${}", hex(16), hex(24)),
+            8,
+        ),
+        (
+            "rar5",
+            format!("$rar5$16${}$15${}$8${}", hex(16), hex(16), hex(8)),
+            format!("$rar5$16${}$15${}$9${}", hex(16), hex(16), hex(8)),
+            78,
+        ),
+        (
+            "apr1",
+            format!("$apr1$rounds=1$salt${}", "a".repeat(22)),
+            format!("$apr1$rounds=0$salt${}", "a".repeat(22)),
+            13,
+        ),
+        (
+            "sha256crypt",
+            format!("$5$rounds=1$salt${}", "a".repeat(43)),
+            format!("$5$rounds=0$salt${}", "a".repeat(43)),
+            10,
+        ),
+        (
+            "sha512crypt",
+            format!("$6$rounds=1$salt${}", "a".repeat(86)),
+            format!("$6$rounds=0$salt${}", "a".repeat(86)),
+            10,
+        ),
+        (
+            "luks-v2",
+            luks.clone(),
+            luks.replacen("$512$", "$66048$", 1),
+            luks.find("$512$").expect("key size") + 1,
+        ),
+    ];
+    for (slug, good, bad, offset) in cases {
+        let descriptor = registry::by_slug(slug).expect("registered");
+        let parse = |line: &str| registry::parse(descriptor, line, &ParseOptions::default());
+        assert!(parse(&good).is_ok(), "`{slug}`");
+        let error = parse(&bad).err().expect(slug);
+        assert_eq!(
+            (error.kind, error.offset),
+            (ParseErrorKind::InvalidLength, offset),
+            "`{slug}`: {error}"
+        );
     }
 }
 

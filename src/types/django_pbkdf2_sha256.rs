@@ -63,17 +63,7 @@ impl Parse for DjangoPbkdf2Sha256 {
         let (salt, salt_offset) = fields[1];
         let (digest, digest_offset) = fields[2];
 
-        let iterations = Some(iterations)
-            .filter(|text| text.bytes().all(|byte| byte.is_ascii_digit()))
-            .and_then(|text| text.parse::<u32>().ok())
-            .filter(|iterations| *iterations > 0)
-            .ok_or_else(|| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    base + 14 + iterations_offset,
-                    "invalid Django iteration count",
-                )
-            })?;
+        let iterations = parse::iterations(iterations, base + 14 + iterations_offset)?;
         if salt.is_empty() || salt.len() > HASHCAT_MAX_SALT {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,

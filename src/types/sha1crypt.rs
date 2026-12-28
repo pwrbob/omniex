@@ -37,13 +37,11 @@ impl Parse for Sha1crypt {
         let (salt, salt_offset) = fields[1];
         let (digest, digest_offset) = fields[2];
 
-        let iterations = iterations.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                6 + iterations_offset,
-                "invalid sha1crypt iteration count",
-            )
-        })?;
+        let iterations = parse::decimal::<u32>(
+            iterations,
+            6 + iterations_offset,
+            "sha1crypt iteration count",
+        )?;
         if salt.len() != 8 || !salt.bytes().all(is_crypt_character) {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,

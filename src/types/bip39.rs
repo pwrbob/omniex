@@ -35,9 +35,8 @@ const MASTER_KEY_DIGITS: usize = 32;
 
 fn index(text: &str) -> Option<u32> {
     let text = text.trim();
-    (!text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()))
-        .then(|| text.parse().ok())
-        .flatten()
+    parse::decimal(text, 0, "path index")
+        .ok()
         .filter(|index| *index <= i32::MAX as u32)
 }
 

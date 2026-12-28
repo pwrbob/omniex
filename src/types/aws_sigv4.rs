@@ -1,7 +1,7 @@
 //! Amazon AWS Signature Version 4, rendered as a `$AWS-Sig-v4$` field sequence.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Amazon AWS Signature Version 4 values.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -42,15 +42,9 @@ impl Parse for AwsSigv4 {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$AWS-Sig-v4$", 0)?;
-        let fields = parse::split_fields(rest, '$', 6)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 6)?;
         Ok(Self {
-            version: fields[0].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    12,
-                    "invalid AWS signature version",
-                )
-            })?,
+            version: parse::decimal(fields[0].0, fields[0].1, "AWS signature version")?,
             timestamp: fields[1].0.to_owned(),
             region: fields[2].0.to_owned(),
             service: fields[3].0.to_owned(),
