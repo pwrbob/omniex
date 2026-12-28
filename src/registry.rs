@@ -187,7 +187,6 @@ pub static REGISTRY: &[&HashTypeDescriptor] = &[
     &Pkzip::DESCRIPTOR,
     &Yescrypt::DESCRIPTOR,
     &GostYescrypt::DESCRIPTOR,
-    &JohnHmac::DESCRIPTOR,
     &Adxcrypt::DESCRIPTOR,
     &Afs::DESCRIPTOR,
     &Bfegg::DESCRIPTOR,

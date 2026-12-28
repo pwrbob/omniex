@@ -735,7 +735,6 @@ checked against that command in CI.
 | `pkzip` | PKZIP | 17200, 17210, 17220, 17225, 17230 | `PKZIP` |
 | `yescrypt` | yescrypt | 36100 | - |
 | `gost-yescrypt` | gost-yescrypt | 36200 | - |
-| `hmac-legacy` | HMAC legacy | - | `HMAC-MD5, HMAC-SHA1, HMAC-SHA224, HMAC-SHA256, HMAC-SHA384, HMAC-SHA512` |
 | `adxcrypt` | adxcrypt | - | `adxcrypt` |
 | `afs` | AFS | - | `AFS` |
 | `bfegg` | bfegg | - | `bfegg` |
@@ -860,7 +859,7 @@ checked against that command in CI.
 | `iphone-passcode` | iPhone passcode | 26500 | - |
 | `ripemd` | RIPEMD | 40086, 40173, 6000, 40087, 33600 | `ripemd-128, ripemd-160` |
 | `streebog` | Streebog | 11700, 11800 | `Stribog-256, Stribog-512` |
-| `hmac` | HMAC | 50, 60, 150, 160, 40013, 40014, 1450, 1460, 40027, 40028, 40072, 40073, 40074, 1750, 1760, 40029, 40030 | - |
+| `hmac` | HMAC | 50, 60, 150, 160, 40013, 40014, 1450, 1460, 40027, 40028, 40072, 40073, 40074, 1750, 1760, 40029, 40030 | `HMAC-MD5, HMAC-SHA1, HMAC-SHA224, HMAC-SHA256, HMAC-SHA384, HMAC-SHA512` |
 | `radiogatun` | RadioGatun | 40171, 40172 | - |
 | `md6` | MD6 | 40168, 40170, 34600 | - |
 | `snefru` | Snefru | 40094, 40095 | `Snefru-128, Snefru-256` |

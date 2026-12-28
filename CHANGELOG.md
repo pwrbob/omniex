@@ -391,6 +391,11 @@ version is zero, a minor release may change the CLI or a serialization.
   both. A hashcat line does not say which of the two it holds, so it is not
   offered to John. `lp` lines with an iteration count are read; without one,
   the count is 500. The `hash` field is now `iv`.
+- `hmac` replaces `hmac-legacy` and converts between hashcat and John's
+  `HMAC-MD5` to `HMAC-SHA512`. John always takes the password as the key, so a
+  John line is offered only to the hashcat modes that do the same (such as 50
+  and 150), and John is offered only within its message lengths. The `key`
+  field is now `salt`, since it is the message in those modes.
 - LastPass vault extraction accepts an encrypted username of more than one AES
   block, which is any of 16 characters or more.
 

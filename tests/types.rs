@@ -19,7 +19,7 @@ fn every_type_describes_every_field() {
         ("md4", &["digest"]),
         ("md5", &["digest"]),
         ("salted-md5", &["digest", "salt"]),
-        ("hmac", &["digest", "key"]),
+        ("hmac", &["digest", "salt", "password_is_key"]),
         ("sha1", &["digest"]),
         ("salted-sha1", &["digest", "salt"]),
         ("oracle-sha1", &["digest", "salt"]),
@@ -1597,10 +1597,10 @@ fn structured_fields_are_decoded_not_kept_as_whole_strings() {
     assert_eq!(salted.salt, "343141");
 
     let hmac = Hmac::parse("e28e4e37e972a945e464b5226053bac0:40", &opts).unwrap();
-    assert_eq!(hmac.key, "40");
+    assert_eq!(hmac.salt, "40");
 
     let hmac_sha1 = Hmac::parse("02b256705348a28b1d6c0f063907979f7e0c82f8:10323", &opts).unwrap();
-    assert_eq!(hmac_sha1.key, "10323");
+    assert_eq!(hmac_sha1.salt, "10323");
 
     let md4 = Md4::parse("afe04867ec7a3845145579a95f72eca7", &opts).unwrap();
     assert_eq!(md4.digest.len(), 16);
@@ -4479,6 +4479,73 @@ fn rakp_digest_selects_the_format() {
         let line = format!("$rakp${}${}", "0a".repeat(60), "0a".repeat(digest));
         let value = omniex::types::Rakp::parse(&line, &ParseOptions::default()).unwrap();
         assert_eq!(value.modes(), [Mode::John(label)]);
+    }
+}
+
+#[test]
+fn hmac_converts_when_the_password_is_the_key() {
+    let john_opts = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    let parse = |line: &str| {
+        Hmac::parse(line, &ParseOptions::default())
+            .unwrap_or_else(|error| panic!("{line}: {error}"))
+    };
+
+    let value = parse(&format!("Beppe#Grillo#{}", hex(20).to_uppercase()));
+    assert_eq!(value.salt, "Beppe#Grillo");
+    assert_eq!(
+        value.modes(),
+        [
+            Mode::Hashcat(150),
+            Mode::Hashcat(40013),
+            Mode::John("HMAC-SHA1")
+        ]
+    );
+    assert_eq!(
+        value.render(&RenderOptions::default()).unwrap(),
+        format!("{}:Beppe#Grillo", hex(20))
+    );
+    let value = parse(&format!("{}:a#b", hex(16)));
+    assert_eq!(
+        value.modes(),
+        [Mode::Hashcat(50), Mode::Hashcat(60), Mode::John("HMAC-MD5")]
+    );
+    assert_eq!(
+        value.render(&john_opts).unwrap(),
+        format!("a#b#{}", hex(16))
+    );
+    let value = parse(&format!("{}: a", hex(16)));
+    assert_eq!(value.modes(), [Mode::Hashcat(50), Mode::Hashcat(60)]);
+    let value = parse(&format!("{}:", hex(16)));
+    assert_eq!(value.render(&john_opts).unwrap(), format!("#{}", hex(16)));
+
+    for (digest, label, max) in [
+        (16, "HMAC-MD5", 183),
+        (20, "HMAC-SHA1", 55),
+        (28, "HMAC-SHA224", 759),
+        (32, "HMAC-SHA256", 759),
+        (48, "HMAC-SHA384", 239),
+        (64, "HMAC-SHA512", 239),
+    ] {
+        let john = Mode::John(label);
+        let line = |salt: usize| format!("{}#{}", "s".repeat(salt), hex(digest));
+        assert!(parse(&line(max)).modes().contains(&john), "{label}");
+        assert!(!parse(&line(max + 1)).modes().contains(&john), "{label}");
+    }
+    for line in [
+        format!("a:b#{}", hex(16)),
+        format!("a#{}", hex(40)),
+        format!("a#{}", hex(15)),
+        format!("{}:a", hex(28)),
+        format!("{}:a", hex(48)),
+    ] {
+        assert!(
+            Hmac::parse(&line, &ParseOptions::default()).is_err(),
+            "accepted `{line}`"
+        );
     }
 }
 

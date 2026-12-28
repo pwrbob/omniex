@@ -2637,7 +2637,32 @@ pub const VECTORS: &[Vector] = &[
                 "bebf6831b3f9f958acb345a88cb98f30cb0374cff13e6012818487c8dc8d5857f23bca2caed280195ad558b8ce393503e632e901e8d1eb2ccb349a544ac195fd:08151337"
             ),
         ],
-        john: &[],
+        john: &[
+            john!(
+                "HMAC-MD5",
+                "what do ya want for nothing?#750c783e6ab0b503eaa86e310a5db738"
+            ),
+            john!(
+                "HMAC-SHA1",
+                "The quick brown fox jumps over the lazy dog#de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9"
+            ),
+            john!(
+                "HMAC-SHA224",
+                "what do ya want for nothing?#a30e01098bc6dbbf45690f3a7e9e6d0f8bbea2a39e6148008fd05e44"
+            ),
+            john!(
+                "HMAC-SHA256",
+                "The quick brown fox jumps over the lazy dog#f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+            ),
+            john!(
+                "HMAC-SHA384",
+                "what do ya want for nothing?#af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649"
+            ),
+            john!(
+                "HMAC-SHA512",
+                "what do ya want for nothing?#164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737"
+            ),
+        ],
     },
     Vector {
         slug: "streebog",
@@ -4630,36 +4655,6 @@ pub const VECTORS: &[Vector] = &[
             "$gy$j9T$HtyOX9cwJ2Dh8LlJV8IJ30$ZCSJt69pE/HLXFfIuxukRc2PlNla.tbqJxUHCp/WHVD"
         )],
         john: &[],
-    },
-    Vector {
-        slug: "hmac-legacy",
-        hashcat: &[],
-        john: &[
-            john!(
-                "HMAC-MD5",
-                "what do ya want for nothing?#750c783e6ab0b503eaa86e310a5db738"
-            ),
-            john!(
-                "HMAC-SHA1",
-                "The quick brown fox jumps over the lazy dog#de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9"
-            ),
-            john!(
-                "HMAC-SHA224",
-                "what do ya want for nothing?#a30e01098bc6dbbf45690f3a7e9e6d0f8bbea2a39e6148008fd05e44"
-            ),
-            john!(
-                "HMAC-SHA256",
-                "The quick brown fox jumps over the lazy dog#f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
-            ),
-            john!(
-                "HMAC-SHA384",
-                "what do ya want for nothing?#af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649"
-            ),
-            john!(
-                "HMAC-SHA512",
-                "what do ya want for nothing?#164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737"
-            ),
-        ],
     },
     Vector {
         slug: "adxcrypt",
