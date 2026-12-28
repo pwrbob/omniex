@@ -169,6 +169,8 @@ fn declared_modes_match_the_design() {
             Mode::Hashcat(3500),
             Mode::Hashcat(4300),
             Mode::Hashcat(4400),
+            Mode::Hashcat(20900),
+            Mode::Hashcat(32800),
             Mode::John("Raw-MD5"),
             Mode::John("Raw-MD5u"),
         ]
@@ -198,6 +200,11 @@ fn declared_modes_match_the_design() {
             Mode::Hashcat(4410),
             Mode::Hashcat(4420),
             Mode::Hashcat(4430),
+            Mode::Hashcat(21200),
+            Mode::Hashcat(30500),
+            Mode::Hashcat(40048),
+            Mode::Hashcat(40051),
+            Mode::Hashcat(40071),
         ]
     );
 }

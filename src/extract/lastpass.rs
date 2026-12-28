@@ -7,7 +7,7 @@ use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use byteorder::{BigEndian, ByteOrder};
 
 use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, sqlite};
-use crate::types::Lastpass;
+use crate::types::{Lastpass, LastpassPlaintext};
 use crate::{HashType, HashValue};
 
 pub struct LastpassExtractor;
@@ -15,7 +15,7 @@ pub struct LastpassExtractor;
 struct Vault {
     iterations: Option<u32>,
     encrypted: Vec<u8>,
-    iv: Vec<u8>,
+    iv: [u8; 16],
 }
 
 fn decode_base64(value: &str) -> Option<Vec<u8>> {
@@ -25,7 +25,7 @@ fn decode_base64(value: &str) -> Option<Vec<u8>> {
         .ok()
 }
 
-fn parse_encu(data: &[u8]) -> Result<(Vec<u8>, Vec<u8>), ExtractError> {
+fn parse_encu(data: &[u8]) -> Result<(Vec<u8>, [u8; 16]), ExtractError> {
     let text = str::from_utf8(data)
         .map_err(|_| ExtractError::Invalid("LastPass ENCU record is not UTF-8".to_owned()))?;
     let text = text.trim();
@@ -41,14 +41,12 @@ fn parse_encu(data: &[u8]) -> Result<(Vec<u8>, Vec<u8>), ExtractError> {
         .ok_or_else(|| ExtractError::Invalid("invalid LastPass ENCU IV".to_owned()))?;
     let encrypted = decode_base64(encrypted)
         .ok_or_else(|| ExtractError::Invalid("invalid LastPass ENCU data".to_owned()))?;
-    if iv.len() != 16 {
+    let iv = iv
+        .try_into()
+        .map_err(|_| ExtractError::Invalid("LastPass ENCU IV must be 16 bytes".to_owned()))?;
+    if encrypted.is_empty() || !encrypted.len().is_multiple_of(16) {
         return Err(ExtractError::Invalid(
-            "LastPass ENCU IV must be 16 bytes".to_owned(),
-        ));
-    }
-    if encrypted.len() != 16 {
-        return Err(ExtractError::Unsupported(
-            "LastPass ENCU email is not a single AES block".to_owned(),
+            "LastPass ENCU email is not whole AES blocks".to_owned(),
         ));
     }
     Ok((encrypted, iv))
@@ -200,18 +198,11 @@ fn build(artifact: &Artifact) -> Result<Lastpass, ExtractError> {
             ExtractError::Unsupported("missing LastPass iteration companion".to_owned())
         })?;
     Ok(Lastpass {
-        digest: vault
-            .encrypted
-            .as_slice()
-            .try_into()
-            .map_err(|_| ExtractError::Invalid("invalid LastPass digest".to_owned()))?,
+        digest: vault.encrypted,
         iterations,
         username,
-        hash: vault
-            .iv
-            .as_slice()
-            .try_into()
-            .map_err(|_| ExtractError::Invalid("invalid LastPass IV".to_owned()))?,
+        iv: Some(vault.iv),
+        plaintext: Some(LastpassPlaintext::Username),
     })
 }
 

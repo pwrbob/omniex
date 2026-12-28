@@ -16,8 +16,8 @@ that understands both hashcat and John the Ripper serializations.
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
-![extractor formats](https://img.shields.io/badge/extractor_formats-206%2F206-8957e5)
-![exact extractors](https://img.shields.io/badge/exact_extractors-179%2F230-8957e5)
+![extractor formats](https://img.shields.io/badge/extractor_formats-204%2F204-8957e5)
+![exact extractors](https://img.shields.io/badge/exact_extractors-179%2F228-8957e5)
 ![external samples](https://img.shields.io/badge/external_samples-66_formats_%2F_619_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
@@ -26,8 +26,8 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 [`EXTRACTION.md`](EXTRACTION.md); hash type and mode coverage is enforced by the
 registry and its conformance vectors.
 
-- Over 470 hash types covering 720 hashcat modes and 293 John labels.
-- 230 extractors for 206 artifact formats, 179 of which recognise their input
+- Over 430 hash types covering 720 hashcat modes and 293 John labels.
+- 228 extractors for 204 artifact formats, 179 of which recognise their input
   without being told the type.
 - 619 pinned external files across 66 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
@@ -45,12 +45,12 @@ Identify an ambiguous hash across both hashcat and John:
 $ omniex identify 8743b52063cd84097a65d1633f5c74f5
 Input: 8743b52063cd84097a65d1633f5c74f5
 ───────────────────────────────────────
-Slug                Name                Hashcat             John
-md4                 MD4                 900                 Raw-MD4
-md5                 MD5                 0, 70, 2600, 3500,  Raw-MD5, Raw-MD5u
-                                        4300, 4400
-ntlm                NTLM                1000                NT, NT-long
-lotus5              Lotus Notes/Domino  8600                -
+Slug        Name                  Hashcat                    John
+md4         MD4                   900                        Raw-MD4
+md5         MD5                   0, 70, 2600, 3500, 4300,   Raw-MD5, Raw-MD5u
+                                  4400, 20900, 32800
+ntlm        NTLM                  1000, 40080                NT, NT-long
+lotus5      Lotus Notes/Domino 5  8600                       lotus5
 ...
 ```
 
@@ -413,7 +413,7 @@ Registered extractors and their supported serializations are documented in
 | Browsers | 3 |
 | Wallets and cryptocurrency stores | 24 |
 | Mobile and application stores | 10 |
-| Plain hash lists | 39 |
+| Plain hash lists | 37 |
 | Textual credential exports | 6 |
 | Network captures | 24 |
 
@@ -554,10 +554,10 @@ checked against that command in CI.
 | Type (`--type`) | Name | Hashcat modes | John format |
 | --- | --- | --- | --- |
 | `md4` | MD4 | 900 | `Raw-MD4` |
-| `md5` | MD5 | 0, 70, 2600, 3500, 4300, 4400 | `Raw-MD5, Raw-MD5u` |
-| `salted-md5` | Salted MD5 | 10, 11, 12, 20, 21, 23, 24, 30, 40, 2611, 2630, 2711, 2811, 3610, 3710, 3800, 3910, 4010, 4110, 4410, 4420, 4430 | - |
-| `sha1` | SHA1 | 100, 170, 300, 4500, 4700 | `Raw-SHA1, Raw-SHA1-Linkedin` |
-| `salted-sha1` | Salted SHA1 | 110, 120, 121, 130, 140, 4510, 4520, 4521, 4522, 4710, 4711, 4900, 5000 | - |
+| `md5` | MD5 | 0, 70, 2600, 3500, 4300, 4400, 20900, 32800 | `Raw-MD5, Raw-MD5u` |
+| `salted-md5` | Salted MD5 | 10, 11, 12, 20, 21, 23, 24, 30, 40, 2611, 2630, 2711, 2811, 3610, 3710, 3800, 3910, 4010, 4110, 4410, 4420, 4430, 21200, 30500, 40048, 40051, 40071 | - |
+| `sha1` | SHA1 | 100, 170, 300, 4500, 4700, 40039 | `Raw-SHA1, Raw-SHA1-Linkedin` |
+| `salted-sha1` | Salted SHA1 | 110, 120, 121, 130, 140, 4510, 4520, 4521, 4522, 4710, 4711, 4900, 5000, 21100, 24300 | - |
 | `oracle-sha1` | Oracle 11g SHA1 | 112 | `oracle11` |
 | `ldap-sha1` | LDAP SHA1 (Base64) | 101 | - |
 | `ldap-ssha1` | LDAP SSHA1 (Base64) | 111 | `Salted-SHA1` |
@@ -573,16 +573,16 @@ checked against that command in CI.
 | `md5crypt` | md5crypt | 500 | `md5crypt, md5crypt-long` |
 | `juniper-ive` | Juniper IVE | 501 | - |
 | `juniper-screenos` | Juniper ScreenOS | 22 | - |
-| `blake2b-512` | BLAKE2b-512 | 600 | `Raw-Blake2` |
-| `salted-blake2b-512` | Salted BLAKE2b-512 | 610, 620 | - |
-| `ntlm` | NTLM | 1000 | `NT, NT-long` |
+| `blake2b` | BLAKE2b | 600, 34800 | `Raw-Blake2` |
+| `salted-blake2b` | Salted BLAKE2b | 610, 620, 34810, 34820 | - |
+| `ntlm` | NTLM | 1000, 40080 | `NT, NT-long` |
 | `dcc` | Domain Cached Credentials | 1100, 31500 | - |
-| `sha224` | SHA2-224 | 1300 | `Raw-SHA224` |
-| `sha256` | SHA2-256 | 1400, 1470 | `Raw-SHA256` |
-| `salted-sha256` | Salted SHA2-256 | 1410, 1420, 1430, 1440 | - |
+| `sha224` | SHA2-224 | 1300, 40076, 40077 | `Raw-SHA224` |
+| `sha256` | SHA2-256 | 1400, 1470, 20800, 21400 | `Raw-SHA256` |
+| `salted-sha256` | Salted SHA2-256 | 1410, 1420, 1430, 1440, 20710, 22300, 35800, 40046, 40047, 40049 | - |
 | `hmailserver` | hMailServer | 1421 | `hMailServer` |
 | `sha512` | SHA2-512 | 1700, 1770 | `Raw-SHA512` |
-| `salted-sha512` | Salted SHA2-512 | 1710, 1720, 1730, 1740 | - |
+| `salted-sha512` | Salted SHA2-512 | 1710, 1720, 1730, 1740, 40067, 40068 | - |
 | `ldap-ssha256` | LDAP SSHA256 (Base64) | 1411 | - |
 | `ldap-ssha512` | LDAP SSHA512 (Base64) | 1711 | `SSHA512` |
 | `episerver-net4` | EPiServer (>= .NET 4) | 1441 | - |
@@ -641,7 +641,7 @@ checked against that command in CI.
 | `pkcs12` | PKCS#12 | 24430, 24440 | `pfx` |
 | `onepassword-agile` | 1Password, agilekeychain | 6600 | `agilekeychain` |
 | `onepassword-cloud` | 1Password, cloudkeychain | 8200 | `cloudkeychain` |
-| `lastpass` | LastPass | 6800 | - |
+| `lastpass` | LastPass | 6800 | `lp, LastPass` |
 | `lotus5` | Lotus Notes/Domino 5 | 8600 | `lotus5` |
 | `iwork` | Apple iWork | 23300 | `iwork` |
 | `windows-hello` | Windows Hello PIN/Password | 28100 | - |
@@ -671,15 +671,12 @@ checked against that command in CI.
 | `sshng` | OpenSSH private keys | 22911, 22921, 22931, 22941, 22951, 36800 | `SSH` |
 | `bitlocker` | BitLocker | 22100 | `BitLocker` |
 | `blake2s-256` | BLAKE2s-256 | 31000 | - |
-| `blake2b-256` | BLAKE2b-256 | 34800 | - |
-| `salted-blake2b-256` | Salted BLAKE2b-256 | 34810, 34820 | - |
 | `sm3` | ShangMi 3 (SM3) | 31100 | `Raw-SM3` |
 | `as400-ssha1` | AS/400 SSHA1 | 35200 | `as400-ssha1` |
 | `werkzeug-md5` | Python Werkzeug MD5 | 30000 | - |
 | `werkzeug-sha256` | Python Werkzeug SHA256 | 30120 | - |
 | `anope-sha256` | Anope IRC Services | 30700 | - |
 | `dane-sha256` | DANE RFC7929/RFC8162 SHA2-256 | 30420 | - |
-| `md5-sha1-md5-nested` | md5(sha1(md5($pass))) | 32800 | - |
 | `grub2` | GRUB 2 | 40019 | - |
 | `oracle-t` | Oracle T: Type | 40036 | `Oracle12C` |
 | `azure-sync` | MS-AzureSync | 40037 | `AzureAD` |
@@ -735,7 +732,6 @@ checked against that command in CI.
 | `pkzip` | PKZIP | 17200, 17210, 17220, 17225, 17230 | `PKZIP` |
 | `yescrypt` | yescrypt | 36100 | - |
 | `gost-yescrypt` | gost-yescrypt | 36200 | - |
-| `hmac-legacy` | HMAC legacy | - | `HMAC-MD5, HMAC-SHA1, HMAC-SHA224, HMAC-SHA256, HMAC-SHA384, HMAC-SHA512` |
 | `adxcrypt` | adxcrypt | - | `adxcrypt` |
 | `afs` | AFS | - | `AFS` |
 | `bfegg` | bfegg | - | `bfegg` |
@@ -743,8 +739,6 @@ checked against that command in CI.
 | `ipb2` | ipb2 | - | `ipb2` |
 | `iterated-sha1` | Iterated-SHA1 | - | `Iterated-SHA1` |
 | `mscash` | mscash | - | `mscash` |
-| `lastpass-legacy` | LastPass legacy | - | `LastPass` |
-| `lp` | LP | - | `lp` |
 | `lpcli` | LastPass CLI | - | `lpcli` |
 | `mongodb-legacy` | MongoDB legacy | - | `MongoDB` |
 | `money` | Money | - | `money` |
@@ -842,7 +836,7 @@ checked against that command in CI.
 | `sap-passcode` | SAP CODVN F/G | 7800, 7801 | `sapg` |
 | `wpa-pmkid` | WPA-PMKID/EAPOL | 22000, 22001 | `wpapsk, wpapsk-pmk` |
 | `mediawiki-b` | MediaWiki B | 3711 | `MediaWiki` |
-| `md5-two-salts` | MD5 (two salts) | 3730, 31700, 32300, 33000 | - |
+| `md5-two-salts` | MD5 (two salts) | 3730, 21310, 21900, 31700, 32300, 33000 | - |
 | `iscsi-chap` | iSCSI CHAP | 4800 | - |
 | `half-md5` | Half MD5 | 5100 | - |
 | `ike-psk` | IKE-PSK | 5300, 5400 | `IKE` |
@@ -862,7 +856,7 @@ checked against that command in CI.
 | `iphone-passcode` | iPhone passcode | 26500 | - |
 | `ripemd` | RIPEMD | 40086, 40173, 6000, 40087, 33600 | `ripemd-128, ripemd-160` |
 | `streebog` | Streebog | 11700, 11800 | `Stribog-256, Stribog-512` |
-| `hmac` | HMAC | 50, 60, 150, 160, 40013, 40014, 1450, 1460, 40027, 40028, 40072, 40073, 40074, 1750, 1760, 40029, 40030 | - |
+| `hmac` | HMAC | 50, 60, 150, 160, 40013, 40014, 1450, 1460, 40027, 40028, 40072, 40073, 40074, 1750, 1760, 40029, 40030 | `HMAC-MD5, HMAC-SHA1, HMAC-SHA224, HMAC-SHA256, HMAC-SHA384, HMAC-SHA512` |
 | `radiogatun` | RadioGatun | 40171, 40172 | - |
 | `md6` | MD6 | 40168, 40170, 34600 | - |
 | `snefru` | Snefru | 40094, 40095 | `Snefru-128, Snefru-256` |
@@ -882,40 +876,16 @@ checked against that command in CI.
 | `bmw` | BMW | 40121, 40122, 40123, 40124 | - |
 | `blake` | BLAKE | 40117, 40118, 40119, 40120 | - |
 | `haval` | HAVAL | 40102, 40103, 40104, 40105, 40106, 40107, 40108, 40109, 40110, 40111, 40112, 40113, 40114, 40115, 40116 | `HAVAL-128-4, HAVAL-256-3` |
-| `sha384` | SHA2-384 | 10800 | `Raw-SHA384` |
+| `sha384` | SHA2-384 | 10800, 10870 | `Raw-SHA384` |
 | `salted-sha384` | Salted SHA2-384 | 10810, 10820, 10830, 10840 | - |
-| `sha384-utf16` | SHA2-384 (UTF-16LE) | 10870 | - |
 | `md2` | MD2 | 40084 | `MD2` |
 | `sha0` | SHA-0 | 40085 | - |
 | `tiger` | Tiger | 40090, 40091, 40089, 40092, 40093 | `Tiger` |
 | `panama` | PANAMA | 40100 | `Panama` |
 | `mdc2` | MDC-2 | 40101 | `mdc2` |
 | `has-160` | HAS-160 | 40165 | `has-160` |
-| `edon-r-256` | EDON-R-256 | 40166 | - |
-| `edon-r-512` | EDON-R-512 | 40167 | - |
-| `sha256-md5` | SHA2-256 of MD5 | 20800 | - |
-| `md5-sha1-md5-sha1` | MD5 of SHA1, MD5, and SHA1 | 20900 | - |
-| `sha256-double` | SHA2-256 applied twice | 21400 | - |
-| `sha1-double-md5` | SHA1 of MD5 applied twice | 40039 | - |
-| `sha224-double` | SHA2-224 applied twice | 40076 | - |
-| `sha224-sha1` | SHA2-224 of SHA1 | 40077 | - |
-| `ntlm-double` | NTLM applied twice | 40080 | - |
-| `sha256-double-salt` | SHA2-256 of SHA2-256 and salt | 20710 | - |
-| `sha1-md5` | SHA1 of MD5 | 21100 | - |
-| `md5-sha1-md5` | MD5 of SHA1 and MD5 | 21200 | - |
-| `sha256-sandwich-salt` | SHA2-256 with salt on both sides | 22300 | - |
-| `sha1-nested-salt` | SHA1 nested around a salted SHA1 | 24300 | - |
-| `sha256-salt-sha256` | SHA2-256 of salt and SHA2-256 | 40046 | - |
-| `sha256-nested-salted` | SHA2-256 of a salted SHA2-256 | 40047 | - |
-| `md5-salt-sha1-salt` | MD5 of a salt and a salted SHA1 | 40048 | - |
-| `sha256-salt-sha256-bin` | SHA2-256 of salt and binary SHA2-256 | 40049 | - |
-| `md5-simpla` | Simpla CMS salted MD5 | 40051 | - |
-| `sha512-double-salt` | SHA2-512 of SHA2-512 and salt | 40067 | - |
-| `sha512-double-bin-salt` | SHA2-512 of binary SHA2-512 and salt | 40068 | - |
+| `edon-r` | EDON-R | 40166, 40167 | - |
 | `whirlpool-cubecart` | CubeCart salted Whirlpool | 40069 | - |
-| `md5-sandwich-salt` | MD5 with salt on both sides | 40071 | - |
-| `md5-two-nested-salts` | MD5 with two nested salts | 21310 | - |
-| `md5-triple-two-salts` | Triple MD5 with two salts | 21900 | - |
 | `sha1-two-salts` | SHA1 with two salts | 19300 | - |
 | `authme-sha256` | AuthMe SHA2-256 | 20711 | - |
 | `netwitness-sha256` | NetWitness SHA2-256 | 20712 | - |
@@ -972,17 +942,13 @@ checked against that command in CI.
 | `peoplesoft-ps-token` | PeopleSoft PS_TOKEN | 13500 | - |
 | `windows-phone-pin` | Windows Phone 8+ PIN/password | 13800 | - |
 | `opencart` | OpenCart | 13900 | - |
-| `md5-double-salt-md5` | MD5 of MD5 salt and MD5 password | 30500 | - |
-| `symfony-legacy-sha256` | Symfony Legacy SHA256 | 35800 | - |
 | `sha1-cx` | sha1(CX) | 14400 | - |
 | `skip32` | Skip32 (PT = $salt, key = $pass) | 14900 | - |
 | `rails-restful-auth` | Ruby on Rails Restful Auth (one round, no sitekey) | 27200 | - |
 | `murmurhash64a` | MurmurHash64A | 34200 | - |
 | `des-plaintext` | DES (PT = $salt, key = $pass) | 14000 | - |
 | `des3-plaintext` | 3DES (PT = $salt, key = $pass) | 14100 | - |
-| `aes128-ecb-nokdf` | AES-128-ECB NOKDF (PT = $salt, key = $pass) | 26401 | - |
-| `aes192-ecb-nokdf` | AES-192-ECB NOKDF (PT = $salt, key = $pass) | 26402 | - |
-| `aes256-ecb-nokdf` | AES-256-ECB NOKDF (PT = $salt, key = $pass) | 26403 | - |
+| `aes-ecb-nokdf` | AES-ECB NOKDF (PT = $salt, key = $pass) | 26401, 26402, 26403 | - |
 | `krb5db-aes` | Kerberos 5, etype 17/18, DB | 28800, 28900 | `krb5-17, krb5-18` |
 | `krb5db-old` | Kerberos 5, etype 1/2/3, DB | 38400 | `krb5-3` |
 | `krb5tgs-aes` | Kerberos 5, etype 17/18, TGS-REP | 19600, 19700 | `krb5tgs-sha1` |
@@ -990,13 +956,7 @@ checked against that command in CI.
 | `krb5tgs3` | Kerberos 5, etype 3, TGS-REP | 38500 | - |
 | `krb5asrep23` | Kerberos 5, etype 23, AS-REP | 18200, 35400 | `krb5asrep` |
 | `krb5asrep3` | Kerberos 5, etype 3, AS-REP | 38600 | - |
-| `sspr-md5` | NetIQ SSPR (MD5) | 40057 | `sspr` |
-| `sspr-sha1` | NetIQ SSPR (SHA1) | 40058 | `sspr` |
-| `sspr-sha1-salt` | NetIQ SSPR (SHA-1 with Salt) | 40059 | `sspr` |
-| `sspr-sha256-salt` | NetIQ SSPR (SHA-256 with Salt) | 40060 | `sspr` |
-| `adobe-aem-sha256-salt` | Adobe AEM (SSPR, SHA-256 with Salt) | 40061 | `sspr` |
-| `sspr-sha512-salt` | NetIQ SSPR (SHA-512 with Salt) | 40062 | `sspr` |
-| `adobe-aem-sha512-salt` | Adobe AEM (SSPR, SHA-512 with Salt) | 40063 | `sspr` |
+| `sspr` | NetIQ SSPR / Adobe AEM | 40057, 40058, 40059, 40060, 40061, 40062, 40063 | `sspr` |
 | `sspr-pbkdf2-sha1` | NetIQ SSPR (PBKDF2WithHmacSHA1) | 40064 | - |
 | `sspr-pbkdf2-sha256` | NetIQ SSPR (PBKDF2WithHmacSHA256) | 40065 | - |
 | `sspr-pbkdf2-sha512` | NetIQ SSPR (PBKDF2WithHmacSHA512) | 40066 | - |

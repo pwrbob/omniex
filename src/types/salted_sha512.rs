@@ -8,7 +8,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
 #[hash(
     name = "Salted SHA2-512",
     slug = "salted-sha512",
-    hashcat = [1710, 1720, 1730, 1740],
+    hashcat = [1710, 1720, 1730, 1740, 40067, 40068],
     modes_fn = salted_sha512_modes,
 )]
 pub struct SaltedSha512 {
@@ -30,7 +30,7 @@ pub fn salted_sha512_modes(value: &SaltedSha512) -> Vec<crate::Mode> {
         .copied()
         .filter(|mode| match mode {
             crate::Mode::Hashcat(1730 | 1740) => length <= 27,
-            crate::Mode::Hashcat(1710 | 1720) => length <= 256,
+            crate::Mode::Hashcat(1710 | 1720 | 40067 | 40068) => length <= 256,
             _ => false,
         })
         .collect()

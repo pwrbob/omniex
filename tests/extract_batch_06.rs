@@ -3,6 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use omniex::extract::{self, Artifact, MemorySource, Probe};
 use omniex::{Mode, RenderOptions, Tool};
 
@@ -239,7 +241,30 @@ fn lastpass_extracts_the_encu_record() {
         hashes[0].render(&RenderOptions::default()).unwrap(),
         expected("lastpass", "vault.hash")
     );
-    assert!(hashes[0].modes().contains(&Mode::Hashcat(6800)));
+    assert_eq!(hashes[0].modes(), [Mode::Hashcat(6800)]);
+}
+
+#[test]
+fn lastpass_reads_a_username_longer_than_one_block() {
+    let encode = |bytes: &[u8]| BASE64.encode(bytes);
+    let record = format!("!{}|{}", encode(&[1; 16]), encode(&[2; 32]));
+    let vault = |record: &str| {
+        Artifact::from_bytes("vault", format!("iterations=5000;{record}").into_bytes()).with_member(
+            "username",
+            MemorySource::from(b"lulu@mailinator.com".to_vec()),
+        )
+    };
+    let hashes = extractor!("lastpass").extract(&vault(&record)).unwrap();
+    assert_eq!(
+        hashes[0].render(&RenderOptions::default()).unwrap(),
+        format!(
+            "{}:5000:lulu@mailinator.com:{}",
+            "02".repeat(16),
+            "01".repeat(16)
+        )
+    );
+    let partial = format!("!{}|{}", encode(&[1; 16]), encode(&[2; 20]));
+    assert!(extractor!("lastpass").extract(&vault(&partial)).is_err());
 }
 
 #[test]

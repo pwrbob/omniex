@@ -40,8 +40,10 @@ Examples:
   Hashcat modes 10, 20, 30, 40, and 3800 consume that same string with the same
   fields, so they are modes of the same type. Branded variants such as Joomla
   and PostgreSQL are also modes of `SaltedMd5`; they do not rename the type.
-- `HmacMd5` is separate from `SaltedMd5` because the extra value is an HMAC key,
-  not a salt. The member is named `key` and its description says so.
+- `Hmac` is separate from `SaltedMd5` because the password and the known value
+  take different parts in an HMAC. The known value is the message when the
+  password is the key, and the key otherwise; the line does not say which, so
+  the mode selects it and the member's description names both.
 - `Sha1` and `SaltedSha1` are separate from the MD5 types because their
   algorithm and digest length differ.
 - Oracle, macOS, ArubaOS, Django, MSSQL, and similar SHA-1 schemes each have a

@@ -4,7 +4,7 @@ mod common;
 
 use common::{VECTORS, vector_for};
 use omniex::types::{
-    ArubaSha1, Blake2b512, DjangoSha1, Episerver, Hmac, JuniperScreenos, LdapSha1, LdapSsha1,
+    ArubaSha1, Blake2b, DjangoSha1, Episerver, Hmac, JuniperScreenos, LdapSha1, LdapSsha1,
     MacosSha1, Md4, Md5Crypt, MongodbScram, Mschapv2, Mssql2000, OracleSha1, Phpass, SaltedMd5,
     ScramSha256, WpaPmkid, XmppScram,
 };
@@ -19,7 +19,7 @@ fn every_type_describes_every_field() {
         ("md4", &["digest"]),
         ("md5", &["digest"]),
         ("salted-md5", &["digest", "salt"]),
-        ("hmac", &["digest", "key"]),
+        ("hmac", &["digest", "salt", "password_is_key"]),
         ("sha1", &["digest"]),
         ("salted-sha1", &["digest", "salt"]),
         ("oracle-sha1", &["digest", "salt"]),
@@ -37,8 +37,8 @@ fn every_type_describes_every_field() {
         ("md5crypt", &["rounds", "salt", "digest"]),
         ("juniper-ive", &["iv", "ciphertext"]),
         ("juniper-screenos", &["digest", "salt"]),
-        ("blake2b-512", &["digest"]),
-        ("salted-blake2b-512", &["digest", "salt"]),
+        ("blake2b", &["digest"]),
+        ("salted-blake2b", &["digest", "salt"]),
         ("ntlm", &["digest"]),
         ("dcc", &["digest", "username"]),
         ("sha224", &["digest"]),
@@ -330,17 +330,17 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidCharacter,
         ),
         (
-            "blake2b-512".into(),
+            "blake2b".into(),
             "$BLAKE2$abcd".into(),
             ParseErrorKind::InvalidLength,
         ),
         (
-            "blake2b-512".into(),
+            "blake2b".into(),
             "abcd".into(),
             ParseErrorKind::InvalidCharacter,
         ),
         (
-            "salted-blake2b-512".into(),
+            "salted-blake2b".into(),
             "$BLAKE2$abcd".into(),
             ParseErrorKind::InvalidCharacter,
         ),
@@ -679,14 +679,9 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidHex,
         ),
         (
-            "md5-two-nested-salts".into(),
-            format!("{}:only-one", zeros(32)),
-            ParseErrorKind::InvalidLength,
-        ),
-        (
-            "md5-two-nested-salts".into(),
+            "md5-two-salts".into(),
             format!("{}:a:b:c", zeros(32)),
-            ParseErrorKind::InvalidLength,
+            ParseErrorKind::InvalidCharacter,
         ),
         (
             "aix-smd5".into(),
@@ -1124,7 +1119,7 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
-            "aes128-ecb-nokdf".into(),
+            "aes-ecb-nokdf".into(),
             "abcd:00".into(),
             ParseErrorKind::InvalidLength,
         ),
@@ -1324,12 +1319,12 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidLength,
         ),
         (
-            "sspr-md5".into(),
+            "sspr".into(),
             "$sspr$0$100000$NONE$abcd".into(),
             ParseErrorKind::InvalidLength,
         ),
         (
-            "sspr-sha1-salt".into(),
+            "sspr".into(),
             "$sspr$2$abc$salt$abcd".into(),
             ParseErrorKind::InvalidCharacter,
         ),
@@ -1592,7 +1587,7 @@ fn structured_fields_are_decoded_not_kept_as_whole_strings() {
     assert_eq!(md5crypt.salt, "38652870");
     assert_eq!(md5crypt.digest, "DUjsu4TTlTsOe/xxZ05uf/");
 
-    let blake = Blake2b512::parse(
+    let blake = Blake2b::parse(
         "$BLAKE2$296c269e70ac5f0095e6fb47693480f0f7b97ccd0307f5c3bfa4df8f5ca5c9308a0e7108e80a0a9c0ebb715e8b7109b072046c6cd5e155b4cfd2f27216283b1e",
         &opts,
     )
@@ -1603,10 +1598,10 @@ fn structured_fields_are_decoded_not_kept_as_whole_strings() {
     assert_eq!(salted.salt, "343141");
 
     let hmac = Hmac::parse("e28e4e37e972a945e464b5226053bac0:40", &opts).unwrap();
-    assert_eq!(hmac.key, "40");
+    assert_eq!(hmac.salt, "40");
 
     let hmac_sha1 = Hmac::parse("02b256705348a28b1d6c0f063907979f7e0c82f8:10323", &opts).unwrap();
-    assert_eq!(hmac_sha1.key, "10323");
+    assert_eq!(hmac_sha1.salt, "10323");
 
     let md4 = Md4::parse("afe04867ec7a3845145579a95f72eca7", &opts).unwrap();
     assert_eq!(md4.digest.len(), 16);
@@ -1815,8 +1810,8 @@ fn value_dependent_modes_track_salt_and_key_limits() {
     assert!(sha512.modes().contains(&omniex::Mode::Hashcat(1710)));
     assert!(!sha512.modes().contains(&omniex::Mode::Hashcat(1730)));
 
-    let blake = omniex::types::SaltedBlake2b512::parse(
-        &format!("$BLAKE2${}:{}", "0".repeat(128), "s".repeat(200)),
+    let blake = omniex::types::SaltedBlake2b::parse(
+        &format!("$BLAKE2${}:{}", "0".repeat(128), "s".repeat(257)),
         &opts,
     )
     .unwrap();
@@ -5054,6 +5049,175 @@ fn rakp_digest_selects_the_format() {
 }
 
 #[test]
+fn hmac_converts_when_the_password_is_the_key() {
+    let john_opts = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    let parse = |line: &str| {
+        Hmac::parse(line, &ParseOptions::default())
+            .unwrap_or_else(|error| panic!("{line}: {error}"))
+    };
+
+    let value = parse(&format!("Beppe#Grillo#{}", hex(20).to_uppercase()));
+    assert_eq!(value.salt, "Beppe#Grillo");
+    assert_eq!(
+        value.modes(),
+        [
+            Mode::Hashcat(150),
+            Mode::Hashcat(40013),
+            Mode::John("HMAC-SHA1")
+        ]
+    );
+    assert_eq!(
+        value.render(&RenderOptions::default()).unwrap(),
+        format!("{}:Beppe#Grillo", hex(20))
+    );
+    let value = parse(&format!("{}:a#b", hex(16)));
+    assert_eq!(
+        value.modes(),
+        [Mode::Hashcat(50), Mode::Hashcat(60), Mode::John("HMAC-MD5")]
+    );
+    assert_eq!(
+        value.render(&john_opts).unwrap(),
+        format!("a#b#{}", hex(16))
+    );
+    let value = parse(&format!("{}: a", hex(16)));
+    assert_eq!(value.modes(), [Mode::Hashcat(50), Mode::Hashcat(60)]);
+    let value = parse(&format!("{}:", hex(16)));
+    assert_eq!(value.render(&john_opts).unwrap(), format!("#{}", hex(16)));
+
+    for (digest, label, max) in [
+        (16, "HMAC-MD5", 183),
+        (20, "HMAC-SHA1", 55),
+        (28, "HMAC-SHA224", 759),
+        (32, "HMAC-SHA256", 759),
+        (48, "HMAC-SHA384", 239),
+        (64, "HMAC-SHA512", 239),
+    ] {
+        let john = Mode::John(label);
+        let line = |salt: usize| format!("{}#{}", "s".repeat(salt), hex(digest));
+        assert!(parse(&line(max)).modes().contains(&john), "{label}");
+        assert!(!parse(&line(max + 1)).modes().contains(&john), "{label}");
+    }
+    for line in [
+        format!("a:b#{}", hex(16)),
+        format!("a#{}", hex(40)),
+        format!("a#{}", hex(15)),
+        format!("{}:a", hex(28)),
+        format!("{}:a", hex(48)),
+    ] {
+        assert!(
+            Hmac::parse(&line, &ParseOptions::default()).is_err(),
+            "accepted `{line}`"
+        );
+    }
+}
+
+#[test]
+fn lastpass_converts_what_the_digest_encrypts() {
+    let hashcat = Mode::Hashcat(6800);
+    let zero_iv = "00".repeat(16);
+    let john_opts = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    let parse = |line: &str| {
+        omniex::types::Lastpass::parse(line, &ParseOptions::default())
+            .unwrap_or_else(|error| panic!("{line}: {error}"))
+    };
+
+    let digest = "6f5d8cec3615fc9ac7ba2e0569bce4f5";
+    let value = parse(&format!("$lp$hackme@mailinator.com${digest}"));
+    assert_eq!((value.iterations, value.iv), (500, None));
+    assert_eq!(value.modes(), [hashcat, Mode::John("lp")]);
+    assert_eq!(
+        value.render(&RenderOptions::default()).unwrap(),
+        format!("{digest}:500:hackme@mailinator.com:{zero_iv}")
+    );
+    let value = parse(&format!("$lp$lulu@mailinator.com$1234${digest}"));
+    assert_eq!(value.iterations, 1234);
+    assert_eq!(
+        value.render(&RenderOptions::default()).unwrap(),
+        format!("{digest}:1234:lulu@mailinator.com:{zero_iv}")
+    );
+    let value = parse(&format!("$lp$3${digest}"));
+    assert_eq!(value.modes(), [Mode::John("lp")]);
+
+    let login = "$lastpass$hackme@mailinator.com$500$i+hJCwPOj5eQN4tvHcMguoejx4VEmiqzOXOdWIsZKlk=";
+    let value = parse(login);
+    assert_eq!(value.modes(), [hashcat, Mode::John("LastPass")]);
+    assert_eq!(value.render(&john_opts).unwrap(), login);
+    assert_eq!(
+        value.render(&RenderOptions::default()).unwrap(),
+        format!("8be8490b03ce8f9790378b6f1dc320ba:500:hackme@mailinator.com:{zero_iv}")
+    );
+    let value = parse(&format!(
+        "$lastpass${}$500$2W/GA8d2N+Z4HGvRYs2R7w==",
+        "a".repeat(33)
+    ));
+    assert_eq!(value.modes(), [Mode::John("LastPass")]);
+
+    let value = parse(&format!("{digest}:999999:a@example.org:{zero_iv}"));
+    assert_eq!(value.plaintext, None);
+    assert_eq!(value.modes(), [hashcat]);
+    let value = parse(&format!("{digest}:1::{zero_iv}"));
+    assert_eq!(value.modes(), []);
+}
+
+#[test]
+fn lastpass_follows_the_loaders() {
+    let digest = "0a".repeat(16);
+    let name = "a".repeat(33);
+    for line in [
+        format!("$lp${name}${digest}"),
+        format!("$lp$a@example.org$0${digest}"),
+        format!("$lp$a@example.org$+5${digest}"),
+        "$lp$a@example.org$5000".to_owned(),
+        format!("$lp$a@example.org$5000${digest}0a"),
+        format!("$lp$a@example.org$5000${digest}$"),
+        format!("$lastpass${}$500$2W/GA8d2N+Z4HGvRYs2R7w==", "a".repeat(129)),
+        "$lastpass$a@example.org$500$2W/GA8d2N+Z4HGvRYs2R".to_owned(),
+        "$lastpass$a@example.org$-1$2W/GA8d2N+Z4HGvRYs2R7w==".to_owned(),
+        format!("{digest}:1000000:a@example.org:{digest}"),
+        format!("{digest}:0:a@example.org:{digest}"),
+        format!("{digest}:500:{name}:{digest}"),
+        format!("{digest}:500:a@example.org:{digest}0a"),
+        format!("{digest}0a:500:a@example.org:{digest}"),
+    ] {
+        assert!(
+            omniex::types::Lastpass::parse(&line, &ParseOptions::default()).is_err(),
+            "accepted `{line}`"
+        );
+    }
+}
+
+#[test]
+fn sspr_algorithm_selects_the_salt_and_digest_length() {
+    let hex = |bytes: usize| "0a".repeat(bytes);
+    let parse = |line: &str| omniex::types::Sspr::parse(line, &ParseOptions::default());
+    let value = parse(&format!("$sspr$1$1000$NONE${}", hex(20))).unwrap();
+    assert_eq!(value.algorithm, omniex::types::SsprAlgorithm::Sha1);
+    assert_eq!(value.salt, None);
+    let value = parse(&format!("$sspr$2$1000$NONE${}", hex(20))).unwrap();
+    assert_eq!(value.salt.as_deref(), Some("NONE"));
+    for line in [
+        format!("$sspr$5$1000$salt${}", hex(64)),
+        format!("$sspr$0$1000$salt${}", hex(16)),
+        format!("$sspr$1$1000$NONE${}", hex(16)),
+        format!("$sspr$3$1000$salt${}", hex(64)),
+        format!("$sspr$4$1000$salt${}", hex(32)),
+        format!("$sspr$3$0$salt${}", hex(32)),
+        format!("$sspr$3$+1000$salt${}", hex(32)),
+        format!("$sspr$3$1000$salt${}$", hex(32)),
+        format!("$sspr$3$1000${}", hex(32)),
+    ] {
+        assert!(parse(&line).is_err(), "accepted `{line}`");
+    }
+}
+
+#[test]
 fn tool_limits_select_the_modes() {
     let hex = |bytes: usize| "0a".repeat(bytes);
     let scrypt = "SxIhqyA0SkQFM1dimuhCTqWH4zlIFIvfF.1IzSL.Rb/";
@@ -5130,27 +5294,69 @@ fn tool_limits_select_the_modes() {
         ("odf", odf(999, 8), vec![Mode::John("ODF")]),
         ("odf", odf(1000, 7), vec![Mode::John("ODF")]),
         (
-            "sspr-sha1-salt",
+            "blake2b",
+            format!("$BLAKE2${}", hex(32)),
+            vec![Mode::Hashcat(34800)],
+        ),
+        (
+            "blake2b",
+            format!("$BLAKE2${}", hex(64)),
+            vec![Mode::Hashcat(600), Mode::John("Raw-Blake2")],
+        ),
+        (
+            "salted-blake2b",
+            format!("$BLAKE2${}:{}", hex(32), "s".repeat(256)),
+            vec![Mode::Hashcat(34810), Mode::Hashcat(34820)],
+        ),
+        (
+            "salted-blake2b",
+            format!("$BLAKE2${}:{}", hex(64), "s".repeat(256)),
+            vec![Mode::Hashcat(610), Mode::Hashcat(620)],
+        ),
+        ("edon-r", hex(32), vec![Mode::Hashcat(40166)]),
+        ("edon-r", hex(64), vec![Mode::Hashcat(40167)]),
+        (
+            "sspr",
             format!("$sspr$2$100000${}${}", "s".repeat(32), hex(20)),
             vec![Mode::Hashcat(40059), Mode::John("sspr")],
         ),
         (
-            "sspr-sha256-salt",
+            "sspr",
             format!("$sspr$3$1000${}${}", "s".repeat(32), hex(32)),
             vec![Mode::John("sspr")],
         ),
         (
-            "adobe-aem-sha256-salt",
+            "sspr",
             format!("$sspr$3$1000${}${}", "0".repeat(16), hex(32)),
             vec![Mode::Hashcat(40061), Mode::John("sspr")],
         ),
         (
-            "sspr-md5",
+            "sspr",
+            format!("$sspr$3$100000${}${}", "s".repeat(32), hex(32)),
+            vec![Mode::Hashcat(40060), Mode::John("sspr")],
+        ),
+        (
+            "sspr",
+            format!("$sspr$4$1000${}${}", "0".repeat(16), hex(64)),
+            vec![Mode::Hashcat(40063), Mode::John("sspr")],
+        ),
+        (
+            "sspr",
+            format!("$sspr$2$1000${}${}", "0".repeat(16), hex(20)),
+            vec![Mode::John("sspr")],
+        ),
+        (
+            "sspr",
+            format!("$sspr$2$2147483648${}${}", "s".repeat(32), hex(20)),
+            vec![],
+        ),
+        (
+            "sspr",
             format!("$sspr$0$1000$NONE${}", hex(16)),
             vec![Mode::John("sspr")],
         ),
         (
-            "sspr-sha512-salt",
+            "sspr",
             format!("$sspr$4$100000${}${}", "s".repeat(31), hex(64)),
             vec![Mode::John("sspr")],
         ),

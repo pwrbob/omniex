@@ -60,7 +60,7 @@ version is zero, a minor release may change the CLI or a serialization.
   packets over 814 bytes, RC4 plaintexts that run past the ciphertext and
   SASL DIGEST-MD5 lines with an authorization identity load in no tool and
   are refused.
-- NetIQ SSPR and Adobe AEM: John's `sspr` is offered for every `$sspr$` type,
+- NetIQ SSPR and Adobe AEM: John's `sspr` is offered for every `$sspr$` hash,
   and hashcat only for the iteration count and salt length its modes read.
 - `bitcoin-wif` writes a Bech32 address given in upper case in lower case, as
   hashcat requires.
@@ -390,7 +390,7 @@ version is zero, a minor release may change the CLI or a serialization.
   `HAVAL-256-3`, `Tiger`, `ripemd-128` and `ripemd-160`, `skein-256`,
   `Stribog-256` and `Stribog-512`, `aix-ssha1`, `aix-ssha256` and
   `aix-ssha512`, `HMAC-SHA224` and `HMAC-SHA384` for 28- and 48-byte
-  `hmac-legacy` digests, and `MSCHAPv2` for `mschapv2-naive` lines. `skein-512` is
+  `hmac` digests, and `MSCHAPv2` for `mschapv2-naive` lines. `skein-512` is
   offered only for 64-byte Skein digests.
 - John formats that need their own serialization, which `--tool john` now
   renders: `LM` as `$LM$<digest>`, and `lotus5` and `xsha` (macOS 10.4-10.6
@@ -417,6 +417,51 @@ version is zero, a minor release may change the CLI or a serialization.
   say which build wrote it), `encdatavault-md5` and `encdatavault-pbkdf2`
   (ENCSecurity DataVault), and `epi` (EPiServer SID). Every format of the
   pinned John build that describes a hash is now named (286 of 286).
+- **Breaking:** hash types that describe the same hash are merged, and the old
+  slugs are gone. Lines that matched several of them now match one type.
+- `sspr` holds every NetIQ SSPR and Adobe AEM `$sspr$` hash. It replaces
+  `sspr-md5`, `sspr-sha1`, `sspr-sha1-salt`, `sspr-sha256-salt`,
+  `sspr-sha512-salt`, `adobe-aem-sha256-salt` and `adobe-aem-sha512-salt`,
+  which differed only in the algorithm number that the hash itself states, or
+  in the iteration count and salt length that select the hashcat mode.
+- `lastpass` replaces `lp` and `lastpass-legacy` and converts between hashcat
+  6800 and John's `lp` and `LastPass`. All three check the key that
+  PBKDF2-HMAC-SHA256 derives from the master password: `lp` by the encrypted
+  text `lastpass rocks`, `LastPass` by the encrypted username, and hashcat by
+  both. A hashcat line does not say which of the two it holds, so it is not
+  offered to John. `lp` lines with an iteration count are read; without one,
+  the count is 500. The `hash` field is now `iv`.
+- `hmac` replaces `hmac-legacy` and converts between hashcat and John's
+  `HMAC-MD5` to `HMAC-SHA512`. John always takes the password as the key, so a
+  John line is offered only to the hashcat modes that do the same (such as 50
+  and 150), and John is offered only within its message lengths. The `key`
+  field is now `salt`, since it is the message in those modes.
+- Salted digests whose line is `<digest>:<salt>` are one type per algorithm,
+  and the order in which the password and salt are hashed is a hashcat mode:
+  - `salted-md5` replaces `md5-double-salt-md5`, `md5-salt-sha1-salt`,
+    `md5-sandwich-salt`, `md5-sha1-md5` and `md5-simpla`;
+  - `salted-sha1` replaces `sha1-md5` and `sha1-nested-salt`;
+  - `salted-sha256` replaces `sha256-double-salt`, `sha256-sandwich-salt`,
+    `sha256-salt-sha256`, `sha256-nested-salted`, `sha256-salt-sha256-bin` and
+    `symfony-legacy-sha256`;
+  - `salted-sha512` replaces `sha512-double-salt` and
+    `sha512-double-bin-salt`;
+  - `md5-two-salts` replaces `md5-two-nested-salts` and
+    `md5-triple-two-salts`.
+- Digests of a digest are modes of the outer algorithm, as `md5(md5($pass))`
+  already was: `md5` replaces `md5-sha1-md5-sha1` and `md5-sha1-md5-nested`,
+  `sha1` replaces `sha1-double-md5`, `sha224` replaces `sha224-double` and
+  `sha224-sha1`, `sha256` replaces `sha256-md5` and `sha256-double`, `sha384`
+  replaces `sha384-utf16`, and `ntlm` replaces `ntlm-double`.
+- `blake2b` replaces `blake2b-256` and `blake2b-512`, `salted-blake2b`
+  replaces `salted-blake2b-256` and `salted-blake2b-512`, and `edon-r`
+  replaces `edon-r-256` and `edon-r-512`; the digest length selects the mode.
+  The salt of hashcat 34810 and 34820 is text, not hex, and salts of up to 256
+  characters are offered to hashcat 610 and 620 instead of 127.
+- `aes-ecb-nokdf` replaces `aes128-ecb-nokdf`, `aes192-ecb-nokdf` and
+  `aes256-ecb-nokdf`; the line does not state the key size.
+- LastPass vault extraction accepts an encrypted username of more than one AES
+  block, which is any of 16 characters or more.
 
 ## [0.2.4] - 2026-12-14
 
