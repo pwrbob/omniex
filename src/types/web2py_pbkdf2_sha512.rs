@@ -36,8 +36,8 @@ impl Parse for Web2pyPbkdf2Sha512 {
 
         let rest = parse::strip_prefix(input, "pbkdf2(", 0)?;
         let (parameters, rest, rest_offset) = parse::split_once(rest, ')', 7)?;
-        let rest = parse::strip_prefix(rest, "$", 7 + rest_offset)?;
-        let (salt, digest, digest_offset) = parse::split_once(rest, '$', 8 + rest_offset)?;
+        let rest = parse::strip_prefix(rest, "$", rest_offset)?;
+        let (salt, digest, digest_offset) = parse::split_once(rest, '$', rest_offset + 1)?;
 
         let mut parts = parameters.split(',');
         let iterations = parts.next().unwrap_or_default();
@@ -51,28 +51,17 @@ impl Parse for Web2pyPbkdf2Sha512 {
             ));
         }
 
-        let iterations = iterations.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                7,
-                "invalid Web2py iteration count",
-            )
-        })?;
-        let key_length = key_length.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                7,
-                "invalid Web2py key length",
-            )
-        })?;
+        let key_length_offset = 7 + iterations.len() + 1;
+        let iterations = parse::decimal::<u32>(iterations, 7, "Web2py iteration count")?;
+        let key_length = parse::decimal::<u32>(key_length, key_length_offset, "Web2py key length")?;
         if salt.is_empty() {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
-                8 + rest_offset,
+                rest_offset + 1,
                 "Web2py salt must not be empty",
             ));
         }
-        let digest = parse::decode_hex(digest, 8 + rest_offset + digest_offset)?;
+        let digest = parse::decode_hex(digest, digest_offset)?;
 
         Ok(Self {
             iterations,

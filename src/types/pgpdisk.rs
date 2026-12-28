@@ -1,7 +1,7 @@
 //! PGP Disk hashes, rendered as `$pgpdisk$<version>*<count>*<iterations>*<salt>*<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// PGP Disk hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -34,29 +34,11 @@ impl Parse for Pgpdisk {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$pgpdisk$", 0)?;
-        let fields = parse::split_fields(rest, '*', 5)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 5)?;
         Ok(Self {
-            version: fields[0].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    9,
-                    "invalid PGP Disk version",
-                )
-            })?,
-            count: fields[1].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    11,
-                    "invalid PGP Disk count",
-                )
-            })?,
-            iterations: fields[2].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[2].1,
-                    "invalid PGP Disk iteration count",
-                )
-            })?,
+            version: parse::decimal(fields[0].0, fields[0].1, "PGP Disk version")?,
+            count: parse::decimal(fields[1].0, fields[1].1, "PGP Disk count")?,
+            iterations: parse::decimal(fields[2].0, fields[2].1, "PGP Disk iteration count")?,
             salt: parse::decode_hex_field::<16>(fields[3].0, fields[3].1, "salt")?,
             digest: parse::decode_hex_field::<16>(fields[4].0, fields[4].1, "digest")?,
         })

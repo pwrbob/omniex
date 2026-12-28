@@ -1,5 +1,5 @@
 //! Kerberos 5, etype 17/18, DB, rendered as
-//! `$krb5db$<etype>$<user>$<realm>$<key>`, or for John as
+//! `$krb5db$<etype>$<user>$<realm>$[*<spn>*$]<key>`, or for John as
 //! `$krb<etype>$<salt>$<key>`. John also reads the etype 18 form without its
 //! tag.
 
@@ -30,6 +30,10 @@ pub struct Krb5DbAes {
     /// Kerberos realm (if recorded)
     #[field(role = other, encoding = ascii)]
     pub realm: Option<String>,
+
+    /// Service principal name, which takes no part in the key (if recorded)
+    #[field(role = other, encoding = ascii)]
+    pub spn: Option<String>,
 
     /// Key salt, recorded in place of the username and realm
     #[field(role = salt, encoding = ascii)]
@@ -116,6 +120,7 @@ impl Parse for Krb5DbAes {
             etype,
             username: line.username,
             realm: line.realm,
+            spn: line.spn,
             salt: line.salt,
             key,
         })
@@ -127,8 +132,9 @@ impl Render for Krb5DbAes {
         let account = self.account();
         match account.hashcat_fields(HASHCAT_MAX_FIELD, 2 * HASHCAT_MAX_FIELD) {
             Some((username, realm)) if opts.tool == crate::Tool::Hashcat => format!(
-                "$krb5db${}${username}${realm}${}",
+                "$krb5db${}${username}${realm}${}{}",
                 self.etype,
+                krb5db::render_spn(self.spn.as_deref()),
                 crate::format::hex(&self.key)
             ),
             _ => account.render_john(self.john_tag(), &self.key),

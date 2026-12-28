@@ -35,14 +35,8 @@ impl Parse for WordpressBcrypt {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$wp$", 0)?;
-        let fields = parse::split_fields(rest, '$', 3)?;
-        let cost = fields[1].0.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[1].1,
-                "invalid WordPress bcrypt cost",
-            )
-        })?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 3)?;
+        let cost = parse::decimal::<u32>(fields[1].0, fields[1].1, "WordPress bcrypt cost")?;
         if fields[2].0.len() != 53 {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
@@ -50,7 +44,7 @@ impl Parse for WordpressBcrypt {
                 "WordPress bcrypt salt and digest are 53 characters",
             ));
         }
-        parse::check_ascii(fields[2].0, "$wp$".len() + fields[2].1, "salt and digest")?;
+        parse::check_ascii(fields[2].0, fields[2].1, "salt and digest")?;
         Ok(Self {
             version: fields[0].0.to_owned(),
             cost,

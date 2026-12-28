@@ -35,18 +35,12 @@ impl Parse for ChaCha20 {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$chacha20$*", 0)?;
-        let fields = parse::split_fields(rest, '*', 5)?;
-        let offset = fields[1].0.parse::<u8>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                11,
-                "invalid ChaCha20 offset",
-            )
-        })?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 5)?;
+        let offset = parse::decimal::<u8>(fields[1].0, fields[1].1, "ChaCha20 offset")?;
         if offset > 63 {
             return Err(parse::error(
                 ParseErrorKind::InvalidCharacter,
-                11,
+                fields[1].1,
                 "ChaCha20 offsets are at most 63",
             ));
         }

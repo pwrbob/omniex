@@ -1,7 +1,7 @@
 //! Bitwarden master password hashes, rendered as `$bitwarden$<version>*<iterations>*<kdf>*<salt>*<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Bitwarden master password hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -38,29 +38,11 @@ impl Parse for BitwardenMasterHash {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$bitwarden$", 0)?;
-        let fields = parse::split_fields(rest, '*', 5)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 5)?;
         Ok(Self {
-            version: fields[0].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    11,
-                    "invalid Bitwarden version",
-                )
-            })?,
-            iterations: fields[1].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[1].1,
-                    "invalid Bitwarden iteration count",
-                )
-            })?,
-            kdf: fields[2].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[2].1,
-                    "invalid Bitwarden KDF",
-                )
-            })?,
+            version: parse::decimal(fields[0].0, fields[0].1, "Bitwarden version")?,
+            iterations: parse::decimal(fields[1].0, fields[1].1, "Bitwarden iteration count")?,
+            kdf: parse::decimal(fields[2].0, fields[2].1, "Bitwarden KDF")?,
             salt: parse::decode_base64(fields[3].0, fields[3].1)?,
             digest: parse::decode_base64(fields[4].0, fields[4].1)?,
         })

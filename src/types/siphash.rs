@@ -1,7 +1,7 @@
 //! SipHash, rendered as `<digest>:<c>:<d>:<key>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// SipHash values.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -42,20 +42,16 @@ impl Parse for Siphash {
 
         Ok(Self {
             digest: parse::decode_hex_field::<8>(digest, digest_offset, "digest")?,
-            compression_rounds: compression.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    compression_offset,
-                    "invalid SipHash compression round count",
-                )
-            })?,
-            finalization_rounds: finalization.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    finalization_offset,
-                    "invalid SipHash finalization round count",
-                )
-            })?,
+            compression_rounds: parse::decimal(
+                compression,
+                compression_offset,
+                "SipHash compression round count",
+            )?,
+            finalization_rounds: parse::decimal(
+                finalization,
+                finalization_offset,
+                "SipHash finalization round count",
+            )?,
             key: parse::decode_hex_field::<16>(key, key_offset, "key")?,
         })
     }

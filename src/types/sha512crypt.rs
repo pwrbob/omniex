@@ -34,14 +34,8 @@ impl Parse for Sha512Crypt {
         let rest = parse::strip_prefix(input, "$6$", 0)?;
 
         let (rounds, rest, base) = if let Some(after_rounds) = rest.strip_prefix("rounds=") {
-            let (rounds, rest, next) = parse::split_once(after_rounds, '$', 9)?;
-            let rounds = rounds.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    9,
-                    "invalid sha512crypt round count",
-                )
-            })?;
+            let (rounds, rest, next) = parse::split_once(after_rounds, '$', "$6$rounds=".len())?;
+            let rounds = parse::iterations(rounds, "$6$rounds=".len())?;
             (rounds, rest, next)
         } else {
             (0, rest, 3)

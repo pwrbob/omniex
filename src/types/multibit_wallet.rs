@@ -1,7 +1,7 @@
 //! MultiBit Classic .wallet, rendered as `$multibit$3*<n>*<r>*<p>*<salt>*<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// MultiBit Classic .wallet hashes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, HashType)]
@@ -38,15 +38,9 @@ impl Parse for MultibitWallet {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$multibit$3*", 0)?;
-        let fields = parse::split_fields(rest, '*', 5)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 5)?;
         let number = |field: (&str, usize), name: &str| {
-            field.0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    field.1,
-                    format!("invalid MultiBit {name}"),
-                )
-            })
+            parse::decimal::<u32>(field.0, field.1, &format!("MultiBit {name}"))
         };
         Ok(Self {
             n: number(fields[0], "cost")?,

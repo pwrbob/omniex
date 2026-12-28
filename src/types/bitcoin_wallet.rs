@@ -35,26 +35,14 @@ impl Parse for BitcoinWallet {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$bitcoin$", 0)?;
-        let fields = parse::split_fields(rest, '$', 9)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 9)?;
         let parse_length = |field: &str, base: usize, name: &str| -> Result<usize, ParseError> {
-            field.parse::<usize>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    base,
-                    format!("invalid Bitcoin {name} length"),
-                )
-            })
+            parse::decimal(field, base, &format!("Bitcoin {name} length"))
         };
 
-        let master_len = parse_length(fields[0].0, 10, "master key")?;
+        let master_len = parse_length(fields[0].0, fields[0].1, "master key")?;
         let salt_len = parse_length(fields[2].0, fields[2].1, "salt")?;
-        let rounds = fields[4].0.parse::<u64>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[4].1,
-                "invalid Bitcoin round count",
-            )
-        })?;
+        let rounds = parse::decimal::<u64>(fields[4].0, fields[4].1, "Bitcoin round count")?;
         let ckey_len = parse_length(fields[5].0, fields[5].1, "private key")?;
         let public_key_len = parse_length(fields[7].0, fields[7].1, "public key")?;
 

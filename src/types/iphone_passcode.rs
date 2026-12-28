@@ -1,7 +1,7 @@
 //! iPhone passcode hashes, rendered as `$uido$<uid key>$<salt>$<iterations>$<class key>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// iPhone UID-key and System Keybag passcode hash.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -34,17 +34,11 @@ impl Parse for IphonePasscode {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$uido$", 0)?;
-        let fields = parse::split_fields(rest, '$', 4)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 4)?;
         Ok(Self {
             uid_key: parse::decode_hex_field::<16>(fields[0].0, fields[0].1, "UID key")?,
             salt: parse::decode_hex_field::<20>(fields[1].0, fields[1].1, "salt")?,
-            iterations: fields[2].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[2].1,
-                    "invalid iPhone PBKDF2 iteration count",
-                )
-            })?,
+            iterations: parse::decimal(fields[2].0, fields[2].1, "iPhone PBKDF2 iteration count")?,
             class_key: parse::decode_hex_field::<40>(fields[3].0, fields[3].1, "class key")?,
         })
     }

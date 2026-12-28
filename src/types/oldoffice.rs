@@ -75,9 +75,11 @@ impl Parse for OldOffice {
             .ok_or_else(|| parse::error(ParseErrorKind::InvalidLength, 11, "missing Office key"))?;
         let second_block = fields.next();
 
-        let version = version
-            .parse::<u8>()
-            .map_err(|_| parse::error(ParseErrorKind::InvalidCharacter, 11, "invalid version"))?;
+        let salt_offset = 11 + version.len() + 1;
+        let verifier_offset = salt_offset + salt.len() + 1;
+        let key_offset = verifier_offset + verifier.len() + 1;
+        let second_block_offset = key_offset + key.len() + 1;
+        let version = parse::decimal::<u8>(version, 11, "Office version")?;
         let key_length = match version {
             0 | 1 => 16,
             3 | 4 => 20,
@@ -94,34 +96,34 @@ impl Parse for OldOffice {
             Some((key, rc4_key)) => (key, Some(rc4_key)),
             None => (key, None),
         };
-        let key_bytes = parse::decode_hex(key, 28)?;
+        let key_bytes = parse::decode_hex(key, key_offset)?;
         if key_bytes.len() != key_length {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
-                28,
+                key_offset,
                 "Office key length does not match its version",
             ));
         }
         let rc4_key = match rc4_key {
-            Some(value) => parse::decode_hex(value, 29 + key.len())?,
+            Some(value) => parse::decode_hex(value, key_offset + key.len() + 1)?,
             None => Vec::new(),
         };
         let second_block = match second_block {
-            Some(value) => parse::decode_hex(value, 30 + key.len())?,
+            Some(value) => parse::decode_hex(value, second_block_offset)?,
             None => Vec::new(),
         };
         if !second_block.is_empty() && second_block.len() != 32 {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
-                30 + key.len(),
+                second_block_offset,
                 "Office second block is not 32 bytes",
             ));
         }
 
         Ok(Self {
             version,
-            salt: parse::decode_hex_field::<16>(salt, 13, "salt")?,
-            verifier: parse::decode_hex_field::<16>(verifier, 46, "verifier")?,
+            salt: parse::decode_hex_field::<16>(salt, salt_offset, "salt")?,
+            verifier: parse::decode_hex_field::<16>(verifier, verifier_offset, "verifier")?,
             key: key_bytes,
             rc4_key,
             second_block,

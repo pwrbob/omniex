@@ -1,5 +1,5 @@
 //! Legacy Kerberos 5 DB hashes, rendered as
-//! `$krb5db$<etype>$<user>$<realm>$<key>`, or for John as
+//! `$krb5db$<etype>$<user>$<realm>$[*<spn>*$]<key>`, or for John as
 //! `$krb3$<salt>$<key>`.
 
 use super::krb5db::{self, Account};
@@ -30,6 +30,10 @@ pub struct Krb5DbOld {
     /// Kerberos realm (if recorded)
     #[field(role = other, encoding = ascii)]
     pub realm: Option<String>,
+
+    /// Service principal name, which takes no part in the key (if recorded)
+    #[field(role = other, encoding = ascii)]
+    pub spn: Option<String>,
 
     /// Key salt, recorded in place of the username and realm
     #[field(role = salt, encoding = ascii)]
@@ -98,6 +102,7 @@ impl Parse for Krb5DbOld {
             etype,
             username: line.username,
             realm: line.realm,
+            spn: line.spn,
             salt: line.salt,
             key: parse::decode_hex_field::<8>(line.key, line.key_offset, "key")?,
         })
@@ -108,7 +113,8 @@ impl Render for Krb5DbOld {
     fn render_value(&self, opts: &RenderOptions) -> String {
         match self.hashcat_fields() {
             Some((etype, username, realm)) if opts.tool == crate::Tool::Hashcat => format!(
-                "$krb5db${etype}${username}${realm}${}",
+                "$krb5db${etype}${username}${realm}${}{}",
+                krb5db::render_spn(self.spn.as_deref()),
                 crate::format::hex(self.key)
             ),
             _ => self.account().render_john(JOHN_TAG, &self.key),

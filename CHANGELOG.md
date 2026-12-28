@@ -102,6 +102,18 @@ version is zero, a minor release may change the CLI or a serialization.
   excludes PPMd and Zstandard, and Delta over bzip2 or Deflate is written as
   it reads it.
 - `sip-digest` offers each tool only the field lengths it reads.
+- PDF: John's older `$pdf$Standard*` lines are read and written in the
+  current form, which hashcat loads too.
+- OpenDocument: John's `$sxc$*` lines for StarOffice and old OpenOffice files
+  are read and written as `$odf$*`. hashcat 18600 is offered those whose
+  checksum covers all of the data, as it does for files of 1 KiB and more.
+- `krb5db-aes` and `krb5db-old` read hashcat's form with an SPN before the
+  key and keep the SPN in a new `spn` field.
+- Numbers in a hash are digits only: nearly every type took a leading `+`,
+  which is now refused, and the error gives the position in the whole line.
+  Also refused are `rounds=0` in SHA-crypt and apr1 lines, which was read as
+  the default count, `$fvde$` and `$rar5$` length fields that do not match
+  their value, and LUKS2 key sizes over 65535.
 - The EIGRP extractor could panic on a truncated record, and the Enpass
   extractor accepted files too short to be a database.
 - 1Password: `agilekeychain` is merged into `onepassword-agile` and

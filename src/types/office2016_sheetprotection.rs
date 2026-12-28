@@ -30,7 +30,7 @@ impl Parse for Office2016Sheetprotection {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$office$2016$0$", 0)?;
-        let fields = parse::split_fields(rest, '$', 3)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 3)?;
         let salt = parse::decode_base64(fields[1].0, fields[1].1)?;
         let digest = parse::decode_base64(fields[2].0, fields[2].1)?;
         let salt = salt.as_slice().try_into().map_err(|_| {
@@ -48,13 +48,7 @@ impl Parse for Office2016Sheetprotection {
             )
         })?;
         Ok(Self {
-            spin_count: fields[0].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    15,
-                    "invalid Office spin count",
-                )
-            })?,
+            spin_count: parse::decimal(fields[0].0, fields[0].1, "Office spin count")?,
             salt,
             digest,
         })

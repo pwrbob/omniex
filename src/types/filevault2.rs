@@ -31,21 +31,17 @@ impl Parse for FileVault2 {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$fvde$", 0)?;
-        let fields = parse::split_fields(rest, '$', 5)?;
-        let primary_key = fields[0].0.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[0].1,
-                "invalid FileVault primary key",
-            )
-        })?;
-        let iterations = fields[3].0.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[3].1,
-                "invalid FileVault iteration count",
-            )
-        })?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 5)?;
+        let primary_key = parse::decimal::<u32>(fields[0].0, fields[0].1, "FileVault primary key")?;
+        if parse::decimal::<u32>(fields[1].0, fields[1].1, "FileVault salt length")? != 16 {
+            return Err(parse::error(
+                ParseErrorKind::InvalidLength,
+                fields[1].1,
+                "FileVault salts are 16 bytes",
+            ));
+        }
+        let iterations =
+            parse::decimal::<u32>(fields[3].0, fields[3].1, "FileVault iteration count")?;
         Ok(Self {
             primary_key,
             salt: parse::decode_hex_field::<16>(fields[2].0, fields[2].1, "salt")?,

@@ -1,12 +1,13 @@
 //! Shared parsing for the Kerberos 5 database key types.
 //!
-//! hashcat writes `$krb5db$<etype>$<user>$<realm>$<key>` and John writes
-//! `$krb<etype>$<salt>$<key>`. The key is derived from the salt, which is
+//! hashcat reads `$krb5db$<etype>$<user>$<realm>$<key>`, with an optional
+//! `*<spn>*` field before the key, and John reads `$krb<etype>$<salt>$<key>`. The key is derived from the salt, which is
 //! the realm in upper case followed by the username; hashcat upper-cases the
 //! realm itself. John's form does not say where the realm ends, so the
-//! username and realm are known only from hashcat's.
+//! username and realm are known only from hashcat's. The SPN takes no part in
+//! the key.
 
-use crate::parse;
+use crate::parse::{self, FieldReader};
 use crate::{ParseError, ParseErrorKind};
 
 /// John's limit on the tag and salt together.
@@ -60,46 +61,61 @@ impl<'a> Account<'a> {
     }
 }
 
+/// hashcat's `*<spn>*$`, or nothing without an SPN.
+pub(crate) fn render_spn(spn: Option<&str>) -> String {
+    spn.map_or_else(String::new, |spn| format!("*{spn}*$"))
+}
+
 /// A parsed key line, borrowed from the input.
 pub(crate) struct KeyLine<'a> {
     /// The etype from hashcat's form.
     pub etype: Option<&'a str>,
     pub username: Option<String>,
     pub realm: Option<String>,
+    pub spn: Option<String>,
     pub salt: Option<String>,
     pub key: &'a str,
     pub key_offset: usize,
 }
 
-/// hashcat's `$krb5db$<etype>$<user>$<realm>$<key>`, with the etype as the
-/// first field.
+/// hashcat's `$krb5db$<etype>$<user>$<realm>$[*<spn>*$]<key>`, with the etype
+/// as the first field. The SPN ends at the next `*` and may contain `$`.
 pub(crate) fn parse_hashcat(input: &str) -> Result<KeyLine<'_>, ParseError> {
-    const PREFIX: &str = "$krb5db$";
-    let rest = parse::strip_prefix(input, PREFIX, 0)?;
-    let fields = parse::split_fields(rest, '$', 4)?;
-    let [
-        (etype, _),
-        (username, user_offset),
-        (realm, _),
-        (key, key_offset),
-    ] = fields[..]
-    else {
-        unreachable!("split_fields returns the requested count");
+    let mut fields = FieldReader::new(input, "$krb5db$", '$')?;
+    let etype = fields.text("encryption type")?;
+    let mut name = |field: &str| {
+        let text = fields.text(field)?;
+        if text.is_empty() {
+            return Err(fields.error(ParseErrorKind::InvalidLength, format!("missing {field}")));
+        }
+        Ok(text.to_owned())
     };
-    if username.is_empty() || realm.is_empty() {
-        return Err(parse::error(
-            ParseErrorKind::InvalidLength,
-            PREFIX.len() + user_offset,
-            "expected the Kerberos username and realm",
-        ));
+    let username = name("Kerberos username")?;
+    let realm = name("Kerberos realm")?;
+    let rest = fields.remainder("key")?;
+    let mut key = rest;
+    let mut spn = None;
+    if let Some(text) = rest.strip_prefix('*') {
+        let (name, after) = text
+            .split_once("*$")
+            .filter(|(name, _)| !name.contains('*'))
+            .ok_or_else(|| {
+                fields.error(
+                    ParseErrorKind::InvalidCharacter,
+                    "expected `*<spn>*$` before the key",
+                )
+            })?;
+        spn = Some(name.to_owned());
+        key = after;
     }
     Ok(KeyLine {
         etype: Some(etype),
-        username: Some(username.to_owned()),
-        realm: Some(realm.to_owned()),
+        username: Some(username),
+        realm: Some(realm),
+        spn,
         salt: None,
         key,
-        key_offset: PREFIX.len() + key_offset,
+        key_offset: input.len() - key.len(),
     })
 }
 
@@ -138,6 +154,7 @@ pub(crate) fn parse_john<'a>(
         etype: None,
         username: None,
         realm: None,
+        spn: None,
         salt: Some(salt.to_owned()),
         key,
         key_offset,
@@ -146,7 +163,7 @@ pub(crate) fn parse_john<'a>(
 
 /// The etype of hashcat's form, which must be one of `allowed`.
 pub(crate) fn parse_etype(text: &str, allowed: &[u8], message: &str) -> Result<u8, ParseError> {
-    text.parse::<u8>()
+    parse::decimal::<u8>(text, 8, "encryption type")
         .ok()
         .filter(|etype| allowed.contains(etype) && text == etype.to_string())
         .ok_or_else(|| parse::error(ParseErrorKind::InvalidCharacter, 8, message.to_owned()))

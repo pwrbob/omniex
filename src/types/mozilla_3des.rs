@@ -74,9 +74,8 @@ fn lower_hex(text: &str, offset: usize) -> Result<(), ParseError> {
 
 /// A length field that must agree with the hex field after it.
 fn length(text: &str, offset: usize, value: &str) -> Result<(), ParseError> {
-    let matches = text.bytes().all(|byte| byte.is_ascii_digit())
-        && text.parse::<usize>().ok() == Some(value.len() / 2);
-    if matches {
+    let bytes: usize = parse::decimal(text, offset, "length")?;
+    if bytes == value.len() / 2 {
         Ok(())
     } else {
         Err(parse::error(

@@ -44,8 +44,8 @@ impl Parse for Metamask {
                     "expected `$metamask$` or `$metamask-short$`",
                 )
             })?;
-        let (iterations, rest) = parse_rounds(rest, DEFAULT_ITERATIONS)?;
-        let fields = parse::split_fields(rest, '$', 3)?;
+        let (iterations, rest) = parse_rounds(rest, input.len() - rest.len(), DEFAULT_ITERATIONS)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 3)?;
         let salt = parse::decode_base64(fields[0].0, fields[0].1)?;
         let iv = parse::decode_base64(fields[1].0, fields[1].1)?;
         let ciphertext = parse::decode_base64(fields[2].0, fields[2].1)?;
@@ -69,29 +69,19 @@ impl Parse for Metamask {
 /// leaves out.
 pub const DEFAULT_ITERATIONS: u32 = 10_000;
 
-/// Reads an optional `rounds=<n>$` prefix, giving `default` without one.
-pub(crate) fn parse_rounds(input: &str, default: u32) -> Result<(u32, &str), ParseError> {
+/// Reads an optional `rounds=<n>$` prefix at the offset `base`, giving
+/// `default` without one.
+pub(crate) fn parse_rounds(
+    input: &str,
+    base: usize,
+    default: u32,
+) -> Result<(u32, &str), ParseError> {
     let Some(rest) = input.strip_prefix("rounds=") else {
         return Ok((default, input));
     };
-    let (rounds, rest) = rest.split_once('$').ok_or_else(|| {
-        parse::error(
-            ParseErrorKind::InvalidLength,
-            0,
-            "expected `$` after the MetaMask round count",
-        )
-    })?;
-    let rounds = rounds
-        .parse::<u32>()
-        .ok()
-        .filter(|rounds| *rounds > 0)
-        .ok_or_else(|| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                7,
-                "invalid MetaMask round count",
-            )
-        })?;
+    let base = base + "rounds=".len();
+    let (rounds, rest, _) = parse::split_once(rest, '$', base)?;
+    let rounds = parse::iterations(rounds, base)?;
     Ok((rounds, rest))
 }
 

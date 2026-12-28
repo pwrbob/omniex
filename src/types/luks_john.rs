@@ -38,14 +38,8 @@ impl Parse for LuksJohn {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$luks$", 0)?;
-        let fields = parse::split_fields(rest, '$', 6)?;
-        let inlined = fields[0].0.parse::<u8>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[0].1,
-                "invalid LUKS inline marker",
-            )
-        })?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 6)?;
+        let inlined = parse::decimal::<u8>(fields[0].0, fields[0].1, "LUKS inline marker")?;
         if inlined != 1 {
             return Err(parse::error(
                 ParseErrorKind::Unsupported,
@@ -53,13 +47,7 @@ impl Parse for LuksJohn {
                 "only inline LUKS hashes are supported",
             ));
         }
-        let header_size = fields[1].0.parse::<usize>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[1].1,
-                "invalid LUKS header size",
-            )
-        })?;
+        let header_size = parse::decimal::<usize>(fields[1].0, fields[1].1, "LUKS header size")?;
         if header_size != 592 {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
@@ -67,13 +55,7 @@ impl Parse for LuksJohn {
                 "John LUKS header must be 592 bytes",
             ));
         }
-        let af_size = fields[3].0.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[3].1,
-                "invalid LUKS anti-forensic size",
-            )
-        })?;
+        let af_size = parse::decimal::<u32>(fields[3].0, fields[3].1, "LUKS anti-forensic size")?;
         let af = parse::decode_base64(fields[4].0, fields[4].1)?;
         if af.len() != af_size as usize {
             return Err(parse::error(

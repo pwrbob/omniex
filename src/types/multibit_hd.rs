@@ -2,7 +2,7 @@
 //! `$multibit$<version>*<salt>*<encrypted key>*<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// MultiBit HD wallet hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -31,14 +31,8 @@ impl Parse for MultibitHd {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$multibit$", 0)?;
-        let fields = parse::split_fields(rest, '*', 4)?;
-        let version = fields[0].0.parse::<u8>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[0].1,
-                "invalid MultiBit HD version",
-            )
-        })?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 4)?;
+        let version = parse::decimal::<u8>(fields[0].0, fields[0].1, "MultiBit HD version")?;
         Ok(Self {
             version,
             salt: parse::decode_hex_field::<16>(fields[1].0, fields[1].1, "salt")?,

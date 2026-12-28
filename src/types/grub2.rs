@@ -2,7 +2,7 @@
 //! `grub.pbkdf2.sha512.<iterations>.<salt>.<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// GRUB 2 PBKDF2-SHA512 hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -27,14 +27,8 @@ impl Parse for Grub2 {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "grub.pbkdf2.sha512.", 0)?;
-        let fields = parse::split_fields(rest, '.', 3)?;
-        let iterations = fields[0].0.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[0].1,
-                "invalid GRUB iteration count",
-            )
-        })?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '.', 3)?;
+        let iterations = parse::decimal::<u32>(fields[0].0, fields[0].1, "GRUB iteration count")?;
         Ok(Self {
             iterations,
             salt: parse::decode_hex(fields[1].0, fields[1].1)?,

@@ -207,24 +207,6 @@ fn john(value: &Pbkdf2Hmac) -> String {
     }
 }
 
-fn parse_iterations(text: &str, offset: usize) -> Result<u32, ParseError> {
-    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(parse::error(
-            ParseErrorKind::InvalidCharacter,
-            offset,
-            "invalid PBKDF2 iteration count",
-        ));
-    }
-    match text.parse::<u32>() {
-        Ok(0) | Err(_) => Err(parse::error(
-            ParseErrorKind::InvalidLength,
-            offset,
-            "PBKDF2 iteration count must be between 1 and 4294967295",
-        )),
-        Ok(iterations) => Ok(iterations),
-    }
-}
-
 fn check_lengths(
     salt: &[u8],
     salt_offset: usize,
@@ -256,7 +238,7 @@ fn parse_hashcat(input: &str) -> Option<Result<Pbkdf2Hmac, ParseError>> {
     let base = name.len() + 1;
     Some((|| {
         let fields = parse::split_fields(rest, ':', 3)?;
-        let iterations = parse_iterations(fields[0].0, base + fields[0].1)?;
+        let iterations = parse::iterations(fields[0].0, base + fields[0].1)?;
         let salt = if fields[1].0.is_empty() {
             Vec::new()
         } else {
@@ -293,7 +275,7 @@ fn parse_john(input: &str) -> Result<Pbkdf2Hmac, ParseError> {
         _ => '$',
     };
     let fields = parse::split_fields(rest, separator, 3)?;
-    let iterations = parse_iterations(fields[0].0, base + fields[0].1)?;
+    let iterations = parse::iterations(fields[0].0, base + fields[0].1)?;
     let (salt, digest) = if prf == Pbkdf2Prf::Sha256 {
         let salt = if fields[1].0.is_empty() {
             Vec::new()

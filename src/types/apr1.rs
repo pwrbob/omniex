@@ -43,14 +43,8 @@ impl Parse for Apr1 {
         let rest = parse::strip_prefix(input, "$apr1$", 0)?;
 
         let (rounds, rest, base) = if let Some(after_rounds) = rest.strip_prefix("rounds=") {
-            let (rounds, rest, next) = parse::split_once(after_rounds, '$', 10)?;
-            let rounds = rounds.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    10,
-                    "invalid apr1 round count",
-                )
-            })?;
+            let (rounds, rest, next) = parse::split_once(after_rounds, '$', "$apr1$rounds=".len())?;
+            let rounds = parse::iterations(rounds, "$apr1$rounds=".len())?;
             (rounds, rest, next)
         } else {
             (0, rest, 6)

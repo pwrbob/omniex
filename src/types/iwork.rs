@@ -1,7 +1,7 @@
 //! Apple iWork, rendered as `$iwork$<hash version>$<file version>$<format>$<iterations>$<salt>$<iv>$<data>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Apple iWork encrypted documents.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -46,36 +46,12 @@ impl Parse for Iwork {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$iwork$", 0)?;
-        let fields = parse::split_fields(rest, '$', 7)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '$', 7)?;
         Ok(Self {
-            hash_version: fields[0].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    7,
-                    "invalid iWork hash version",
-                )
-            })?,
-            file_version: fields[1].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[1].1,
-                    "invalid iWork file version",
-                )
-            })?,
-            format_version: fields[2].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[2].1,
-                    "invalid iWork format version",
-                )
-            })?,
-            iterations: fields[3].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[3].1,
-                    "invalid iWork iteration count",
-                )
-            })?,
+            hash_version: parse::decimal(fields[0].0, fields[0].1, "iWork hash version")?,
+            file_version: parse::decimal(fields[1].0, fields[1].1, "iWork file version")?,
+            format_version: parse::decimal(fields[2].0, fields[2].1, "iWork format version")?,
+            iterations: parse::decimal(fields[3].0, fields[3].1, "iWork iteration count")?,
             salt: parse::decode_hex(fields[4].0, fields[4].1)?,
             iv: parse::decode_hex_field::<16>(fields[5].0, fields[5].1, "iv")?,
             data: parse::decode_hex(fields[6].0, fields[6].1)?,

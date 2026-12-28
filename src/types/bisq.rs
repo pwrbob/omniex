@@ -38,15 +38,9 @@ impl Parse for Bisq {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$bisq$", 0)?;
-        let fields = parse::split_fields(rest, '*', 6)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 6)?;
         fn number(value: &str, offset: usize, name: &str) -> Result<u32, ParseError> {
-            value.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    offset,
-                    format!("invalid Bisq {name}"),
-                )
-            })
+            parse::decimal(value, offset, &format!("Bisq {name}"))
         }
         fn small(value: &str, offset: usize, name: &str) -> Result<u8, ParseError> {
             u8::try_from(number(value, offset, name)?).map_err(|_| {

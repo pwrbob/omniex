@@ -1,7 +1,7 @@
 //! RADIUS hashes, rendered as `$radius$<version>*<type>*<secret>*<digest>*<data>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// RADIUS hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -34,18 +34,10 @@ impl Parse for Radius {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$radius$", 0)?;
-        let fields = parse::split_fields(rest, '*', 5)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 5)?;
         Ok(Self {
-            version: fields[0].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    8,
-                    "invalid RADIUS version",
-                )
-            })?,
-            kind: fields[1].0.parse::<u8>().map_err(|_| {
-                parse::error(ParseErrorKind::InvalidCharacter, 10, "invalid RADIUS type")
-            })?,
+            version: parse::decimal(fields[0].0, fields[0].1, "RADIUS version")?,
+            kind: parse::decimal(fields[1].0, fields[1].1, "RADIUS type")?,
             secret: fields[2].0.to_owned(),
             digest: parse::decode_hex_field::<16>(fields[3].0, fields[3].1, "digest")?,
             data: parse::decode_hex_field::<16>(fields[4].0, fields[4].1, "data")?,

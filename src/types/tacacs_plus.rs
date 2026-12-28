@@ -1,7 +1,7 @@
 //! TACACS+, rendered as `$tacacs-plus$<version>$<salt>$<key>$<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// TACACS+ hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -41,13 +41,7 @@ impl Parse for TacacsPlus {
         let (key, key_offset) = fields[2];
         let (digest, digest_offset) = fields[3];
         Ok(Self {
-            version: version.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    13 + version_offset,
-                    "invalid TACACS+ version",
-                )
-            })?,
+            version: parse::decimal(version, 13 + version_offset, "TACACS+ version")?,
             salt: parse::decode_hex(salt, 13 + salt_offset)?,
             key: parse::decode_hex(key, 13 + key_offset)?,
             digest: parse::decode_hex(digest, 13 + digest_offset)?,

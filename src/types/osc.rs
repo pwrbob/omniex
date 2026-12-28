@@ -1,7 +1,7 @@
 //! OSC hashes, rendered as `$OSC$<year>$<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// OSC hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -24,9 +24,7 @@ impl Parse for Osc {
         let rest = parse::strip_prefix(input, "$OSC$", 0)?;
         let (year, digest, digest_offset) = parse::split_once(rest, '$', 5)?;
         Ok(Self {
-            year: year.parse::<u16>().map_err(|_| {
-                parse::error(ParseErrorKind::InvalidCharacter, 5, "invalid OSC year")
-            })?,
+            year: parse::decimal(year, 5, "OSC year")?,
             digest: parse::decode_hex_field::<16>(digest, digest_offset, "digest")?,
         })
     }

@@ -1,7 +1,7 @@
 //! AES Crypt with SHA2-256, rendered as `$aescrypt$<version>*<salt>*<iv>*<ciphertext>*<hmac>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// AES Crypt with SHA2-256 key derivation.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -38,15 +38,9 @@ impl Parse for AesCryptSha256 {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$aescrypt$", 0)?;
-        let fields = parse::split_fields(rest, '*', 5)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 5)?;
         Ok(Self {
-            version: fields[0].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    10,
-                    "invalid AES Crypt version",
-                )
-            })?,
+            version: parse::decimal(fields[0].0, fields[0].1, "AES Crypt version")?,
             salt: parse::decode_hex_field::<16>(fields[1].0, fields[1].1, "salt")?,
             iv: parse::decode_hex_field::<16>(fields[2].0, fields[2].1, "iv")?,
             ciphertext: parse::decode_hex_field::<32>(fields[3].0, fields[3].1, "ciphertext")?,

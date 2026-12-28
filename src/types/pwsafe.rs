@@ -1,7 +1,7 @@
 //! Password Safe hashes, rendered as `$pwsafe$*<version>*<salt>*<iterations>*<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Password Safe hashes in the `$pwsafe$` serialization.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -30,23 +30,11 @@ impl Parse for Pwsafe {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "$pwsafe$*", 0)?;
-        let fields = parse::split_fields(rest, '*', 4)?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 4)?;
         Ok(Self {
-            version: fields[0].0.parse::<u8>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    9,
-                    "invalid Password Safe version",
-                )
-            })?,
+            version: parse::decimal(fields[0].0, fields[0].1, "Password Safe version")?,
             salt: parse::decode_hex_field::<32>(fields[1].0, fields[1].1, "salt")?,
-            iterations: fields[2].0.parse::<u32>().map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[2].1,
-                    "invalid Password Safe iteration count",
-                )
-            })?,
+            iterations: parse::decimal(fields[2].0, fields[2].1, "Password Safe iteration count")?,
             digest: parse::decode_hex_field::<32>(fields[3].0, fields[3].1, "digest")?,
         })
     }
