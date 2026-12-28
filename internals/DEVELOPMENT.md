@@ -123,6 +123,23 @@ CI limits on a pinned nightly toolchain. `scripts/ci.sh` does not fuzz, but the
 mutation smoke test it runs as part of the workspace tests covers the same bug
 classes deterministically. See `TESTING.md` for both.
 
+## Merging
+
+`main` accepts changes only through pull requests, and a pull request with
+auto-merge enabled merges by itself once these hold:
+
+- `ci-ok` passes. It is the last job of the `CI` workflow and needs every
+  other one, so a new job must be added to its `needs` list.
+- `policy-ok` passes. `scripts/merge-policy.sh` blocks a pull request with the
+  label `needs-human` or `do-not-merge`, and one that changes more than 100
+  files until a reviewer adds the label `large-change-ok`.
+- A code owner has approved it, when it touches a path in
+  `.github/CODEOWNERS`: the workflows, scripts, dependencies, and toolchain.
+
+The `Fuzz` checks are not required, because that workflow runs only for some
+paths and a required check that never starts blocks a merge forever. Merge
+stacked branches with merge commits and in order.
+
 ## Releasing
 
 The version lives in `[workspace.package]` in `Cargo.toml` and in the newest
