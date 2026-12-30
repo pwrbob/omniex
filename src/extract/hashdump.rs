@@ -47,7 +47,7 @@ where
 {
     let opts = ParseOptions::default();
     let parse = |token: &str| T::parse(token, &opts).ok();
-    tokens(&decode_text(data, "hash dump").unwrap_or_default())
+    tokens(&decode_text(data.to_vec(), "hash dump").unwrap_or_default())
         .filter_map(|token| parse(token).or_else(|| parse(token.split_once(':')?.1)))
         .collect()
 }

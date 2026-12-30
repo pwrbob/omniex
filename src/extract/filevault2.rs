@@ -5,7 +5,6 @@ use std::io;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use byteorder::{ByteOrder, LittleEndian};
-use roxmltree::Document;
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, found_or};
 use crate::types::FileVault2;
@@ -337,7 +336,7 @@ fn is_power_of_two(value: u64) -> bool {
 
 fn parse_user(xml: &str) -> Result<Vec<FileVault2>, ExtractError> {
     let xml = xml.find("<plist").map_or(xml, |offset| &xml[offset..]);
-    let document = Document::parse(xml)
+    let document = super::parse_xml(xml)
         .map_err(|error| ExtractError::Invalid(format!("invalid CoreStorage plist: {error}")))?;
     let users = document
         .descendants()

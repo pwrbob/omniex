@@ -1120,3 +1120,101 @@ fn a_cut_keyring_and_an_unreadable_pem_key_tell_why() {
         extract::Selection::Unsupported(found) if found.reason.contains("HMAC-SHA")
     ));
 }
+
+fn detect(data: impl Into<Vec<u8>>) -> extract::Selection {
+    extract::select(extract::EXTRACTORS, &artifact(data))
+}
+
+#[test]
+fn keyrings_inside_the_data_of_another_are_not_read_again() {
+    let inner = fixture("keyring/Default.keyring");
+    let head = |size: u32| {
+        let mut data = b"GnomeKeyring\n\r\0\n\0\x01\0\0".to_vec();
+        data.extend([0; 4 + 24]);
+        data.extend(1000_u32.to_be_bytes());
+        data.extend([0; 8 + 16 + 4]);
+        data.extend(size.to_be_bytes());
+        data
+    };
+    let header = head(0).len();
+    let count = 200;
+    let mut data = Vec::new();
+    for index in 0..count {
+        let rest = (count - index - 1) * header.next_multiple_of(16) + 1600;
+        data.extend(head(u32::try_from(rest / 16 * 16).unwrap()));
+        data.resize((index + 1) * header.next_multiple_of(16), 0);
+    }
+    data.resize(data.len() + 4096, 0);
+    data.extend(&inner);
+    let found = extract::by_slug("keyring")
+        .unwrap()
+        .extract(&artifact(data))
+        .unwrap();
+    assert_eq!(found.len(), 2);
+}
+
+#[test]
+fn deeply_nested_xml_is_refused() {
+    let nested = "<a>".repeat(5000);
+    let entities = "<!DOCTYPE a [<!ENTITY b \"<a><a>\">]><a>&b;</a>";
+    for text in [&nested[..], entities, "<", "<a b=\"", "<!--"] {
+        assert!(!matches!(detect(text), extract::Selection::Unique(_)));
+    }
+}
+
+#[test]
+fn a_putty_key_that_no_line_can_hold_does_not_hide_the_others() {
+    let key = fixture("putty/key.ppk");
+    let starred = replaced(&key, b"omniex-test", b"prod*key");
+    let both = artifact([&starred[..], b"\n", &key].concat());
+    assert_eq!(
+        run("putty", &both, Tool::John).unwrap(),
+        lines("putty/putty.hash")
+    );
+    assert_eq!(both.take_skipped().len(), 1);
+    for (data, reason) in [
+        (starred, "contains `*`"),
+        (fixture("putty/plain.ppk"), "no passphrase"),
+    ] {
+        assert!(matches!(
+            detect(data),
+            extract::Selection::Unsupported(found) if found.reason.contains(reason)
+        ));
+    }
+}
+
+#[test]
+fn a_registry_index_inside_an_index_is_refused() {
+    let mut data = fixture("ntlm/sam.hive");
+    let at = data
+        .windows(4)
+        .position(|window| window == b"li\x01\0")
+        .expect("subkey list");
+    data[at..at + 2].copy_from_slice(b"ri");
+    let own = u32::try_from(at - 4 - 0x1000).unwrap();
+    data[at + 4..at + 8].copy_from_slice(&own.to_le_bytes());
+    let system = MemorySource::from(fixture("ntlm/system.hive"));
+    let input = artifact(data).with_member("SYSTEM", system);
+    assert!(failure("ntlm", &input).contains("another index"));
+}
+
+#[test]
+fn a_cut_key_at_the_end_does_not_hide_the_ones_before() {
+    for (slug, file, hash) in [
+        ("sshng", "sshng/legacy-rsa.pem", "sshng/legacy-rsa.hash"),
+        (
+            "pem-private-key",
+            "pem-private-key/key-sha256.pem",
+            "pem-private-key/key-sha256.hash",
+        ),
+    ] {
+        let key = fixture(file);
+        let input = artifact([&key[..], &key[..key.len() / 2]].concat());
+        assert_eq!(
+            run(slug, &input, Tool::Hashcat).unwrap().len(),
+            lines(hash).len(),
+            "{slug}"
+        );
+        assert_eq!(input.take_skipped().len(), 1, "{slug}");
+    }
+}

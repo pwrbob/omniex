@@ -135,7 +135,7 @@ fn xml_keyfile_key(data: &[u8]) -> Result<Option<[u8; 32]>, ExtractError> {
     let Ok(text) = std::str::from_utf8(data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data)) else {
         return Ok(None);
     };
-    let Ok(document) = roxmltree::Document::parse(text) else {
+    let Ok(document) = super::parse_xml(text) else {
         return Ok(None);
     };
     let root = document.root_element();

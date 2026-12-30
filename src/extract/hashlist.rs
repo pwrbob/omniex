@@ -59,7 +59,7 @@ fn candidates(text: &str, slug: &str) -> Vec<String> {
 /// The LM hash of an empty half, which stands for no LM hash at all.
 const EMPTY_LM: &str = "aad3b435b51404ee";
 
-pub(crate) fn extract_from_data<T>(data: &[u8]) -> Result<Vec<T>, ExtractError>
+pub(crate) fn extract_from_data<T>(data: Vec<u8>) -> Result<Vec<T>, ExtractError>
 where
     T: Parse + HashValue + HashType + 'static,
 {
@@ -86,7 +86,7 @@ fn extract<T>(artifact: &Artifact) -> Result<Vec<T>, ExtractError>
 where
     T: Parse + HashValue + HashType + 'static,
 {
-    extract_from_data::<T>(&read_data(artifact)?)
+    extract_from_data::<T>(read_data(artifact)?)
 }
 
 pub(crate) fn probe<T>(artifact: &Artifact) -> Probe

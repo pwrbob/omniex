@@ -13,7 +13,8 @@ fn be_u32(data: &[u8], offset: usize) -> Option<u32> {
     Some(u32::from_be_bytes(bytes.try_into().ok()?))
 }
 
-fn parse_at(data: &[u8], start: usize) -> Result<Keyring, ExtractError> {
+/// Reads the keyring at `start` and returns it with the offset of its end.
+fn parse_at(data: &[u8], start: usize) -> Result<(Keyring, usize), ExtractError> {
     let mut offset = start + MAGIC.len();
     let version = data
         .get(offset..offset + 2)
@@ -88,12 +89,13 @@ fn parse_at(data: &[u8], start: usize) -> Result<Keyring, ExtractError> {
         ));
     }
     let encrypted = reader.take(size)?;
-    Ok(Keyring {
+    let keyring = Keyring {
         salt,
         iterations,
         inlined: 0,
         data: encrypted.to_vec(),
-    })
+    };
+    Ok((keyring, reader.offset))
 }
 
 /// Reads the big-endian fields of the keyring's item table, which lists
@@ -144,10 +146,15 @@ fn parse(artifact: &Artifact) -> Result<Vec<Keyring>, ExtractError> {
     {
         let start = offset + position;
         match parse_at(&data, start) {
-            Ok(hash) => hashes.push(hash),
-            Err(error) => left_out.push(error.to_string()),
+            Ok((hash, end)) => {
+                hashes.push(hash);
+                offset = end;
+            }
+            Err(error) => {
+                left_out.push(error.to_string());
+                offset = start + MAGIC.len();
+            }
         }
-        offset = start + MAGIC.len();
     }
     let none = if left_out.is_empty() {
         "not a GNOME Keyring file"

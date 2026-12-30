@@ -1,5 +1,7 @@
 //! NTLM hashes from SAM registry hives and plain hash lists.
 
+use std::borrow::Cow;
+
 use pgp::crypto::hash::HashAlgorithm;
 
 use super::hashlist;
@@ -70,9 +72,9 @@ struct Key {
     name: String,
 }
 
-struct Value {
+struct Value<'a> {
     name: String,
-    data: Vec<u8>,
+    data: Cow<'a, [u8]>,
 }
 
 struct Hive<'a> {
@@ -201,21 +203,23 @@ impl<'a> Hive<'a> {
             return Err(invalid("registry key has no subkey list"));
         }
         let mut offsets = Vec::new();
-        self.collect_subkeys(key.subkey_list, 0, &mut offsets)?;
+        self.collect_subkeys(key.subkey_list, false, &mut offsets)?;
         if offsets.len() != key.subkey_count as usize {
             return Err(invalid("registry subkey count does not match its list"));
         }
         Ok(offsets)
     }
 
+    /// Reads a subkey list, or an index of such lists, which does not hold
+    /// further indexes.
     fn collect_subkeys(
         &self,
         offset: u32,
-        depth: usize,
+        in_index: bool,
         offsets: &mut Vec<u32>,
     ) -> Result<(), ExtractError> {
-        if depth > 8 || offsets.len() > 1_000_000 {
-            return Err(invalid("registry subkey list is too deeply nested"));
+        if offsets.len() > 1_000_000 {
+            return Err(invalid("registry key has too many subkeys"));
         }
         let cell = self.cell(offset)?;
         if cell.len() < 4 {
@@ -231,6 +235,9 @@ impl<'a> Hive<'a> {
                     offsets.push(u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]));
                 }
             }
+            b"ri" if in_index => {
+                return Err(invalid("registry subkey index holds another index"));
+            }
             b"li" | b"ri" => {
                 let entries = cell
                     .get(4..4 + count * 4)
@@ -239,7 +246,7 @@ impl<'a> Hive<'a> {
                 for entry in entries.chunks_exact(4) {
                     let child = u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]);
                     if nested {
-                        self.collect_subkeys(child, depth + 1, offsets)?;
+                        self.collect_subkeys(child, true, offsets)?;
                     } else {
                         offsets.push(child);
                     }
@@ -250,7 +257,7 @@ impl<'a> Hive<'a> {
         Ok(())
     }
 
-    fn values(&self, key: &Key) -> Result<Vec<Value>, ExtractError> {
+    fn values(&self, key: &Key) -> Result<Vec<Value<'a>>, ExtractError> {
         if key.value_count == 0 {
             return Ok(Vec::new());
         }
@@ -270,7 +277,7 @@ impl<'a> Hive<'a> {
         Ok(values)
     }
 
-    fn value(&self, offset: u32) -> Result<Value, ExtractError> {
+    fn value(&self, offset: u32) -> Result<Value<'a>, ExtractError> {
         let cell = self.cell(offset)?;
         if cell.len() < 0x14 || &cell[..2] != b"vk" {
             return Err(invalid("registry cell is not a value node"));
@@ -292,16 +299,17 @@ impl<'a> Hive<'a> {
             if length > 4 {
                 return Err(invalid("inline registry value is too long"));
             }
-            data_offset.to_le_bytes()[..length].to_vec()
+            Cow::Owned(data_offset.to_le_bytes()[..length].to_vec())
         } else {
             let length = data_length as usize;
             if length == 0 {
-                Vec::new()
+                Cow::Borrowed(&[][..])
             } else {
                 let cell = self.cell(data_offset)?;
-                cell.get(..length)
-                    .ok_or_else(|| invalid("truncated registry value data"))?
-                    .to_vec()
+                Cow::Borrowed(
+                    cell.get(..length)
+                        .ok_or_else(|| invalid("truncated registry value data"))?,
+                )
             }
         };
         Ok(Value { name, data })
@@ -744,11 +752,11 @@ fn user_hash(
     Ok(Some(remove_rid_des(rid, &encrypted)))
 }
 
-fn value<'a>(values: &'a [Value], name: &str) -> Option<&'a [u8]> {
+fn value<'a>(values: &'a [Value<'_>], name: &str) -> Option<&'a [u8]> {
     values
         .iter()
         .find(|value| value.name.eq_ignore_ascii_case(name))
-        .map(|value| value.data.as_slice())
+        .map(|value| &*value.data)
 }
 
 fn parse_rid(name: &str) -> Option<u32> {
@@ -894,7 +902,7 @@ impl Extractor for NtlmExtractor {
         let hashes = if data.starts_with(REGF) {
             sam_hashes(artifact, &data)?
         } else {
-            hashlist::extract_from_data::<Ntlm>(&data)?
+            hashlist::extract_from_data::<Ntlm>(data)?
         };
         Ok(hashes
             .into_iter()

@@ -1327,18 +1327,18 @@ pub(crate) fn none_found(artifact: &Artifact, none: &str) -> ExtractError {
 
 /// Decodes a text artifact: UTF-8, or UTF-16 with a byte order mark, as Windows
 /// programs save it.
-pub(crate) fn decode_text(data: &[u8], what: &str) -> Result<String, ExtractError> {
+pub(crate) fn decode_text(data: Vec<u8>, what: &str) -> Result<String, ExtractError> {
     let wide = |data: &[u8], unit: fn([u8; 2]) -> u16| {
         let units = data.chunks_exact(2).map(|pair| unit([pair[0], pair[1]]));
         char::decode_utf16(units)
             .collect::<Result<String, _>>()
             .ok()
     };
-    let text = match data {
+    let text = match data.as_slice() {
         [0xff, 0xfe, rest @ ..] => wide(rest, u16::from_le_bytes),
         [0xfe, 0xff, rest @ ..] => wide(rest, u16::from_be_bytes),
-        [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8(rest.to_vec()).ok(),
-        _ => String::from_utf8(data.to_vec()).ok(),
+        [0xef, 0xbb, 0xbf, rest @ ..] => str::from_utf8(rest).ok().map(str::to_owned),
+        _ => String::from_utf8(data).ok(),
     };
     text.ok_or_else(|| ExtractError::Invalid(format!("{what} is not UTF-8 or UTF-16")))
 }
@@ -1348,7 +1348,7 @@ pub(crate) fn read_text(artifact: &Artifact, what: &str) -> Result<String, Extra
     let data = artifact.primary().read_all().map_err(|error| {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
     })?;
-    decode_text(&data, what)
+    decode_text(data, what)
 }
 
 /// Probes the first part of a text artifact, so that its size does not matter.
@@ -1369,14 +1369,82 @@ pub(crate) fn probe_text<T>(
     }
 }
 
+/// Deepest element nesting that is parsed. The formats read here stay far
+/// below it, and the parser calls itself for each open element.
+const XML_DEPTH: usize = 128;
+
+/// Whether the elements of an XML text nest deeper than [`XML_DEPTH`], or its
+/// document type declares entities, which could hide elements.
+fn xml_too_deep(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut depth = 0usize;
+    let mut at = 0;
+    while let Some(found) = memchr::memchr(b'<', &bytes[at..]) {
+        at += found;
+        let rest = &bytes[at..];
+        let skip = |end: &[u8]| {
+            memchr::memmem::find(rest, end).map_or(rest.len(), |found| found + end.len())
+        };
+        if rest.starts_with(b"<!--") {
+            at += 4;
+            at +=
+                memchr::memmem::find(&bytes[at..], b"-->").map_or(bytes.len() - at, |end| end + 3);
+        } else if rest.starts_with(b"<![CDATA[") {
+            at += skip(b"]]>");
+        } else if rest.starts_with(b"<?") {
+            at += skip(b"?>");
+        } else if rest.starts_with(b"<!") {
+            let declaration = skip(b">");
+            if rest[..declaration].contains(&b'[') {
+                return true;
+            }
+            at += declaration;
+        } else {
+            let mut quote = None;
+            let end = rest.iter().position(|byte| match quote {
+                Some(open) => {
+                    if *byte == open {
+                        quote = None;
+                    }
+                    false
+                }
+                None if matches!(byte, b'"' | b'\'') => {
+                    quote = Some(*byte);
+                    false
+                }
+                None => *byte == b'>',
+            });
+            let Some(end) = end else {
+                return false;
+            };
+            if rest[1] == b'/' {
+                depth = depth.saturating_sub(1);
+            } else if rest[end - 1] != b'/' {
+                depth += 1;
+                if depth > XML_DEPTH {
+                    return true;
+                }
+            }
+            at += end + 1;
+        }
+    }
+    false
+}
+
 /// Parses XML that may carry a document type declaration, as Boost and old
 /// OpenOffice versions write it.
-pub(crate) fn parse_xml(text: &str) -> Result<roxmltree::Document<'_>, roxmltree::Error> {
+pub(crate) fn parse_xml(text: &str) -> Result<roxmltree::Document<'_>, ExtractError> {
+    if xml_too_deep(text) {
+        return Err(ExtractError::Invalid(
+            "XML elements nest too deep, or the XML declares entities".to_owned(),
+        ));
+    }
     let options = roxmltree::ParsingOptions {
         allow_dtd: true,
         ..roxmltree::ParsingOptions::default()
     };
     roxmltree::Document::parse_with_options(text, options)
+        .map_err(|error| ExtractError::Invalid(error.to_string()))
 }
 
 /// Runs an extractor, leaves out values that no tool loads, and rejects

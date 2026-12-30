@@ -5,7 +5,6 @@ use std::str;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use byteorder::{ByteOrder, LittleEndian};
-use roxmltree::Document;
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe, found_or};
 use crate::types::Virtualbox;
@@ -19,7 +18,7 @@ fn parse(artifact: &Artifact) -> Result<Vec<Virtualbox>, ExtractError> {
     })?;
     let text = str::from_utf8(&data)
         .map_err(|_| ExtractError::Invalid("VirtualBox XML is not UTF-8".to_owned()))?;
-    let document = Document::parse(text)
+    let document = super::parse_xml(text)
         .map_err(|error| ExtractError::Invalid(format!("invalid VirtualBox XML: {error}")))?;
 
     let mut found = Vec::new();

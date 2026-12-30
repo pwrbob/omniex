@@ -339,7 +339,7 @@ fn putty_extracts_the_private_blob_and_metadata() {
 #[test]
 fn putty_ignores_unencrypted_keys() {
     let plain = artifact("putty", "plain.ppk");
-    assert_eq!(PUTTY.probe(&plain), Probe::No);
+    assert!(matches!(PUTTY.probe(&plain), Probe::Unsupported(_)));
     assert!(matches!(
         extract_error(&PUTTY, &plain),
         ExtractError::Unsupported(_)

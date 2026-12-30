@@ -21,6 +21,8 @@ const PREFIX: &[u8] = b"$DPAPImk$";
 const SID_PREFIX: &[u8] = b"S-1-5-";
 const MASTERKEY_HEADER: usize = 128;
 const MASTERKEY_BLOB_HEADER: usize = 32;
+/// Longest `$DPAPImk$` line looked at; the key of a domain controller fits.
+const MAX_RECORD: usize = 4096;
 const MAX_ROUNDS: u32 = 100_000_000;
 const CONTEXT_LOCAL: u8 = 1;
 const CONTEXT_DOMAIN_HISTORY: u8 = 2;
@@ -36,7 +38,7 @@ fn terminator(byte: u8) -> bool {
 
 fn take_ascii(data: &[u8], start: usize) -> Option<&str> {
     let mut end = start;
-    while end < data.len() && !terminator(data[end]) {
+    while end < data.len() && end - start < MAX_RECORD && !terminator(data[end]) {
         end += 1;
     }
     std::str::from_utf8(&data[start..end])
@@ -47,7 +49,7 @@ fn take_ascii(data: &[u8], start: usize) -> Option<&str> {
 fn take_utf16(data: &[u8], start: usize) -> Option<String> {
     let mut text = String::new();
     let mut index = start;
-    while index + 1 < data.len() {
+    while index + 1 < data.len() && text.len() < MAX_RECORD {
         let low = data[index];
         if data[index + 1] != 0 || terminator(low) {
             break;
@@ -123,6 +125,8 @@ struct MasterKey {
 struct MasterKeyFile {
     domain: bool,
     key: MasterKey,
+    /// Offset after the file.
+    end: usize,
 }
 
 fn utf16_text(field: &[u8]) -> Option<String> {
@@ -219,6 +223,7 @@ fn masterkey_file_at(data: &[u8], start: usize) -> Option<MasterKeyFile> {
     Some(MasterKeyFile {
         domain: domainkey_len > 0,
         key,
+        end: start + MASTERKEY_HEADER + usize::try_from(total).ok()?,
     })
 }
 
@@ -234,10 +239,11 @@ fn masterkey_files(data: &[u8]) -> Vec<MasterKeyFile> {
             break;
         };
         let start = index + position;
+        index = start + 1;
         if let Some(file) = masterkey_file_at(data, start) {
+            index = file.end;
             found.push(file);
         }
-        index = start + 1;
     }
     found
 }

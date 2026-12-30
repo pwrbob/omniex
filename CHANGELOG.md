@@ -527,6 +527,11 @@ version is zero, a minor release may change the CLI or a serialization.
   a Word document with an embedded workbook is read as a Word document.
 - PKCS#8 keys that no tool reads and damaged GNOME keyrings give their reason,
   and `ecryptfs` version 1 files are named as candidates.
+- Small hostile files no longer exhaust memory, the stack or time: keyrings and
+  DPAPI keys inside each other's data, deeply nested XML, and registry lists
+  and values that refer to each other.
+- A PuTTY, SSH or PKCS#8 key that is cut off or that no line can hold is
+  reported and no longer hides the other keys of a file.
 
 ## [0.2.4] - 2026-12-14
 
