@@ -107,6 +107,11 @@ fn parse_algorithm(encrypted: &mut Der<'_>) -> Result<(Vec<u8>, u64), ExtractErr
     Ok((salt.to_vec(), iterations))
 }
 
+/// The last octet string of version 4 is a MAC, not the encrypted PIN of
+/// version 2, so no tool can check a PIN with it (pysap, SAPPSE.py).
+const VERSION_4: &str =
+    "SAP PSE version 4 holds a MAC in place of the encrypted PIN, which no tool reads";
+
 fn parse(artifact: &Artifact) -> Result<Sappse, ExtractError> {
     let data = artifact.primary().read_all().map_err(|error| {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
@@ -136,11 +141,7 @@ fn parse(artifact: &Artifact) -> Result<Sappse, ExtractError> {
                     "unsupported SAP PSE version {version}"
                 )));
             }
-            let _flag = expect_tag(&mut encrypted, TAG_INTEGER, "v4 flag")?;
-            let (salt, iterations) = parse_algorithm(&mut encrypted)?;
-            let _ciphertext = expect_tag(&mut encrypted, TAG_OCTET_STRING, "ciphertext")?;
-            let pin = expect_tag(&mut encrypted, TAG_OCTET_STRING, "encrypted PIN")?;
-            (pin, salt, iterations)
+            return Err(ExtractError::Unsupported(VERSION_4.to_owned()));
         }
         other => {
             return Err(ExtractError::Unsupported(format!(
@@ -150,6 +151,11 @@ fn parse(artifact: &Artifact) -> Result<Sappse, ExtractError> {
     };
     let (encrypted_pin, salt, iterations) = encrypted_pin;
 
+    if !encrypted_pin.len().is_multiple_of(8) {
+        return Err(ExtractError::Invalid(
+            "SAP PSE encrypted PIN is not a whole number of cipher blocks".to_owned(),
+        ));
+    }
     if encrypted_pin.len() > 128 {
         return Err(ExtractError::Unsupported(
             "SAP PSE encrypted PIN is too large".to_owned(),
@@ -208,6 +214,9 @@ impl Extractor for SappseExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parse(artifact) {
             Ok(_) => Probe::yes("SAP PSE encrypted v2 container"),
+            Err(ExtractError::Unsupported(reason)) if reason == VERSION_4 => {
+                Probe::unsupported(reason)
+            }
             Err(error) if has_container(artifact) => Probe::maybe(error.to_string()),
             Err(_) => Probe::No,
         }

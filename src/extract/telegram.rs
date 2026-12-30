@@ -12,7 +12,8 @@ pub struct TelegramExtractor;
 const MAGIC: &[u8; 4] = b"TDF$";
 const SALT_SIZE: usize = 32;
 const KEY_SIZE: usize = 288;
-const RECORD_HEADER: usize = 4 + 4 + 4 + SALT_SIZE + 4 + KEY_SIZE;
+/// Everything up to the length of the key.
+const RECORD_HEADER: usize = 4 + 4 + 4 + SALT_SIZE + 4;
 /// Telegram Desktop 2.1.14, the first version with the SHA-512 key derivation.
 const STRONG_KDF_VERSION: u32 = 2_001_014;
 const PROBE_WINDOW: u64 = 1 << 20;
@@ -53,7 +54,13 @@ fn record_at(artifact: &Artifact, offset: u64) -> Option<Result<Telegram, &'stat
         .primary()
         .read_exact_at(offset + 12 + SALT_SIZE as u64, &mut length)
         .ok()?;
-    if u32::from_be_bytes(length) as usize != KEY_SIZE {
+    let key_length = u32::from_be_bytes(length);
+    if matches!(key_length, 0 | u32::MAX) && has_new_wraps(artifact, offset) {
+        return Some(Err(
+            "a Telegram Desktop passcode under Argon2 or scrypt, which no tool reads",
+        ));
+    }
+    if key_length as usize != KEY_SIZE {
         return None;
     }
     let mut key = [0; KEY_SIZE];
@@ -73,6 +80,24 @@ fn record_at(artifact: &Artifact, offset: u64) -> Option<Result<Telegram, &'stat
     } else {
         Ok(found)
     })
+}
+
+/// Whether a file with an empty key has the trailer of newer versions, which
+/// holds the key wrapped under the passcode: after the encrypted account list
+/// one more blob that starts with a magic number. The version in the header does
+/// not tell (tdesktop, storage_domain.cpp).
+fn has_new_wraps(artifact: &Artifact, offset: u64) -> bool {
+    const TRAILER_MAGIC: u32 = 0x4b44_3200;
+    let source = artifact.primary();
+    let number = |at: u64| {
+        let bytes = source.read_vec(at, 4).ok()?;
+        Some(u32::from_be_bytes(bytes.try_into().ok()?))
+    };
+    let accounts = offset + 16 + SALT_SIZE as u64;
+    let trailer = number(accounts)
+        .filter(|length| *length != u32::MAX)
+        .map(|length| accounts + 4 + u64::from(length));
+    trailer.is_some_and(|trailer| number(trailer + 4) == Some(TRAILER_MAGIC))
 }
 
 /// Derives the 136 bytes of a key with a single block-wise PBKDF2, as Telegram
@@ -215,7 +240,7 @@ impl Extractor for TelegramExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match scan(artifact, PROBE_WINDOW) {
             Ok(_) => Probe::yes("Telegram Desktop local storage map"),
-            Err(ExtractError::Unsupported(reason)) if reason.contains("without") => {
+            Err(ExtractError::Unsupported(reason)) if reason.contains("passcode") => {
                 Probe::unsupported(reason)
             }
             Err(_) => Probe::No,

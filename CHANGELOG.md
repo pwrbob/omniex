@@ -500,7 +500,8 @@ version is zero, a minor release may change the CLI or a serialization.
   password check value, and volumes or incomplete archives with encrypted
   headers, whose lines could never crack. When nothing else is in the file,
   detection gives that reason.
-- FileVault 2 and APFS volumes are detected in the partitions of a disk.
+- `filevault2` reads real volumes, whose property lists end with a NUL byte.
+  FileVault 2 and APFS volumes are detected in the partitions of a disk.
 - BitLocker disks with 4096-byte sectors are read, and a volume that a password
   does not open says what does, a suspended one above all.
 - `luks-v1` and `luks-v2` read partitions and virtual disks, `ansible-vault`
@@ -606,7 +607,12 @@ version is zero, a minor release may change the CLI or a serialization.
   token of a sparse bundle says which companion it needs.
 - `bitwarden-master-hash` writes the address in lower case, as the salt has it,
   and takes `--opt legacy` for data of old clients.
-- `pwsafe` reads databases of fewer than 360 bytes, of which John needs 72.
+- `pwsafe-v3` is merged into `pwsafe`, which writes the same database for
+  either tool, so it is detected without `--type`. Databases under 360 bytes
+  are read for John.
+- SAP PSE version 4 files are refused, since they hold a MAC in place of the
+  encrypted PIN.
+- A SAM hive is detected with a SYSTEM hive of any size.
 - `sqlcipher` takes `--opt preset`, `type` and `iterations`, and
   `diskcryptor` an `--opt offset`. Companion files may have a byte order mark
   or be UTF-16, and a wrong value is reported as such.
@@ -656,9 +662,9 @@ version is zero, a minor release may change the CLI or a serialization.
 - `office2016-sheetprotection` also reads the passwords of chart, macro and
   dialog sheets, of editable ranges, of the workbook structure and to modify
   the file, and a sheet it cannot read no longer hides the others.
-- `oldoffice` reads Access 2007 databases with RC4 encryption, 56-bit RC4,
-  presentations that were saved again and files that lost their last bytes, and
-  names Word 95 and Excel 95 files.
+- `oldoffice` reads Access 2007 databases with RC4 encryption, presentations
+  that were saved again and files that lost their last bytes, and names Word 95
+  and Excel 95 files.
 - `oldoffice` lines with both a second block and an RC4 key are parsed.
 - OpenDocument files of OpenOffice.org 1 to 3 are read, a member of at least
   1024 bytes is chosen, as the tools need, and OpenPGP and encrypted-package

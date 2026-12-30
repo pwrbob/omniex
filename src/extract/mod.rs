@@ -1157,7 +1157,6 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &pgpsda::PgpsdaExtractor,
     &pgpwde::PgpwdeExtractor,
     &pwsafe::PwsafeExtractor,
-    &pwsafe::PwsafeV3Extractor,
     &racf::RacfExtractor,
     &shadow::Apr1Extractor,
     &shadow::BcryptExtractor,

@@ -1,5 +1,6 @@
 //! FileVault 2 CoreStorage volume extraction.
 
+use std::collections::HashSet;
 use std::io;
 
 use base64::Engine;
@@ -339,6 +340,8 @@ fn is_power_of_two(value: u64) -> bool {
 }
 
 fn parse_user(xml: &str) -> Result<Vec<FileVault2>, ExtractError> {
+    // CoreStorage ends its plists, which are bare `<dict>` elements, with NUL.
+    let xml = xml.trim_end_matches('\0');
     let xml = xml.find("<plist").map_or(xml, |offset| &xml[offset..]);
     let document = super::parse_xml(xml)
         .map_err(|error| ExtractError::Invalid(format!("invalid CoreStorage plist: {error}")))?;
@@ -517,7 +520,10 @@ fn volume(
     let mut hashes = match parse_user(&xml) {
         Ok(found) => found,
         Err(ExtractError::Unsupported(_)) => Vec::new(),
-        Err(error) => return Err(error),
+        Err(error) => {
+            left_out.push(format!("a CoreStorage plist: {error}"));
+            Vec::new()
+        }
     };
 
     let total = encrypted_blocks
@@ -589,10 +595,19 @@ fn extract_all(artifact: &Artifact) -> Result<Vec<FileVault2>, ExtractError> {
     })?;
     let mut hashes = Vec::new();
     let mut left_out = Vec::new();
+    let mut known = HashSet::new();
     for offset in offsets {
+        // The last sector of a volume repeats the header, which names the
+        // volume by its UUID but does not lead to the metadata from there.
+        let uuid = read_exact(source, offset + 304, 16, "CoreStorage header").ok();
+        let repeated = uuid.as_ref().is_some_and(|uuid| known.contains(uuid));
         match volume(source, offset, &mut left_out) {
-            Ok(found) => hashes.extend(found),
+            Ok(found) => {
+                hashes.extend(found);
+                known.extend(uuid);
+            }
             Err(ExtractError::Unsupported(_)) => {}
+            Err(_) if repeated => {}
             Err(error) => left_out.push(format!("a CoreStorage volume: {error}")),
         }
     }

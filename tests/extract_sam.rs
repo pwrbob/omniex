@@ -130,3 +130,15 @@ fn exactly_one_extractor_is_registered_for_ntlm() {
         1
     );
 }
+
+#[test]
+fn a_system_hive_over_the_probe_budget_does_not_stop_detection() {
+    let mut system = std::fs::read(fixture("system.hive")).unwrap();
+    system.resize(12 << 20, 0);
+    let sam = artifact("sam.hive").with_member("SYSTEM", MemorySource::from(system));
+    assert!(matches!(
+        extract::select(extract::EXTRACTORS, &sam),
+        extract::Selection::Unique(found) if found.slug() == "ntlm"
+    ));
+    assert_eq!(rendered(&sam), expected());
+}

@@ -298,7 +298,6 @@ pub static REGISTRY: &[&HashTypeDescriptor] = &[
     &LuksV1::DESCRIPTOR,
     &LuksV2::DESCRIPTOR,
     &PwsafeV2::DESCRIPTOR,
-    &PwsafeV3::DESCRIPTOR,
     &OublietteBlowfish::DESCRIPTOR,
     &OublietteIdea::DESCRIPTOR,
     &IphonePasscode::DESCRIPTOR,

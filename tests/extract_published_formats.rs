@@ -1359,10 +1359,16 @@ fn word_protections_without_a_hash_are_named() {
     word95[0] = 0xdc;
     assert!(unsupported_reason(document(word95, Vec::new())).contains("XOR"));
 
+    let mut word95_plain = word_document(0);
+    word95_plain[0] = 0xdc;
+    assert!(unsupported_reason(document(word95_plain, Vec::new())).contains("not encrypted"));
     let rc4_56 = document(word_document(1), cryptoapi(56));
-    let found = run("oldoffice", &artifact(rc4_56.clone()), Tool::John).unwrap();
-    assert!(found[0].starts_with("$oldoffice$5*"), "{}", found[0]);
-    let mut cut = rc4_56;
+    assert!(unsupported_reason(rc4_56).contains("56-bit"));
+
+    let rc4_128 = document(word_document(1), cryptoapi(128));
+    let found = run("oldoffice", &artifact(rc4_128.clone()), Tool::John).unwrap();
+    assert!(found[0].starts_with("$oldoffice$4*"), "{}", found[0]);
+    let mut cut = rc4_128;
     cut.truncate(cut.len() - 100);
     assert_eq!(run("oldoffice", &artifact(cut), Tool::John).unwrap(), found);
 }
@@ -1411,19 +1417,28 @@ fn a_presentation_saved_again_keeps_its_encryption_record() {
 
 #[test]
 fn one_response_shared_by_many_messages_is_read_once() {
-    let message = ntlm_authenticate("alice", &[0x11; 64]);
+    // Copies of the header, each with another length of the user name, all
+    // point at the data behind the last of them.
+    let user = "u".repeat(50);
+    let message = ntlm_authenticate(&user, &[0x11; 64]);
+    let header = &message[..64];
     let mut frame = Vec::new();
-    for _ in 0..50 {
-        frame.extend(&message[..64]);
+    for copy in 0..50_u16 {
+        let mut header = header.to_vec();
+        header[36..38].copy_from_slice(&(2 * (copy + 1)).to_le_bytes());
+        for field in [12, 20, 28, 36] {
+            let offset = u32::from_le_bytes(header[field + 4..field + 8].try_into().unwrap());
+            let moved = offset + 64 * u32::from(49 - copy);
+            header[field + 4..field + 8].copy_from_slice(&moved.to_le_bytes());
+        }
+        frame.extend(header);
     }
     frame.extend(&message[64..]);
-    frame.extend([0; 4096]);
     let input = capture(&[
         tcp(1001, 445, true, 1, &ntlm_challenge([0x11; 8])),
         tcp(1001, 445, false, 1, &frame),
     ]);
-    let found = extract::by_slug("netntlmv2").unwrap().extract(&input);
-    assert!(found.unwrap().len() < 50);
+    assert_eq!(run("netntlmv2", &input, Tool::John).unwrap().len(), 1);
 }
 
 #[test]
@@ -1600,4 +1615,36 @@ fn a_large_bitwarden_file_is_a_candidate() {
             .iter()
             .any(|found| found.extractor.slug() == "bitwarden-master-hash")
     );
+}
+
+#[test]
+fn a_telegram_passcode_of_a_newer_scheme_is_named() {
+    let mut data = b"TDF$".to_vec();
+    data.extend(5_010_001_u32.to_le_bytes());
+    data.extend(32_u32.to_be_bytes());
+    data.extend([7; 32]);
+    data.extend(0_u32.to_be_bytes());
+    data.extend(48_u32.to_be_bytes());
+    data.extend([8; 48]);
+    data.extend(16_u32.to_be_bytes());
+    data.extend([0x4b44_3200_u32, 2, 1, 1].map(u32::to_be_bytes).concat());
+    data.extend([0; 16]);
+    assert!(unsupported_reason(data).contains("Argon2"));
+}
+
+#[test]
+fn the_second_header_of_a_core_storage_volume_is_no_volume() {
+    let mut data = fixture("filevault2/sample.img");
+    let header = data[..512].to_vec();
+    data.extend(header);
+    let input = artifact(data);
+    assert_eq!(run("filevault2", &input, Tool::Hashcat).unwrap().len(), 1);
+    assert_eq!(input.take_skipped(), Vec::<String>::new());
+}
+
+#[test]
+fn sap_pse_version_4_has_no_encrypted_pin() {
+    let data = fixture("sappse/encrypted-v4.pse");
+    let version_4 = replaced(&data, &[2, 2, 1, 0], &[2, 2, 0, 4]);
+    assert!(unsupported_reason(version_4).contains("version 4"));
 }

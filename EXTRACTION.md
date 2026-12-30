@@ -120,7 +120,7 @@ README badge counts checked lines in this file.
 - [x] LastPass vault (`lastpass`)
 - [x] LastPass CLI state (`lpcli`)
 - [x] Password Safe v2 (`pwsafe-v2`)
-- [x] Password Safe v3 (`pwsafe-v3`, `pwsafe`)
+- [x] Password Safe v3 (`pwsafe`)
 - [x] Legacy KDE KWallet files (`kwallet`)
 - [x] Salted KDE KWallet 4.13+ files with `.salt` sidecars (`kwallet`)
 - [x] Enpass databases (`enpass`)

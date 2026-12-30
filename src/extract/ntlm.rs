@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use pgp::crypto::hash::HashAlgorithm;
 
 use super::hashlist;
-use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, budget_exceeded};
 use crate::types::Ntlm;
 use crate::{HashType, HashValue};
 
@@ -878,13 +878,17 @@ impl Extractor for NtlmExtractor {
 
     fn probe(&self, artifact: &Artifact) -> Probe {
         let mut magic = [0; 4];
+        const EVIDENCE: &str = "SAM hive user records";
         let hive = artifact.primary().read_exact_at(0, &mut magic).is_ok() && magic == REGF;
         if hive {
             let Ok(data) = data(artifact) else {
                 return Probe::No;
             };
             return match sam_hashes(artifact, &data) {
-                Ok(_) => Probe::yes("SAM hive user records"),
+                Ok(_) => Probe::yes(EVIDENCE),
+                // A SYSTEM hive is larger than a probe may read. It is only
+                // opened once the accounts of the SAM hive were found.
+                Err(error) if budget_exceeded(&error) => Probe::yes(EVIDENCE),
                 Err(_) if artifact.member("SYSTEM").is_none() => {
                     match Hive::parse(&data).and_then(|hive| sam_account(&hive)) {
                         Ok(_) => Probe::maybe(NEEDS_SYSTEM),
