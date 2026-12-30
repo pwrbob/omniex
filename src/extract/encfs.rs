@@ -6,7 +6,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use roxmltree::{Document, Node};
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, parse_xml};
 use crate::types::{ENCFS_MAX_DATA, ENCFS_MAX_SALT, Encfs};
 use crate::{HashType, HashValue};
 
@@ -84,7 +84,7 @@ fn parse(artifact: &Artifact) -> Result<Encfs, ExtractError> {
     })?;
     let text = str::from_utf8(&data)
         .map_err(|_| ExtractError::Invalid("EncFS configuration is not UTF-8".to_owned()))?;
-    let document = Document::parse(text)
+    let document = parse_xml(text)
         .map_err(|error| ExtractError::Invalid(format!("invalid EncFS XML: {error}")))?;
     values(&document)
 }

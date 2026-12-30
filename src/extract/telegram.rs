@@ -10,6 +10,8 @@ const MAGIC: &[u8; 4] = b"TDF$";
 const SALT_SIZE: usize = 32;
 const KEY_SIZE: usize = 288;
 const RECORD_HEADER: usize = 4 + 4 + 4 + SALT_SIZE + 4 + KEY_SIZE;
+/// Telegram Desktop 2.1.14, the first version with the SHA-512 key derivation.
+const STRONG_KDF_VERSION: u32 = 2_001_014;
 const PROBE_WINDOW: u64 = 1 << 20;
 
 fn record_at(artifact: &Artifact, offset: u64) -> Option<Telegram> {
@@ -21,6 +23,13 @@ fn record_at(artifact: &Artifact, offset: u64) -> Option<Telegram> {
     if &header[..4] != MAGIC {
         return None;
     }
+
+    let app_version = u32::from_le_bytes([header[4], header[5], header[6], header[7]]);
+    let (version, iterations) = if app_version >= STRONG_KDF_VERSION {
+        (2, 100_000)
+    } else {
+        (1, 4000)
+    };
 
     let mut length = [0; 4];
     artifact
@@ -50,8 +59,8 @@ fn record_at(artifact: &Artifact, offset: u64) -> Option<Telegram> {
         .ok()?;
 
     Some(Telegram {
-        version: 1,
-        iterations: 4000,
+        version,
+        iterations,
         salt: salt.to_vec(),
         digest: key.to_vec(),
     })
