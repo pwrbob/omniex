@@ -1250,6 +1250,43 @@ pub fn by_slug(slug: &str) -> Option<&'static dyn Extractor> {
         .find(|extractor| extractor.slug() == slug)
 }
 
+/// Reports a failed read as `truncated`, unless the probe's read budget ended.
+pub(crate) fn read_failed(error: &io::Error, truncated: &str) -> ExtractError {
+    let message = error.to_string();
+    ExtractError::Invalid(if message.contains(BUDGET_EXCEEDED) {
+        message
+    } else {
+        truncated.to_owned()
+    })
+}
+
+/// Records an extractor recognizes but leaves out, counted by reason.
+#[derive(Default)]
+pub(crate) struct LeftOut(std::collections::BTreeMap<String, usize>);
+
+impl LeftOut {
+    /// Counts one record; `reason` follows the number in the message.
+    pub(crate) fn add(&mut self, reason: impl Into<String>) {
+        *self.0.entry(reason.into()).or_default() += 1;
+    }
+
+    /// Notes each reason on the artifact when hashes were found, and makes
+    /// the reasons the error when only such records were.
+    pub(crate) fn report(&self, artifact: &Artifact, found: bool) -> Result<(), ExtractError> {
+        let mut reasons = self
+            .0
+            .iter()
+            .map(|(reason, count)| format!("{count} {reason}"));
+        if found {
+            reasons.for_each(|reason| artifact.note_skipped(reason));
+        } else if !self.0.is_empty() {
+            let reasons = reasons.by_ref().collect::<Vec<_>>().join("; ");
+            return Err(ExtractError::Unsupported(format!("found only {reasons}")));
+        }
+        Ok(())
+    }
+}
+
 /// Fails if an extractor found only records longer than the tools read, and
 /// notes them on the artifact if it found others too.
 pub(crate) fn report_too_long(

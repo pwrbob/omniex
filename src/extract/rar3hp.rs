@@ -13,16 +13,12 @@ const MAIN_HEAD: u8 = 0x73;
 const HEADER_ENCRYPTED: u16 = 0x0080;
 const TRAILER: usize = 24;
 
-/// The marker is searched for in the first MiB, which covers
-/// self-extracting stubs.
-const MARKER_WINDOW: u64 = 1 << 20;
+/// The probe looks for an archive in the first MiB, which also covers most
+/// self-extracting stubs; extraction searches the whole file.
+const PROBE_WINDOW: u64 = 1 << 20;
 
-fn parse(source: &dyn ReadAt) -> Result<Rar3hp, ExtractError> {
-    let search = bounded::Prefix::new(source, MARKER_WINDOW);
-    let marker = bounded::find_all(&search, MARKER, "RAR3 archive")?
-        .first()
-        .copied()
-        .ok_or_else(|| ExtractError::Unsupported("no RAR3 marker block found".to_owned()))?;
+/// Checks that an archive with encrypted headers starts at `marker`.
+fn check_main_header(source: &dyn ReadAt, marker: u64) -> Result<(), ExtractError> {
     let header = source
         .read_vec(marker + MARKER.len() as u64, 7)
         .map_err(|_| ExtractError::Invalid("invalid RAR3 archive header".to_owned()))?;
@@ -35,6 +31,23 @@ fn parse(source: &dyn ReadAt) -> Result<Rar3hp, ExtractError> {
         return Err(ExtractError::Unsupported(
             "RAR3 archive does not use header encryption".to_owned(),
         ));
+    }
+    Ok(())
+}
+
+fn parse(source: &dyn ReadAt, window: u64) -> Result<Rar3hp, ExtractError> {
+    let search = bounded::Prefix::new(source, window.saturating_add(MARKER.len() as u64));
+    let mut failure = ExtractError::Unsupported("no RAR3 marker block found".to_owned());
+    let mut position = 0;
+    loop {
+        let Some(marker) = bounded::find_next(&search, position, MARKER, "RAR3 archive")? else {
+            return Err(failure);
+        };
+        match check_main_header(source, marker) {
+            Ok(()) => break,
+            Err(error) => failure = error,
+        }
+        position = marker + 1;
     }
     let len = source.len();
     if len < TRAILER as u64 {
@@ -61,7 +74,7 @@ impl Extractor for Rar3hpExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match parse(artifact.primary()) {
+        match parse(artifact.primary(), PROBE_WINDOW) {
             Ok(_) => Probe::yes("RAR3 encrypted header"),
             Err(_) => Probe::No,
         }
@@ -69,7 +82,7 @@ impl Extractor for Rar3hpExtractor {
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
         Ok(vec![
-            Box::new(parse(artifact.primary())?) as Box<dyn HashValue>
+            Box::new(parse(artifact.primary(), u64::MAX)?) as Box<dyn HashValue>
         ])
     }
 }

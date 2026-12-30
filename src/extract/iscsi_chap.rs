@@ -536,6 +536,11 @@ fn scan(artifact: &Artifact) -> Result<(BTreeSet<HashRecord>, bool), ExtractErro
     Ok((records, seen))
 }
 
+/// Whether this extractor finds a login, for `chap`, which reads the same ones.
+pub(crate) fn has_login(artifact: &Artifact) -> bool {
+    scan(artifact).is_ok_and(|(records, _)| !records.is_empty())
+}
+
 impl Extractor for IscsiChapExtractor {
     fn slug(&self) -> &'static str {
         IscsiChap::SLUG

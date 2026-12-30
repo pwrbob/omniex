@@ -18,7 +18,6 @@ const TOLERATED: &[&str] = &[
     "bitshares-v2/backup.bin",
     "blockchain-second/wallet.json",
     "dashlane/sample.aes",
-    "iscsi-chap/login.pcap",
     "jks-private-key/keystore.jks",
     "krb5db-old/dsinternals.txt",
     "krb5db-old/mimikatz.txt",

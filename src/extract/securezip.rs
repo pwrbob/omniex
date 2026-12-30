@@ -107,6 +107,8 @@ fn parse_entry(data: &[u8], start: usize) -> Option<Securezip> {
 /// header with at most a 16-byte IV, 256 random bytes and the verifier.
 const ENTRY_WINDOW: u64 = 30 + 2 * 65_535 + 1024 + 65_535;
 
+const PROBE_WINDOW: u64 = 1 << 20;
+
 fn entries(source: &dyn ReadAt) -> Result<Vec<Securezip>, ExtractError> {
     let mut hashes = Vec::new();
     for start in bounded::find_all(source, LOCAL_HEADER, "SecureZIP archive")? {
@@ -127,8 +129,9 @@ fn parse_at(source: &dyn ReadAt, start: u64) -> Option<Securezip> {
 }
 
 /// Whether a strongly encrypted entry exists, from bounded reads: the
-/// central directory names each entry's local header, and an archive whose
-/// directory is itself encrypted still starts with its first entry.
+/// central directory names each entry's local header. An archive whose
+/// directory is itself encrypted still starts with its first entry, which a
+/// self-extracting stub moves.
 fn probe_entry(source: &dyn ReadAt) -> Result<bool, ExtractError> {
     let io = |error: std::io::Error| {
         ExtractError::Invalid(format!("cannot read SecureZIP archive: {error}"))
@@ -145,7 +148,7 @@ fn probe_entry(source: &dyn ReadAt) -> Result<bool, ExtractError> {
             let flags = LittleEndian::read_u16(&header[8..10]);
             let lengths =
                 [28, 30, 32].map(|at| u64::from(LittleEndian::read_u16(&header[at..at + 2])));
-            let offset = u64::from(LittleEndian::read_u32(&header[42..46]));
+            let offset = u64::from(LittleEndian::read_u32(&header[42..46])) + directory.prefix;
             if flags & FLAG_ENCRYPTED != 0 && parse_at(source, offset).is_some() {
                 return Ok(true);
             }
@@ -153,9 +156,15 @@ fn probe_entry(source: &dyn ReadAt) -> Result<bool, ExtractError> {
         }
     }
     let mut magic = [0u8; 4];
-    Ok(source.read_exact_at(0, &mut magic).is_ok()
-        && magic == *LOCAL_HEADER
-        && parse_at(source, 0).is_some())
+    if source.read_exact_at(0, &mut magic).is_ok() && magic == *LOCAL_HEADER {
+        return Ok(parse_at(source, 0).is_some());
+    }
+    let search = bounded::Prefix::new(source, PROBE_WINDOW);
+    Ok(
+        bounded::find_all(&search, LOCAL_HEADER, "SecureZIP archive")?
+            .into_iter()
+            .any(|start| parse_at(source, start).is_some()),
+    )
 }
 
 impl Extractor for SecurezipExtractor {

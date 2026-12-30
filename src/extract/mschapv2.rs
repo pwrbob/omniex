@@ -3,28 +3,27 @@
 use std::collections::BTreeSet;
 
 use super::chap::ppp;
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe};
 use crate::types::Mschapv2;
 use crate::{HashType, HashValue};
 
 pub struct Mschapv2Extractor;
 
-fn values(artifact: &Artifact) -> Result<Vec<Mschapv2>, ExtractError> {
+fn values(artifact: &Artifact) -> Result<(Vec<Mschapv2>, LeftOut), ExtractError> {
     let mut records = BTreeSet::new();
+    let mut left_out = LeftOut::default();
     for exchange in ppp::exchanges(artifact)? {
         if exchange.challenge.len() != 16 || exchange.response.len() != 49 {
             continue;
         }
         if exchange.response[16..24] != [0; 8] {
-            return Err(ExtractError::Invalid(
-                "MSCHAPv2 response has a non-zero reserved field".to_owned(),
-            ));
+            left_out.add("MSCHAPv2 logins with a non-zero reserved field");
+            continue;
         }
         let (domain, username) = Mschapv2::split_account(&exchange.name);
         if username.len() > Mschapv2::MAX_USERNAME || exchange.name.contains([':', '\r', '\n']) {
-            return Err(ExtractError::Invalid(
-                "MSCHAPv2 user name cannot be written as a hash line".to_owned(),
-            ));
+            left_out.add("MSCHAPv2 logins whose user name cannot be written as a hash line");
+            continue;
         }
         let truncated = |_| ExtractError::Invalid("truncated MSCHAPv2 exchange".to_owned());
         records.insert((
@@ -35,7 +34,7 @@ fn values(artifact: &Artifact) -> Result<Vec<Mschapv2>, ExtractError> {
             exchange.response[..16].try_into().map_err(truncated)?,
         ));
     }
-    Ok(records
+    let values = records
         .into_iter()
         .map(
             |(domain, username, server_challenge, nt_response, peer_challenge)| Mschapv2 {
@@ -47,7 +46,8 @@ fn values(artifact: &Artifact) -> Result<Vec<Mschapv2>, ExtractError> {
                 challenge_hash: None,
             },
         )
-        .collect())
+        .collect();
+    Ok((values, left_out))
 }
 
 impl Extractor for Mschapv2Extractor {
@@ -71,7 +71,8 @@ impl Extractor for Mschapv2Extractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let values = values(artifact)?;
+        let (values, left_out) = values(artifact)?;
+        left_out.report(artifact, !values.is_empty())?;
         if values.is_empty() {
             return Err(ExtractError::Unsupported(
                 "no PPP MSCHAPv2 exchanges".to_owned(),

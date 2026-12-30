@@ -143,7 +143,7 @@ This file documents the extractors currently registered in
 - `dcc2` - DCC2 cached domain credential records.
 - `dpapi` - DPAPI master key records.
 - `windows-hello` - Windows Hello PIN and container records.
-- `bitlocker` - BitLocker FVE volume metadata and VMK material. Raw volumes, MBR/GPT partitions, VDI images, and unencrypted QCOW2 images are read through the shared container layer. Use `--opt deep` to scan for embedded volumes that are not at a partition start.
+- `bitlocker` - BitLocker FVE volume metadata and VMK material. Raw volumes, MBR partitions including logical ones, GPT partitions, VDI images, and unencrypted QCOW2 images without compressed clusters are read through the shared container layer. Use `--opt deep` to scan also for embedded volumes that are not at a partition start.
 - `veeam` - Veeam VBK backup metadata.
 - `apple-keychain` - macOS login keychains.
 - `apple-secure-notes` - Apple Secure Notes.
@@ -170,7 +170,7 @@ This file documents the extractors currently registered in
 - `krb4` - Kerberos 4 exchanges.
 - `netntlmv1`, `netntlmv2` - NTLMSSP NetNTLM exchanges.
 - `mschapv2`, `chap` - MSCHAPv2 and CHAP exchanges.
-- `iscsi-chap` - iSCSI CHAP exchanges.
+- `iscsi-chap` - iSCSI CHAP exchanges. `chap` extracts the same logins for John with `--type`.
 - `snmpv3` - SNMPv3 authenticated messages.
 - `radius` - RADIUS shared-secret exchanges.
 - `tacacs-plus` - TACACS+ exchanges.

@@ -322,7 +322,12 @@ impl Extractor for ChapExtractor {
                 let iscsi_match = iscsi
                     .iter()
                     .any(|found| value(found.id, &found.challenge, &found.response).is_some());
-                if ppp_match || iscsi_match {
+                if ppp_match {
+                    Probe::yes("CHAP challenge-response")
+                } else if iscsi_match && super::iscsi_chap::has_login(artifact) {
+                    // The same hash in the serialization hashcat reads.
+                    Probe::maybe("iSCSI CHAP login, which `iscsi-chap` extracts")
+                } else if iscsi_match {
                     Probe::yes("CHAP challenge-response")
                 } else {
                     Probe::No

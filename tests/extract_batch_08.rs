@@ -864,7 +864,7 @@ fn mschapv2_extractor_refuses_names_that_break_the_hash_line() {
         data[start + 4] = separator;
         assert!(matches!(
             extractor.extract(&Artifact::from_bytes("exchange.pcap", data)),
-            Err(ExtractError::Invalid(_))
+            Err(ExtractError::Unsupported(_))
         ));
     }
 }

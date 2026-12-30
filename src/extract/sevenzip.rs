@@ -32,9 +32,9 @@ const AES: &[u8] = &[0x06, 0xf1, 0x07, 0x01];
 /// The header lists names, sizes, attributes, and CRCs, so even archives
 /// with hundreds of thousands of entries stay well below this.
 const ENCODED_HEADER_LIMIT: u64 = 64 * 1024 * 1024;
-/// The signature is searched for in the first MiB, which covers
-/// self-extracting stubs.
-const SIGNATURE_WINDOW: u64 = 1 << 20;
+/// The probe looks for an archive in the first MiB, which also covers most
+/// self-extracting stubs; extraction searches the whole file.
+const PROBE_WINDOW: u64 = 1 << 20;
 /// Encrypted folders larger than this are emitted in 7z2john's truncated
 /// form when AES padding allows John's padding check.
 const MAX_INLINE: u64 = 64 * 1024 * 1024;
@@ -675,13 +675,11 @@ fn decode_encoded_header(
     }
 }
 
-fn archive_streams(source: &dyn ReadAt) -> Result<(StreamsInfo, usize), ExtractError> {
-    let search = bounded::Prefix::new(source, SIGNATURE_WINDOW + SIGNATURE.len() as u64);
-    let outer = bounded::find_all(&search, SIGNATURE, "7-Zip archive")?
-        .first()
-        .copied()
-        .ok_or_else(|| ExtractError::Unsupported("no 7-Zip signature found".to_owned()))?;
-    let outer = usize::try_from(outer).expect("signature within the file");
+fn archive_streams(
+    source: &dyn ReadAt,
+    signature: u64,
+) -> Result<(StreamsInfo, usize, u64), ExtractError> {
+    let outer = usize::try_from(signature).expect("signature within the file");
     if source.len() < outer as u64 + 32 {
         return Err(ExtractError::Unsupported(
             "truncated 7-Zip archive".to_owned(),
@@ -734,7 +732,7 @@ fn archive_streams(source: &dyn ReadAt) -> Result<(StreamsInfo, usize), ExtractE
             "7-Zip header has an unknown type".to_owned(),
         ));
     };
-    Ok((streams, outer + 32))
+    Ok((streams, outer + 32, (header_offset + header_size) as u64))
 }
 
 struct AesAttributes {
@@ -852,11 +850,53 @@ fn coder_fields(coders: &[Coder]) -> Option<CoderFields> {
 /// The AES-encrypted folders of the archive. The probe passes
 /// `with_data = false` and reads no ciphertext. Folders the tools cannot read
 /// are skipped with a reason, which is the error if no other folder is left.
+/// Reads every archive whose signature lies in the first `window` bytes. A
+/// self-extracting stub can hold the signature in its own code, so one that no
+/// archive follows is passed over.
 fn hashes(
     source: &dyn ReadAt,
+    window: u64,
     with_data: bool,
 ) -> Result<(Vec<SevenZip>, Vec<String>), ExtractError> {
-    let (streams, base) = archive_streams(source)?;
+    let search = bounded::Prefix::new(source, window.saturating_add(SIGNATURE.len() as u64));
+    let mut hashes = Vec::new();
+    let mut skipped = Vec::new();
+    let mut failure = None;
+    let mut position = 0;
+    let mut archives = 0;
+    while let Some(signature) = bounded::find_next(&search, position, SIGNATURE, "7-Zip archive")? {
+        match archive_hashes(source, signature, with_data) {
+            Ok((found, reasons, end)) => {
+                hashes.extend(found);
+                skipped.extend(reasons);
+                archives += 1;
+                position = end.max(signature + 1);
+            }
+            Err(error) => {
+                failure.get_or_insert(error);
+                position = signature + 1;
+            }
+        }
+    }
+    match failure {
+        Some(error) if hashes.is_empty() => Err(error),
+        None if archives == 0 => Err(ExtractError::Unsupported(
+            "no 7-Zip signature found".to_owned(),
+        )),
+        _ if hashes.is_empty() && !skipped.is_empty() => {
+            Err(ExtractError::Unsupported(skipped.swap_remove(0)))
+        }
+        _ => Ok((hashes, skipped)),
+    }
+}
+
+/// Reads the archive at a signature, and returns where it ends too.
+fn archive_hashes(
+    source: &dyn ReadAt,
+    signature: u64,
+    with_data: bool,
+) -> Result<(Vec<SevenZip>, Vec<String>, u64), ExtractError> {
+    let (streams, base, end) = archive_streams(source, signature)?;
     let pack = streams
         .pack
         .ok_or_else(|| ExtractError::Unsupported("7-Zip archive has no pack info".to_owned()))?;
@@ -984,10 +1024,7 @@ fn hashes(
         }
         hashes.push(hash);
     }
-    if hashes.is_empty() && !skipped.is_empty() {
-        return Err(ExtractError::Unsupported(skipped.swap_remove(0)));
-    }
-    Ok((hashes, skipped))
+    Ok((hashes, skipped, end))
 }
 
 impl Extractor for SevenZipExtractor {
@@ -996,14 +1033,14 @@ impl Extractor for SevenZipExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match hashes(artifact.primary(), false) {
+        match hashes(artifact.primary(), PROBE_WINDOW, false) {
             Ok((hashes, _)) if !hashes.is_empty() => Probe::yes("7-Zip AES coder"),
             _ => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let (hashes, skipped) = hashes(artifact.primary(), true)?;
+        let (hashes, skipped) = hashes(artifact.primary(), u64::MAX, true)?;
         for reason in skipped {
             artifact.note_skipped(format!("a folder: {reason}"));
         }

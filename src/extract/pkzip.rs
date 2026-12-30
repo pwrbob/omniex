@@ -18,6 +18,7 @@ const END_OF_CENTRAL: &[u8] = b"PK\x05\x06";
 const ZIP64_LOCATOR: &[u8] = b"PK\x06\x07";
 const ZIP64_LOCATOR_LENGTH: u64 = 20;
 const ZIP64_END_OF_CENTRAL: &[u8] = b"PK\x06\x06";
+const ZIP64_END_OF_CENTRAL_LENGTH: u64 = 56;
 
 const FLAG_ENCRYPTED: u16 = 0x0001;
 const FLAG_LOCAL_SIZE_UNKNOWN: u16 = 0x0008;
@@ -103,12 +104,18 @@ fn end_of_central_directory(source: &dyn ReadAt) -> io::Result<Option<u64>> {
 }
 
 pub(super) struct Directory {
+    /// Where the directory starts in the file.
     pub(super) offset: u64,
     size: u64,
     pub(super) entries: u64,
+    /// Bytes in front of the archive, such as a self-extracting stub, that
+    /// the offsets in the directory do not count.
+    pub(super) prefix: u64,
 }
 
-fn zip64_directory(source: &dyn ReadAt, eocd: u64) -> io::Result<Option<Directory>> {
+/// The zip64 end record and its position, which data in front of the archive
+/// moves from the recorded offset to right before the locator.
+fn zip64_directory(source: &dyn ReadAt, eocd: u64) -> io::Result<Option<(Directory, u64)>> {
     if eocd < ZIP64_LOCATOR_LENGTH {
         return Ok(None);
     }
@@ -118,20 +125,30 @@ fn zip64_directory(source: &dyn ReadAt, eocd: u64) -> io::Result<Option<Director
     if !header.starts_with(ZIP64_LOCATOR) {
         return Ok(None);
     }
-    let record = LittleEndian::read_u64(&header[8..16]);
-    if record >= source.len() {
-        return Ok(None);
+    let recorded = LittleEndian::read_u64(&header[8..16]);
+    for record in [
+        Some(recorded),
+        locator.checked_sub(ZIP64_END_OF_CENTRAL_LENGTH),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if record >= locator {
+            continue;
+        }
+        let mut end = [0u8; ZIP64_END_OF_CENTRAL_LENGTH as usize];
+        source.read_exact_at(record, &mut end)?;
+        if end.starts_with(ZIP64_END_OF_CENTRAL) {
+            let directory = Directory {
+                entries: LittleEndian::read_u64(&end[32..40]),
+                size: LittleEndian::read_u64(&end[40..48]),
+                offset: LittleEndian::read_u64(&end[48..56]),
+                prefix: 0,
+            };
+            return Ok(Some((directory, record)));
+        }
     }
-    let mut end = [0u8; 56];
-    source.read_exact_at(record, &mut end)?;
-    if !end.starts_with(ZIP64_END_OF_CENTRAL) {
-        return Ok(None);
-    }
-    Ok(Some(Directory {
-        entries: LittleEndian::read_u64(&end[32..40]),
-        size: LittleEndian::read_u64(&end[40..48]),
-        offset: LittleEndian::read_u64(&end[48..56]),
-    }))
+    Ok(None)
 }
 
 pub(super) fn central_directory(source: &dyn ReadAt) -> io::Result<Option<Directory>> {
@@ -147,34 +164,44 @@ pub(super) fn central_directory(source: &dyn ReadAt) -> io::Result<Option<Direct
     let size = u64::from(LittleEndian::read_u32(&header[12..16]));
     let offset = u64::from(LittleEndian::read_u32(&header[16..20]));
 
-    let directory = if entries == 0xffff || size == 0xffff_ffff || offset == 0xffff_ffff {
-        match zip64_directory(source, eocd)? {
-            Some(directory) => directory,
-            None => Directory {
-                offset,
-                size,
-                entries,
-            },
-        }
+    let plain = Directory {
+        offset,
+        size,
+        entries,
+        prefix: 0,
+    };
+    let (mut directory, end) = if entries == 0xffff || size == 0xffff_ffff || offset == 0xffff_ffff
+    {
+        zip64_directory(source, eocd)?.unwrap_or((plain, eocd))
     } else {
-        Directory {
-            offset,
-            size,
-            entries,
-        }
+        (plain, eocd)
     };
 
-    if directory.size > MAX_CENTRAL_DIRECTORY || directory.offset >= source.len() {
+    if directory.size > MAX_CENTRAL_DIRECTORY {
         return Ok(None);
     }
-    let mut signature = [0u8; 4];
-    if source
-        .read_exact_at(directory.offset, &mut signature)
-        .is_err()
-        || !signature.starts_with(CENTRAL_HEADER)
-    {
+    let starts_at = |offset: u64| -> io::Result<bool> {
+        if offset.saturating_add(4) > source.len() {
+            return Ok(false);
+        }
+        let mut signature = [0u8; 4];
+        source.read_exact_at(offset, &mut signature)?;
+        Ok(signature.starts_with(CENTRAL_HEADER))
+    };
+    if starts_at(directory.offset)? {
+        return Ok(Some(directory));
+    }
+    let Some(moved) = end
+        .checked_sub(directory.size)
+        .filter(|moved| *moved > directory.offset)
+    else {
+        return Ok(None);
+    };
+    if !starts_at(moved)? {
         return Ok(None);
     }
+    directory.prefix = moved - directory.offset;
+    directory.offset = moved;
     Ok(Some(directory))
 }
 
@@ -327,6 +354,7 @@ fn central_entries(source: &dyn ReadAt, directory: &Directory) -> io::Result<Vec
         if disk != 0 || !supported(version, flags, cmptype) {
             continue;
         }
+        offset = offset.saturating_add(directory.prefix);
         let Ok(entry) = entry(
             source,
             RawEntry {

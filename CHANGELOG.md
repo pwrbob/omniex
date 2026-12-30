@@ -474,6 +474,19 @@ version is zero, a minor release may change the CLI or a serialization.
   `aes256-ecb-nokdf`; the line does not state the key size.
 - LastPass vault extraction accepts an encrypted username of more than one AES
   block, which is any of 16 characters or more.
+- Archives and disk images that 0.2.4 read, and more of them, are extracted:
+  - RAR5, header-encrypted RAR3 and 7-Zip archives after the first MiB of a
+    file, and encrypted ZIP files with data in front, are found.
+  - BitLocker volumes with the standard GUID are found without `--opt deep`,
+    which now adds to the volumes at partition starts. Logical partitions and
+    the last key protector are read.
+  - VDI images with zero blocks or extra data per block, and QCOW2 images with
+    many tables or zero clusters. QCOW2 images with compressed clusters, an
+    external data file or extended L2 entries are refused with that reason.
+  - A damaged WinZip AES entry or one over 64 MiB no longer hides the others.
+- iSCSI CHAP logins are detected as `iscsi-chap` only, for every challenge
+  length; `--type chap` still extracts them for John.
+- An MSCHAPv2 login that no hash line can hold no longer hides the others.
 
 ## [0.2.4] - 2026-12-14
 

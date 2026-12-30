@@ -3,7 +3,7 @@
 use byteorder::{ByteOrder, LittleEndian};
 
 use super::pkzip::{at, central_directory, descriptor_sizes, find, zip64_extra};
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, ReadAt};
 use crate::types::WinZip;
 use crate::{HashType, HashValue};
 
@@ -53,19 +53,20 @@ fn aes_strength(extra: &[u8]) -> Option<u8> {
 
 struct Entry {
     strength: u8,
-    data_start: u64,
+    /// `None` when no local header is at the recorded offset.
+    data_start: Option<u64>,
     cmp_len: u64,
 }
 
 /// Reads the local header at `offset`, giving where the entry data starts.
-fn local_data_start(source: &dyn ReadAt, offset: u64) -> Result<u64, ExtractError> {
-    let header = at(source, offset, 30).map_err(io)?;
+fn local_data_start(source: &dyn ReadAt, offset: u64) -> Option<u64> {
+    let header = at(source, offset, 30).ok()?;
     if !header.starts_with(LOCAL_HEADER) {
-        return Err(invalid("no WinZip local header at the recorded offset"));
+        return None;
     }
     let name_len = u64::from(LittleEndian::read_u16(&header[26..28]));
     let extra_len = u64::from(LittleEndian::read_u16(&header[28..30]));
-    Ok(offset + 30 + name_len + extra_len)
+    Some(offset + 30 + name_len + extra_len)
 }
 
 /// AES entries listed in the central directory, which holds their real
@@ -112,7 +113,7 @@ fn central_entries(source: &dyn ReadAt) -> Result<Option<Vec<Entry>>, ExtractErr
         }
         entries.push(Entry {
             strength,
-            data_start: local_data_start(source, offset)?,
+            data_start: local_data_start(source, offset.saturating_add(directory.prefix)),
             cmp_len,
         });
     }
@@ -163,32 +164,25 @@ fn scanned_entries(source: &dyn ReadAt) -> Result<Vec<Entry>, ExtractError> {
         search = data_start.saturating_add(cmp_len).max(search);
         entries.push(Entry {
             strength,
-            data_start,
+            data_start: Some(data_start),
             cmp_len,
         });
     }
     Ok(entries)
 }
 
-fn hash(source: &dyn ReadAt, entry: &Entry) -> Result<WinZip, ExtractError> {
+fn hash(source: &dyn ReadAt, entry: &Entry) -> Result<WinZip, String> {
+    let damaged = || "damaged WinZip AES entries".to_owned();
+    let data_start = entry.data_start.ok_or_else(damaged)?;
     let salt_len = 4 + 4 * u64::from(entry.strength);
     let overhead = salt_len + VERIFY_LEN + MAC_LEN;
-    if entry.cmp_len < overhead {
-        return Err(invalid("WinZip AES entry is too short"));
-    }
-    let data_len = entry.cmp_len - overhead;
+    let data_len = entry.cmp_len.checked_sub(overhead).ok_or_else(damaged)?;
     if data_len > MAX_DATA {
-        return Err(ExtractError::Unsupported(format!(
-            "WinZip AES entry holds {data_len} bytes, above the {MAX_DATA}-byte limit"
-        )));
+        return Err(format!(
+            "WinZip AES entries above the {MAX_DATA}-byte limit"
+        ));
     }
-    if entry.data_start.saturating_add(entry.cmp_len) > source.len() {
-        return Err(invalid("truncated WinZip AES entry"));
-    }
-    let read = |offset: u64, len: u64| {
-        at(source, entry.data_start + offset, len)
-            .map_err(|_| invalid("truncated WinZip AES entry"))
-    };
+    let read = |offset: u64, len: u64| at(source, data_start + offset, len).map_err(|_| damaged());
     let salt = read(0, salt_len)?;
     let verify = read(salt_len, VERIFY_LEN)?;
     let ciphertext = read(salt_len + VERIFY_LEN, data_len)?;
@@ -196,13 +190,9 @@ fn hash(source: &dyn ReadAt, entry: &Entry) -> Result<WinZip, ExtractError> {
     Ok(WinZip {
         strength: entry.strength,
         salt,
-        verifier: verify
-            .try_into()
-            .map_err(|_| invalid("truncated WinZip AES verifier"))?,
+        verifier: verify.try_into().map_err(|_| damaged())?,
         data: ciphertext,
-        mac: checksum
-            .try_into()
-            .map_err(|_| invalid("truncated WinZip AES checksum"))?,
+        mac: checksum.try_into().map_err(|_| damaged())?,
     })
 }
 
@@ -227,13 +217,6 @@ fn probe_entries(source: &dyn ReadAt) -> Result<Vec<Entry>, ExtractError> {
     scanned_entries(source)
 }
 
-fn hashes(source: &dyn ReadAt) -> Result<Vec<WinZip>, ExtractError> {
-    entries(source)?
-        .iter()
-        .map(|entry| hash(source, entry))
-        .collect()
-}
-
 impl Extractor for WinZipExtractor {
     fn slug(&self) -> &'static str {
         WinZip::SLUG
@@ -249,7 +232,16 @@ impl Extractor for WinZipExtractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let hashes = hashes(artifact.primary())?;
+        let source = artifact.primary();
+        let mut hashes = Vec::new();
+        let mut left_out = LeftOut::default();
+        for entry in entries(source)? {
+            match hash(source, &entry) {
+                Ok(hash) => hashes.push(hash),
+                Err(reason) => left_out.add(reason),
+            }
+        }
+        left_out.report(artifact, !hashes.is_empty())?;
         if hashes.is_empty() {
             return Err(ExtractError::Unsupported(
                 "no WinZip AES entries found".to_owned(),

@@ -165,9 +165,9 @@ fn extra_record(extra: &[u8]) -> Result<Option<Rar5>, ExtractError> {
     Ok(None)
 }
 
-/// The signature is searched for in the first MiB, which covers
-/// self-extracting stubs.
-const SIGNATURE_WINDOW: u64 = 1 << 20;
+/// The probe looks for an archive in the first MiB, which also covers most
+/// self-extracting stubs; extraction searches the whole file.
+const PROBE_WINDOW: u64 = 1 << 20;
 /// RAR5 limits a block header to 2 MiB.
 const MAX_HEADER: u64 = 2 * 1024 * 1024;
 
@@ -177,14 +177,40 @@ fn read(source: &dyn ReadAt, offset: usize, len: usize) -> Result<Vec<u8>, Extra
         .map_err(|_| ExtractError::Invalid("truncated RAR5 header".to_owned()))
 }
 
-/// Walks the block headers after the first signature, reading each header
-/// on its own so file data is skipped rather than read.
-fn hashes(source: &dyn ReadAt) -> Result<Vec<Rar5>, ExtractError> {
-    let search = bounded::Prefix::new(source, SIGNATURE_WINDOW + SIGNATURE.len() as u64);
-    let signature = bounded::find_all(&search, SIGNATURE, "RAR5 archive")?
-        .first()
-        .copied()
-        .ok_or_else(|| ExtractError::Unsupported("no RAR5 signature found".to_owned()))?;
+/// Reads every archive whose signature lies in the first `window` bytes. A
+/// self-extracting stub can hold the signature in its own code, so one that no
+/// archive follows is passed over.
+fn hashes(source: &dyn ReadAt, window: u64) -> Result<Vec<Rar5>, ExtractError> {
+    let search = bounded::Prefix::new(source, window.saturating_add(SIGNATURE.len() as u64));
+    let mut hashes = Vec::new();
+    let mut failure = None;
+    let mut position = 0;
+    let mut archives = 0;
+    while let Some(signature) = bounded::find_next(&search, position, SIGNATURE, "RAR5 archive")? {
+        position = signature + 1;
+        match archive_hashes(source, signature) {
+            Ok((found, end)) => {
+                hashes.extend(found);
+                archives += 1;
+                position = position.max(end);
+            }
+            Err(error) => {
+                failure.get_or_insert(error);
+            }
+        }
+    }
+    match failure {
+        Some(error) if hashes.is_empty() => Err(error),
+        None if archives == 0 => Err(ExtractError::Unsupported(
+            "no RAR5 signature found".to_owned(),
+        )),
+        _ => Ok(hashes),
+    }
+}
+
+/// Walks the block headers after a signature, reading each header on its own
+/// so file data is skipped rather than read. Returns where the walk ended too.
+fn archive_hashes(source: &dyn ReadAt, signature: u64) -> Result<(Vec<Rar5>, u64), ExtractError> {
     let len = usize::try_from(source.len())
         .map_err(|_| ExtractError::Unsupported("RAR5 archive is too large".to_owned()))?;
     let mut position =
@@ -274,7 +300,7 @@ fn hashes(source: &dyn ReadAt) -> Result<Vec<Rar5>, ExtractError> {
         }
         position = next;
     }
-    Ok(hashes)
+    Ok((hashes, position as u64))
 }
 
 fn header_start_next(
@@ -301,14 +327,14 @@ impl Extractor for Rar5Extractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match hashes(artifact.primary()) {
+        match hashes(artifact.primary(), PROBE_WINDOW) {
             Ok(hashes) if !hashes.is_empty() => Probe::yes("RAR5 encrypted header or file"),
             _ => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let hashes = hashes(artifact.primary())?;
+        let hashes = hashes(artifact.primary(), u64::MAX)?;
         if hashes.is_empty() {
             return Err(ExtractError::Unsupported(
                 "no encrypted RAR5 records found".to_owned(),
