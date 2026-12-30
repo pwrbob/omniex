@@ -149,9 +149,11 @@ fn utf16_text(field: &[u8]) -> Option<String> {
     (text.len() >= 8).then_some(text)
 }
 
+/// The pairs Windows writes: 3DES goes with `CALG_HMAC`, which stands for
+/// HMAC-SHA1.
 fn algorithms(hash: u32, cipher: u32) -> Option<(u8, &'static str, &'static str)> {
     match (hash, cipher) {
-        (0x8004, 0x6603) => Some((1, "sha1", "des3")),
+        (0x8009, 0x6603) => Some((1, "sha1", "des3")),
         (0x800e, 0x6610) => Some((2, "sha512", "aes256")),
         _ => None,
     }
@@ -193,10 +195,6 @@ fn masterkey_file_at(data: &[u8], start: usize) -> Option<MasterKeyFile> {
     }
     utf16_text(&header[12..84])?;
     if header[84..92].iter().any(|byte| *byte != 0) {
-        return None;
-    }
-    let policy = u32_le(header, 92)?;
-    if policy == 0 || policy > 3 {
         return None;
     }
 

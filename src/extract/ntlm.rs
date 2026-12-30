@@ -14,7 +14,7 @@ const HBIN_HEADER: usize = 0x20;
 const NIL: u32 = 0xffff_ffff;
 const NT_HASH_OFFSET: usize = 0xa8;
 const NT_HASH_LENGTH: usize = 0xac;
-const USER_DATA_START: usize = 0xcc;
+const USER_DATA: usize = 0xcc;
 const QWERTY: &[u8] = b"!@#$%^&*()qwertyUIOPAzxcvbnmQQQQQQQQQQQQ)(*@&%\0";
 const DIGITS: &[u8] = b"0123456789012345678901234567890123456789\0";
 const NTPASSWORD: &[u8] = b"NTPASSWORD\0";
@@ -41,10 +41,10 @@ fn u32_at(data: &[u8], offset: usize) -> Result<u32, ExtractError> {
     Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 }
 
-fn decode_ascii(bytes: &[u8]) -> Result<String, ExtractError> {
-    std::str::from_utf8(bytes)
-        .map(str::to_owned)
-        .map_err(|_| invalid("registry name is not ASCII"))
+/// Decodes a compressed registry name, which holds the low byte of each
+/// UTF-16 unit.
+fn decode_latin1(bytes: &[u8]) -> String {
+    bytes.iter().copied().map(char::from).collect()
 }
 
 fn decode_utf16(bytes: &[u8]) -> Result<String, ExtractError> {
@@ -86,12 +86,12 @@ impl<'a> Hive<'a> {
         if data.len() < HIVE_BINS_START || &data[..4] != REGF {
             return Err(unsupported("not a registry hive"));
         }
-        let major = u32_at(data, 0x10)?;
+        let major = u32_at(data, 0x14)?;
         if major != 1 {
             return Err(invalid("unsupported registry hive version"));
         }
-        let root = u32_at(data, 0x20)?;
-        let bins_size = u32_at(data, 0x24)? as usize;
+        let root = u32_at(data, 0x24)?;
+        let bins_size = u32_at(data, 0x28)? as usize;
         if root == NIL || bins_size == 0 {
             return Err(invalid("registry hive has no root cell or hive bins"));
         }
@@ -122,10 +122,7 @@ impl<'a> Hive<'a> {
         }
 
         let hive = Self { data, bins, root };
-        let root_key = hive.key(root)?;
-        if root_key.name.is_empty() {
-            return Err(invalid("registry hive root key has no name"));
-        }
+        hive.key(root)?;
         Ok(hive)
     }
 
@@ -169,7 +166,7 @@ impl<'a> Hive<'a> {
             .get(0x4c..0x4c + name_length)
             .ok_or_else(|| invalid("truncated registry key name"))?;
         let name = if flags & 0x20 != 0 {
-            decode_ascii(name)?
+            decode_latin1(name)
         } else {
             decode_utf16(name)?
         };
@@ -286,7 +283,7 @@ impl<'a> Hive<'a> {
             .get(0x14..0x14 + name_length)
             .ok_or_else(|| invalid("truncated registry value name"))?;
         let name = if flags & 0x01 != 0 {
-            decode_ascii(name)?
+            decode_latin1(name)
         } else {
             decode_utf16(name)?
         };
@@ -485,17 +482,13 @@ fn des_decrypt(key: [u8; 8], block: [u8; 8]) -> [u8; 8] {
     permute(preoutput, &FP, 64).to_be_bytes()
 }
 
+/// Spreads 56 bits over the high seven bits of eight bytes; DES ignores the
+/// low bit of each key byte.
 fn transform_key(key: &[u8; 7]) -> [u8; 8] {
-    [
-        key[0] >> 1,
-        ((key[0] & 0x01) << 6) | (key[1] >> 2),
-        ((key[1] & 0x03) << 5) | (key[2] >> 3),
-        ((key[2] & 0x07) << 4) | (key[3] >> 4),
-        ((key[3] & 0x0f) << 3) | (key[4] >> 5),
-        ((key[4] & 0x1f) << 2) | (key[5] >> 6),
-        ((key[5] & 0x3f) << 1) | (key[6] >> 7),
-        key[6] & 0x7f,
-    ]
+    let bits = key
+        .iter()
+        .fold(0u64, |bits, byte| (bits << 8) | u64::from(*byte));
+    std::array::from_fn(|index| ((bits >> (49 - 7 * index)) as u8 & 0x7f) << 1)
 }
 
 fn rid_des_keys(rid: u32) -> ([u8; 8], [u8; 8]) {
@@ -694,51 +687,33 @@ fn hashed_boot_key(f: &[u8], boot_key: &[u8; 16]) -> Result<[u8; 16], ExtractErr
     }
 }
 
-fn decrypt_old_hash(
-    rid: u32,
-    encrypted: &[u8],
-    hashed_boot_key: &[u8; 16],
-) -> Result<[u8; 16], ExtractError> {
-    if encrypted.len() < 16 {
-        return Err(invalid("truncated SAM hash value"));
-    }
+/// Removes the DES layer that both hash styles put around the NT hash, with two
+/// keys made from the RID.
+fn remove_rid_des(rid: u32, encrypted: &[u8; 16]) -> [u8; 16] {
     let (key1, key2) = rid_des_keys(rid);
-    let rc4_key = md5(&[hashed_boot_key, &rid.to_le_bytes(), NTPASSWORD])?;
-    let intermediate = rc4(&rc4_key, &encrypted[..16]);
-    let mut block1 = [0u8; 8];
-    block1.copy_from_slice(&intermediate[..8]);
-    let mut block2 = [0u8; 8];
-    block2.copy_from_slice(&intermediate[8..16]);
     let mut hash = [0u8; 16];
-    hash[..8].copy_from_slice(&des_decrypt(key1, block1));
-    hash[8..].copy_from_slice(&des_decrypt(key2, block2));
-    Ok(hash)
+    for (key, range) in [(key1, 0..8), (key2, 8..16)] {
+        let mut block = [0u8; 8];
+        block.copy_from_slice(&encrypted[range.clone()]);
+        hash[range].copy_from_slice(&des_decrypt(key, block));
+    }
+    hash
 }
 
-fn decrypt_new_hash(
-    encrypted: &[u8],
-    hashed_boot_key: &[u8; 16],
-) -> Result<[u8; 16], ExtractError> {
-    if encrypted.len() < 24 + 16 {
-        return Err(invalid("truncated SAM AES hash value"));
-    }
-    let salt: [u8; 16] = encrypted[8..24].try_into().unwrap();
-    let ciphertext = &encrypted[24..];
-    let decrypted = aes128_cbc_decrypt(hashed_boot_key, &salt, ciphertext)?;
-    if decrypted.len() < 16 {
-        return Err(invalid("SAM AES hash value is too short"));
-    }
-    let mut hash = [0u8; 16];
-    hash.copy_from_slice(&decrypted[..16]);
-    Ok(hash)
+fn first_block(data: &[u8]) -> Result<[u8; 16], ExtractError> {
+    data.first_chunk()
+        .copied()
+        .ok_or_else(|| invalid("truncated SAM hash value"))
 }
 
+/// Decrypts the NT hash in a user's V value, or returns `None` for a user
+/// without a password, whose record ends after its header.
 fn user_hash(
     v: &[u8],
     rid: u32,
     hashed_boot_key: &[u8; 16],
 ) -> Result<Option<[u8; 16]>, ExtractError> {
-    if v.len() < NT_HASH_LENGTH + 4 {
+    if v.len() < USER_DATA {
         return Err(invalid("SAM user V value is too short"));
     }
     let offset = u32_at(v, NT_HASH_OFFSET)? as usize;
@@ -746,22 +721,27 @@ fn user_hash(
     if length == 0 {
         return Ok(None);
     }
-    if offset < USER_DATA_START || offset + length > v.len() {
-        return Err(invalid("SAM user V hash offset is outside the record"));
-    }
-    let encrypted = &v[offset..offset + length];
-    let revision = u16_at(encrypted, 2)?;
-    let hash = match revision {
-        1 => {
-            let hash = encrypted
-                .get(4..20)
-                .ok_or_else(|| invalid("truncated SAM hash value"))?;
-            decrypt_old_hash(rid, hash, hashed_boot_key)?
-        }
-        2 | 3 => decrypt_new_hash(encrypted, hashed_boot_key)?,
+    let encrypted = v[USER_DATA..]
+        .get(offset..)
+        .and_then(|data| data.get(..length))
+        .ok_or_else(|| invalid("SAM user V hash offset is outside the record"))?;
+    let (header, revision) = match u16_at(encrypted, 2)? {
+        1 => (4, 1),
+        revision @ (2 | 3) => (24, revision),
         _ => return Err(invalid("unknown SAM hash revision")),
     };
-    Ok(Some(hash))
+    if length <= header {
+        return Ok(None);
+    }
+    let body = &encrypted[header..];
+    let encrypted = if revision == 1 {
+        let rc4_key = md5(&[hashed_boot_key, &rid.to_le_bytes(), NTPASSWORD])?;
+        first_block(&rc4(&rc4_key, &first_block(body)?))?
+    } else {
+        let salt = first_block(&encrypted[8..])?;
+        first_block(&aes128_cbc_decrypt(hashed_boot_key, &salt, body)?)?
+    };
+    Ok(Some(remove_rid_des(rid, &encrypted)))
 }
 
 fn value<'a>(values: &'a [Value], name: &str) -> Option<&'a [u8]> {
@@ -779,74 +759,84 @@ fn parse_rid(name: &str) -> Option<u32> {
     }
 }
 
-fn account_boot_key(hive: &Hive<'_>, account: &Key) -> Result<[u8; 16], ExtractError> {
+const NEEDS_SYSTEM: &str =
+    "the SAM hive needs the boot key of its SYSTEM hive; pass `--companion SYSTEM=PATH`";
+
+/// Reads the boot key from the class names of four keys under `Control\Lsa`.
+fn system_boot_key(artifact: &Artifact) -> Result<[u8; 16], ExtractError> {
+    let source = artifact
+        .member("SYSTEM")
+        .ok_or_else(|| unsupported(NEEDS_SYSTEM))?;
+    let data = source
+        .read_all()
+        .map_err(|error| invalid(format!("cannot read the SYSTEM hive: {error}")))?;
+    let hive = Hive::parse(&data)?;
+    let root = hive.key(hive.root)?;
+    let select = hive
+        .find_child(&root, "Select")?
+        .ok_or_else(|| unsupported("SYSTEM hive has no Select key"))?;
+    let current = value(&hive.values(&select)?, "Current")
+        .and_then(|data| data.first_chunk().copied())
+        .map(u32::from_le_bytes)
+        .ok_or_else(|| invalid("SYSTEM hive does not name its current control set"))?;
+    let control_set = format!("ControlSet{current:03}");
+    let lsa = hive
+        .find_path(root, &[control_set.as_str(), "Control", "Lsa"])?
+        .ok_or_else(|| unsupported(format!("SYSTEM hive has no {control_set}\\Control\\Lsa")))?;
     let mut classes = Vec::with_capacity(4);
     for name in ["JD", "Skew1", "GBG", "Data"] {
         let key = hive
-            .find_child(account, name)?
-            .ok_or_else(|| unsupported(format!("SAM hive has no {name} class key")))?;
+            .find_child(&lsa, name)?
+            .ok_or_else(|| unsupported(format!("SYSTEM hive has no {name} class key")))?;
         classes.push(hive.class_name(&key)?);
     }
     boot_key(&classes)
 }
 
-fn system_boot_key(artifact: &Artifact) -> Option<Result<[u8; 16], ExtractError>> {
-    let source = artifact.member("SYSTEM")?;
-    let data = source.read_all().ok()?;
-    let hive = Hive::parse(&data).ok()?;
-    let root = hive.key(hive.root).ok()?;
-    let select = hive.find_child(&root, "Select").ok()??;
-    let values = hive.values(&select).ok()?;
-    let current = value(&values, "Current")
-        .and_then(|data| data.get(..4))
-        .map(|bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))?;
-    let control_set = format!("ControlSet{current:03}");
-    let lsa = hive
-        .find_path(root, &[control_set.as_str(), "Control", "Lsa"])
-        .ok()??;
-    Some(account_boot_key(&hive, &lsa))
-}
-
-fn roam_key<'a>(hive: &'a Hive<'a>, root: Key) -> Result<Option<Key>, ExtractError> {
-    if root.name.eq_ignore_ascii_case("SAM") {
-        return Ok(Some(root));
-    }
-    hive.find_child(&root, "SAM")
+/// Finds `SAM\Domains\Account`. The root key of an old hive is itself named
+/// `SAM`, and its child `SAM` holds the accounts.
+fn sam_account(hive: &Hive<'_>) -> Result<Key, ExtractError> {
+    let root = hive.key(hive.root)?;
+    let sam = match hive.find_child(&root, "SAM")? {
+        Some(sam) => sam,
+        None if root.name.eq_ignore_ascii_case("SAM") => root,
+        None => return Err(unsupported("registry hive has no SAM key")),
+    };
+    hive.find_path(sam, &["Domains", "Account"])?
+        .ok_or_else(|| unsupported("SAM hive has no Domains\\Account key"))
 }
 
 fn sam_hashes(artifact: &Artifact, data: &[u8]) -> Result<Vec<Ntlm>, ExtractError> {
     let hive = Hive::parse(data)?;
-    let root = hive.key(hive.root)?;
-    let sam = roam_key(&hive, root)?.ok_or_else(|| unsupported("registry hive has no SAM key"))?;
-    let account = hive
-        .find_path(sam, &["Domains", "Account"])?
-        .ok_or_else(|| unsupported("SAM hive has no Domains\\Account key"))?;
+    let account = sam_account(&hive)?;
     let users = hive
         .find_child(&account, "Users")?
         .ok_or_else(|| unsupported("SAM account has no Users key"))?;
-
-    let boot_key = match account_boot_key(&hive, &account) {
-        Ok(key) => key,
-        Err(error) => match system_boot_key(artifact) {
-            Some(key) => key?,
-            None => return Err(error),
-        },
-    };
     let account_values = hive.values(&account)?;
     let f = value(&account_values, "F").ok_or_else(|| invalid("SAM account has no F value"))?;
-    let hashed_boot_key = hashed_boot_key(f, &boot_key)?;
+    let hashed_boot_key = hashed_boot_key(f, &system_boot_key(artifact)?)?;
 
+    let user_digest = |user: &Key, rid| {
+        let values = hive.values(user)?;
+        let v = value(&values, "V").ok_or_else(|| invalid("SAM user has no V value"))?;
+        user_hash(v, rid, &hashed_boot_key)
+    };
     let mut hashes = Vec::new();
     for offset in hive.subkeys(&users)? {
-        let user = hive.key(offset)?;
+        let user = match hive.key(offset) {
+            Ok(user) => user,
+            Err(error) => {
+                artifact.note_skipped(format!("a SAM user key: {error}"));
+                continue;
+            }
+        };
         let Some(rid) = parse_rid(&user.name) else {
             continue;
         };
-        let values = hive.values(&user)?;
-        let v = value(&values, "V")
-            .ok_or_else(|| invalid(format!("SAM user {} has no V value", user.name)))?;
-        if let Some(digest) = user_hash(v, rid, &hashed_boot_key)? {
-            hashes.push(Ntlm { digest });
+        match user_digest(&user, rid) {
+            Ok(Some(digest)) => hashes.push(Ntlm { digest }),
+            Ok(None) => {}
+            Err(error) => artifact.note_skipped(format!("SAM user with RID {rid}: {error}")),
         }
     }
     if hashes.is_empty() {
@@ -885,6 +875,12 @@ impl Extractor for NtlmExtractor {
         if data.starts_with(REGF) {
             return match sam_hashes(artifact, &data) {
                 Ok(_) => Probe::yes("SAM hive user records"),
+                Err(_) if artifact.member("SYSTEM").is_none() => {
+                    match Hive::parse(&data).and_then(|hive| sam_account(&hive)) {
+                        Ok(_) => Probe::maybe(NEEDS_SYSTEM),
+                        Err(_) => Probe::No,
+                    }
+                }
                 Err(_) => Probe::No,
             };
         }

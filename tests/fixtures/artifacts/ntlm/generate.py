@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Build the synthetic SAM registry fixtures used by the extraction tests."""
+"""Build the synthetic SAM and SYSTEM registry fixtures of the extraction tests.
+
+The layout follows impacket: winregistry.py (REG_REGF, REG_NK, REG_VK) for the
+hive and examples/secretsdump.py (DOMAIN_ACCOUNT_F, USER_ACCOUNT_V, SAM_HASH,
+SAM_HASH_AES, CryptoCommon.transformKey, LocalOperations.getBootKey) for the
+account data. The passwords are `password` and `Password1`.
+"""
 
 import hashlib
 import struct
@@ -102,13 +108,13 @@ class HiveBuilder:
         struct.pack_into("<I", base, 4, 1)
         struct.pack_into("<I", base, 8, 1)
         struct.pack_into("<Q", base, 0x0C, 0)
-        struct.pack_into("<I", base, 0x10, 1)
-        struct.pack_into("<I", base, 0x14, 3)
-        struct.pack_into("<I", base, 0x18, 0)
-        struct.pack_into("<I", base, 0x1C, 1)
-        struct.pack_into("<I", base, 0x20, root)
-        struct.pack_into("<I", base, 0x24, len(area))
-        struct.pack_into("<I", base, 0x28, 1)
+        struct.pack_into("<I", base, 0x14, 1)
+        struct.pack_into("<I", base, 0x18, 3)
+        struct.pack_into("<I", base, 0x1C, 0)
+        struct.pack_into("<I", base, 0x20, 1)
+        struct.pack_into("<I", base, 0x24, root)
+        struct.pack_into("<I", base, 0x28, len(area))
+        struct.pack_into("<I", base, 0x2C, 1)
         return bytes(base) + area
 
 
@@ -135,18 +141,8 @@ def des_encrypt(key, block):
 
 
 def transform_key(key):
-    return bytes(
-        [
-            key[0] >> 1,
-            ((key[0] & 0x01) << 6) | (key[1] >> 2),
-            ((key[1] & 0x03) << 5) | (key[2] >> 3),
-            ((key[2] & 0x07) << 4) | (key[3] >> 4),
-            ((key[3] & 0x0F) << 3) | (key[4] >> 5),
-            ((key[4] & 0x1F) << 2) | (key[5] >> 6),
-            ((key[5] & 0x3F) << 1) | (key[6] >> 7),
-            key[6] & 0x7F,
-        ]
-    )
+    bits = int.from_bytes(key, "big")
+    return bytes(((bits >> shift) & 0x7F) << 1 for shift in range(49, -1, -7))
 
 
 def rid_des_keys(rid):
@@ -171,21 +167,31 @@ def aes_encrypt(key, iv, plaintext):
     return cipher.update(plaintext) + cipher.finalize()
 
 
-def new_style_hash(plaintext, hashed_boot_key, salt):
-    encrypted = aes_encrypt(hashed_boot_key, salt, plaintext)
+def new_style_hash(rid, plaintext, hashed_boot_key, salt):
+    key1, key2 = rid_des_keys(rid)
+    inner = des_encrypt(key1, plaintext[:8]) + des_encrypt(key2, plaintext[8:])
+    encrypted = aes_encrypt(hashed_boot_key, salt, inner + bytes([16]) * 16)
     return struct.pack("<HHI", 0, 2, 24) + salt + encrypted
 
 
+V_DATA = 0xCC
+
+
 def v_record(encrypted_hash):
-    data = bytearray(0xCC)
-    struct.pack_into("<I", data, 0xA8, 0xCC)
+    """The V value: 17 entries of offset, length and reserved, then the data.
+
+    Offsets count from the start of the data.
+    """
+    name = "user".encode("utf-16le")
+    data = bytearray(V_DATA)
+    struct.pack_into("<II", data, 0x0C, 0, len(name))
+    struct.pack_into("<I", data, 0xA8, len(name))
     struct.pack_into("<I", data, 0xAC, len(encrypted_hash))
-    data += encrypted_hash
-    return bytes(data)
+    return bytes(data) + name + encrypted_hash
 
 
 def f_value_aes(salt, data):
-    value = bytearray(0xA0)
+    value = bytearray(0xF0)
     struct.pack_into("<I", value, 0x68, 2)
     struct.pack_into("<I", value, 0x6C, 0x50)
     struct.pack_into("<I", value, 0x70, 0x10)
@@ -196,7 +202,7 @@ def f_value_aes(salt, data):
 
 
 def f_value(salt, key, checksum):
-    data = bytearray(0xA0)
+    data = bytearray(0xF0)
     struct.pack_into("<I", data, 0x68, 1)
     struct.pack_into("<I", data, 0x6C, 0x50)
     data[0x70:0x80] = salt
@@ -205,96 +211,81 @@ def f_value(salt, key, checksum):
     return bytes(data)
 
 
-def build_sam():
-    boot_key = bytes(range(0x11, 0x21))
-    scrambled = bytearray(16)
-    for index, source in enumerate(PERMUTATION):
-        scrambled[source] = boot_key[index]
-    classes = [scrambled[index : index + 4].hex().upper() for index in range(0, 16, 4)]
+BOOT_KEY = bytes(range(0x11, 0x21))
+PASSWORD = bytes.fromhex("8846f7eaee8fb117ad06bdd830b7586c")
+PASSWORD1 = bytes.fromhex("64f12cddaa88057e06a81b54e73b949b")
 
+
+def hive(f, records):
+    builder = HiveBuilder()
+    users = [
+        builder.key(f"{rid:08X}", values=[builder.value("V", v_record(record))])
+        for rid, record in records
+    ]
+    names = builder.key("Names")
+    users_key = builder.key("Users", subkeys=[*users, names])
+    account = builder.key("Account", subkeys=[users_key], values=[builder.value("F", f)])
+    domains = builder.key("Domains", subkeys=[account])
+    sam = builder.key("SAM", subkeys=[domains])
+    return builder.finish(builder.key("ROOT", subkeys=[sam]))
+
+
+def build_sam():
     hashed_boot_key = bytes(range(0x20, 0x30))
     salt = bytes(range(0x80, 0x90))
-    checksum = hashlib.md5(
-        hashed_boot_key + DIGITS + hashed_boot_key + QWERTY
-    ).digest()
-    rc4_key = hashlib.md5(salt + QWERTY + boot_key + DIGITS).digest()
+    checksum = hashlib.md5(hashed_boot_key + DIGITS + hashed_boot_key + QWERTY).digest()
+    rc4_key = hashlib.md5(salt + QWERTY + BOOT_KEY + DIGITS).digest()
     encrypted_key = rc4(rc4_key, hashed_boot_key + checksum)
-
-    builder = HiveBuilder()
-    users = []
-    expected = []
-    for rid, plaintext in [
-        (500, bytes.fromhex("aad3b435b51404ee0011223344556677")),
-        (1001, bytes.fromhex("0123456789abcdef8899aabbccddeeff")),
-    ]:
-        encrypted = old_style_hash(rid, plaintext, hashed_boot_key)
-        value = builder.value("V", v_record(encrypted))
-        users.append(builder.key(f"{rid:08X}", values=[value]))
-        expected.append(plaintext.hex())
-
-    names = builder.key("Names")
-    users_key = builder.key("Users", subkeys=[names, *users])
-
-    class_keys = [
-        builder.key(name, class_name=class_name)
-        for name, class_name in zip(["JD", "Skew1", "GBG", "Data"], classes)
-    ]
-    f = builder.value(
-        "F", f_value(salt, encrypted_key[:16], encrypted_key[16:])
+    return hive(
+        f_value(salt, encrypted_key[:16], encrypted_key[16:]),
+        [
+            (500, old_style_hash(500, PASSWORD, hashed_boot_key)),
+            (501, struct.pack("<HH", 1, 1)),
+            (1000, struct.pack("<HH", 1, 9) + bytes(16)),
+            (1001, old_style_hash(1001, PASSWORD1, hashed_boot_key)),
+        ],
     )
-    account = builder.key(
-        "Account", subkeys=[*class_keys, users_key], values=[f]
-    )
-    domains = builder.key("Domains", subkeys=[account])
-    root = builder.key("SAM", subkeys=[domains])
-    return builder.finish(root), expected
 
 
 def build_sam_aes():
-    boot_key = bytes(range(0x11, 0x21))
-    scrambled = bytearray(16)
-    for index, source in enumerate(PERMUTATION):
-        scrambled[source] = boot_key[index]
-    classes = [scrambled[index : index + 4].hex().upper() for index in range(0, 16, 4)]
-
     hashed_boot_key = bytes(range(0x40, 0x50))
     salt = bytes(range(0x40, 0x50))
-    expected = bytes.fromhex("fedcba98765432100123456789abcdef")
+    encrypted = aes_encrypt(BOOT_KEY, salt, hashed_boot_key + bytes([16]) * 16)
+    return hive(
+        f_value_aes(salt, encrypted),
+        [
+            (500, new_style_hash(500, PASSWORD, hashed_boot_key, salt)),
+            (501, struct.pack("<HHI", 1, 2, 24) + bytes(16)),
+            (1001, new_style_hash(1001, PASSWORD1, hashed_boot_key, salt)),
+        ],
+    )
 
+
+def build_system():
+    scrambled = bytearray(16)
+    for index, source in enumerate(PERMUTATION):
+        scrambled[source] = BOOT_KEY[index]
     builder = HiveBuilder()
-    encrypted = new_style_hash(expected, hashed_boot_key, salt)
-    value = builder.value("V", v_record(encrypted))
-    user = builder.key("000001F4", values=[value])
-    names = builder.key("Names")
-    users_key = builder.key("Users", subkeys=[names, user])
-
-    class_keys = [
-        builder.key(name, class_name=class_name)
-        for name, class_name in zip(["JD", "Skew1", "GBG", "Data"], classes)
-    ]
-    f = builder.value("F", f_value_aes(salt, aes_encrypt(boot_key, salt, hashed_boot_key)))
-    account = builder.key("Account", subkeys=[*class_keys, users_key], values=[f])
-    domains = builder.key("Domains", subkeys=[account])
-    root = builder.key("SAM", subkeys=[domains])
-    return builder.finish(root), expected.hex()
-
-
-def build_unrelated():
-    builder = HiveBuilder()
-    select = builder.key("Select")
-    root = builder.key("SYSTEM", subkeys=[select])
-    return builder.finish(root)
+    lsa = builder.key(
+        "Lsa",
+        subkeys=[
+            builder.key(name, class_name=scrambled[start : start + 4].hex())
+            for name, start in zip(["JD", "Skew1", "GBG", "Data"], range(0, 16, 4))
+        ],
+    )
+    control = builder.key("Control", subkeys=[lsa])
+    control_set = builder.key("ControlSet001", subkeys=[control])
+    current = builder.value("Current", struct.pack("<I", 1))
+    select = builder.key("Select", values=[current])
+    return builder.finish(builder.key("ROOT", subkeys=[control_set, select]))
 
 
 def main():
-    sam, expected = build_sam()
+    sam = build_sam()
     (HERE / "sam.hive").write_bytes(sam)
     (HERE / "truncated.hive").write_bytes(sam[: HBIN + 0x40])
-    (HERE / "unrelated.hive").write_bytes(build_unrelated())
-    (HERE / "expected.hash").write_text("\n".join(expected) + "\n")
-    aes_sam, aes_expected = build_sam_aes()
-    (HERE / "sam-aes.hive").write_bytes(aes_sam)
-    (HERE / "expected-aes.hash").write_text(aes_expected + "\n")
+    (HERE / "sam-aes.hive").write_bytes(build_sam_aes())
+    (HERE / "system.hive").write_bytes(build_system())
 
 
 if __name__ == "__main__":
