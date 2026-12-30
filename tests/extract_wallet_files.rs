@@ -441,6 +441,18 @@ fn metamask_vaults_are_found_in_every_place() {
     assert!(matches!(probe("metamask", &log), Probe::Yes(_)));
     assert_eq!(hashes("metamask", &log), expected);
 
+    // A long value is written in parts, with a record header in the middle.
+    let whole = leveldb_log(&[(b"data", state.as_bytes())]);
+    let (first, last) = whole[7..].split_at(state.len() / 2);
+    let mut parts = Vec::new();
+    for (kind, part) in [(2, first), (4, last)] {
+        parts.extend_from_slice(&[0; 4]);
+        parts.extend_from_slice(&(part.len() as u16).to_le_bytes());
+        parts.push(kind);
+        parts.extend_from_slice(part);
+    }
+    assert_eq!(hashes("metamask", &text(parts)), expected);
+
     let copied = text(format!(
         "some text \\\"vault\\\":{} and more",
         json!(inner.to_string())
