@@ -7,9 +7,9 @@ use base64::engine::general_purpose::STANDARD;
 use byteorder::{ByteOrder, LittleEndian};
 use roxmltree::Document;
 
-use omniex::extract::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt};
-use omniex::types::FileVault2;
-use omniex::{HashType, HashValue};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, found_or};
+use crate::types::FileVault2;
+use crate::{HashType, HashValue};
 
 pub struct FileVault2Extractor;
 
@@ -411,7 +411,11 @@ fn parse_integer(text: &str) -> Option<u32> {
     }
 }
 
-fn volume(source: &dyn ReadAt, offset: u64) -> Result<Vec<FileVault2>, ExtractError> {
+fn volume(
+    source: &dyn ReadAt,
+    offset: u64,
+    left_out: &mut Vec<String>,
+) -> Result<Vec<FileVault2>, ExtractError> {
     let header = read_exact(source, offset, HEADER_SIZE, "CoreStorage header")?;
     if &header[88..90] != b"CS" {
         return Err(ExtractError::Unsupported(
@@ -548,9 +552,8 @@ fn volume(source: &dyn ReadAt, offset: u64) -> Result<Vec<FileVault2>, ExtractEr
         let uncompressed = usize::try_from(integer(&plain, 64 + 44, 4)?)
             .map_err(|_| ExtractError::Invalid("CoreStorage plist is too large".to_owned()))?;
         if compressed != uncompressed {
-            return Err(ExtractError::Unsupported(
-                "compressed CoreStorage metadata plist is unsupported".to_owned(),
-            ));
+            left_out.push("a compressed CoreStorage plist, which is not read".to_owned());
+            continue;
         }
         let offset_in_block = usize::try_from(integer(&plain, 64 + 48, 4)?).map_err(|_| {
             ExtractError::Invalid("CoreStorage plist offset is too large".to_owned())
@@ -562,7 +565,12 @@ fn volume(source: &dyn ReadAt, offset: u64) -> Result<Vec<FileVault2>, ExtractEr
             .ok_or_else(|| ExtractError::Invalid("truncated CoreStorage plist".to_owned()))?;
         let xml = std::str::from_utf8(xml)
             .map_err(|_| ExtractError::Invalid("CoreStorage plist is not UTF-8".to_owned()))?;
-        hashes.extend(parse_user(xml)?);
+        match parse_user(xml) {
+            Ok(found) => hashes.extend(found),
+            // Only one of these blocks has to hold the users.
+            Err(ExtractError::Unsupported(_)) => {}
+            Err(error) => left_out.push(format!("a CoreStorage plist: {error}")),
+        }
     }
     Ok(hashes)
 }
@@ -573,19 +581,20 @@ fn extract_all(artifact: &Artifact) -> Result<Vec<FileVault2>, ExtractError> {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
     })?;
     let mut hashes = Vec::new();
+    let mut left_out = Vec::new();
     for offset in offsets {
-        match volume(source, offset) {
+        match volume(source, offset, &mut left_out) {
             Ok(found) => hashes.extend(found),
             Err(ExtractError::Unsupported(_)) => {}
-            Err(error) => return Err(error),
+            Err(error) => left_out.push(format!("a CoreStorage volume: {error}")),
         }
     }
-    if hashes.is_empty() {
-        return Err(ExtractError::Unsupported(
-            "no FileVault 2 encryption context found".to_owned(),
-        ));
-    }
-    Ok(hashes)
+    found_or(
+        artifact,
+        hashes,
+        left_out,
+        "no FileVault 2 encryption context found",
+    )
 }
 
 impl Extractor for FileVault2Extractor {
@@ -594,9 +603,9 @@ impl Extractor for FileVault2Extractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match volume(artifact.primary(), 0) {
-            Ok(_) => Probe::yes("CoreStorage encryption context"),
-            Err(_) => Probe::No,
+        match volume(artifact.primary(), 0, &mut Vec::new()) {
+            Ok(hashes) if !hashes.is_empty() => Probe::yes("CoreStorage encryption context"),
+            _ => Probe::No,
         }
     }
 

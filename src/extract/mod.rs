@@ -181,6 +181,12 @@ pub const IMPLICIT_COMPANION_LIMIT: u64 = 1 << 20;
 const IMPLICIT_COMPANIONS: [(&str, &str); 3] =
     [("salt", "salt"), ("keyfile", "keyfile"), ("key", "keyfile")];
 
+/// Files of an ENCDataVault that decide on the key derivation of the vault
+/// next to them.
+const VAULT_FILES: [&str; 2] = ["filesystem.dat", "index.dat"];
+const VAULT_COMPANIONS: [(&str, &str); 2] =
+    [("enckey.dat", "enckey"), ("keychain.dat", "keychain")];
+
 /// Sibling file considered as an implicit companion while opening an artifact.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanionNotice {
@@ -387,14 +393,34 @@ impl Artifact {
     /// Opens a file as an artifact and reports the siblings it considered.
     ///
     /// `<artifact>.salt`, `<artifact>.keyfile`, and `<artifact>.key` are
-    /// attached only when they are regular files, not symlinks, and no larger
+    /// attached, and next to the `filesystem.dat` or `index.dat` of an
+    /// ENCDataVault also `enckey.dat` and `keychain.dat`, only when they are
+    /// regular files, not symlinks, and no larger
     /// than [`IMPLICIT_COMPANION_LIMIT`]. Other siblings with those names are
     /// ignored and reported with a reason.
     pub fn open_file(path: &Path) -> io::Result<(Self, Vec<CompanionNotice>)> {
         let mut artifact = Self::new(path.display().to_string(), FileSource::open(path)?);
         let mut notices = Vec::new();
-        for (extension, role) in IMPLICIT_COMPANIONS {
-            let companion = path.with_extension(extension);
+        let mut companions: Vec<_> = IMPLICIT_COMPANIONS
+            .iter()
+            .map(|(extension, role)| (path.with_extension(extension), *role))
+            .collect();
+        let vault = path
+            .file_name()
+            .and_then(std::ffi::OsStr::to_str)
+            .is_some_and(|name| {
+                VAULT_FILES
+                    .iter()
+                    .any(|file| name.eq_ignore_ascii_case(file))
+            });
+        if vault {
+            companions.extend(
+                VAULT_COMPANIONS
+                    .iter()
+                    .map(|(file, role)| (path.with_file_name(file), *role)),
+            );
+        }
+        for (companion, role) in companions {
             if companion == path {
                 continue;
             }

@@ -2,25 +2,17 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use byteorder::{BigEndian, ByteOrder};
 use serde_json::Value;
 
-use omniex::extract::{Artifact, ExtractError, Extracted, Extractor, Probe};
-use omniex::types::LuksV2;
-use omniex::{HashType, HashValue};
+use super::luks_v1::{COMPANIONS, payload, probe, read, volumes};
+use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, ReadAt, found_or};
+use crate::types::LuksV2;
+use crate::{HashType, HashValue};
 
 pub struct LuksV2Extractor;
 
-const MAGIC: &[u8] = b"LUKS\xba\xbe";
 const JSON_OFFSET: u64 = 0x1000;
 const JSON_SIZE: usize = 32768;
-
-fn read(artifact: &Artifact, offset: u64, len: usize, what: &str) -> Result<Vec<u8>, ExtractError> {
-    artifact
-        .primary()
-        .read_vec(offset, len as u64)
-        .map_err(|error| ExtractError::Invalid(format!("cannot read {what}: {error}")))
-}
 
 fn number(value: &Value, name: &str) -> Result<u32, ExtractError> {
     let raw = value
@@ -50,9 +42,9 @@ fn object<'a>(value: &'a Value, name: &str) -> Result<&'a Value, ExtractError> {
 }
 
 fn keyslot(
-    artifact: &Artifact,
+    volume: &dyn ReadAt,
     slot: &Value,
-    first_sector: &[u8],
+    ciphertext: [u8; 512],
 ) -> Result<Option<LuksV2>, ExtractError> {
     if slot.get("type").and_then(Value::as_str) == Some("reencrypt") {
         return Ok(None);
@@ -83,7 +75,7 @@ fn keyslot(
         )));
     }
     let offset = u64::from(number(area, "offset")?);
-    let data = read(artifact, offset, af_len, "LUKS v2 keyslot data")?;
+    let data = read(volume, offset, af_len, "LUKS v2 keyslot data")?;
 
     let encryption = string(area, "encryption")?;
     let (cipher, cipher_mode) = encryption.split_once('-').ok_or_else(|| {
@@ -118,8 +110,6 @@ fn keyslot(
     let salt: [u8; 32] = salt
         .try_into()
         .map_err(|_| ExtractError::Invalid("LUKS v2 salt must be 32 bytes".to_owned()))?;
-    let mut ciphertext = [0u8; 512];
-    ciphertext.copy_from_slice(first_sector);
 
     Ok(Some(LuksV2 {
         kdf: kdf_type.to_owned(),
@@ -137,16 +127,8 @@ fn keyslot(
     }))
 }
 
-fn parse(artifact: &Artifact) -> Result<Vec<LuksV2>, ExtractError> {
-    let preheader = read(artifact, 0, 8, "LUKS v2 preheader")?;
-    if preheader.get(..MAGIC.len()) != Some(MAGIC) {
-        return Err(ExtractError::Unsupported("LUKS magic not found".to_owned()));
-    }
-    if BigEndian::read_u16(&preheader[6..8]) != 2 {
-        return Err(ExtractError::Unsupported("not a LUKS v2 header".to_owned()));
-    }
-
-    let mut json = read(artifact, JSON_OFFSET, JSON_SIZE, "LUKS v2 JSON header")?;
+fn parse(artifact: &Artifact, volume: &dyn ReadAt) -> Result<Vec<LuksV2>, ExtractError> {
+    let mut json = read(volume, JSON_OFFSET, JSON_SIZE, "LUKS v2 JSON header")?;
     if let Some(end) = json.iter().position(|byte| *byte == 0) {
         json.truncate(end);
     }
@@ -161,24 +143,29 @@ fn parse(artifact: &Artifact) -> Result<Vec<LuksV2>, ExtractError> {
     let segment = segments
         .get("0")
         .ok_or_else(|| ExtractError::Invalid("LUKS v2 header is missing segment 0".to_owned()))?;
-    let segment_offset = u64::from(number(segment, "offset")?);
-    let first_sector = read(artifact, segment_offset, 512, "LUKS v2 segment data")?;
-    if first_sector.iter().all(|byte| *byte == 0) {
-        return Err(ExtractError::Unsupported(
-            "LUKS v2 segment is not initialized".to_owned(),
-        ));
-    }
+    let ciphertext = payload(
+        artifact,
+        volume,
+        u64::from(number(segment, "offset")?),
+        JSON_OFFSET,
+        "LUKS v2 segment",
+    )?;
 
     let mut values = Vec::new();
-    for slot in keyslots.values() {
-        if let Some(value) = keyslot(artifact, slot, &first_sector)? {
-            values.push(value);
+    let mut left_out = Vec::new();
+    for (name, slot) in keyslots {
+        match keyslot(volume, slot, ciphertext) {
+            Ok(value) => values.extend(value),
+            Err(error) => {
+                left_out.push(format!("LUKS v2 keyslot {}: {error}", name.escape_debug()))
+            }
         }
     }
-    if values.is_empty() {
-        return Err(ExtractError::Unsupported("no LUKS v2 keyslot".to_owned()));
-    }
-    Ok(values)
+    found_or(artifact, values, left_out, "no LUKS v2 keyslot")
+}
+
+fn extract(artifact: &Artifact) -> Result<Vec<LuksV2>, ExtractError> {
+    volumes(artifact, 2, |volume| parse(artifact, volume))
 }
 
 impl Extractor for LuksV2Extractor {
@@ -186,15 +173,16 @@ impl Extractor for LuksV2Extractor {
         LuksV2::SLUG
     }
 
+    fn companions(&self) -> &'static [CompanionSpec] {
+        COMPANIONS
+    }
+
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match parse(artifact) {
-            Ok(values) if !values.is_empty() => Probe::yes("LUKS v2 JSON header"),
-            _ => Probe::No,
-        }
+        probe(&extract(artifact), "LUKS v2 JSON header")
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(parse(artifact)?
+        Ok(extract(artifact)?
             .into_iter()
             .map(|value| Box::new(value) as Box<dyn HashValue>)
             .collect())
