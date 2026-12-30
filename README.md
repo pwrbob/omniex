@@ -18,7 +18,7 @@ that understands both hashcat and John the Ripper serializations.
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-206%2F211-8957e5)
 ![exact extractors](https://img.shields.io/badge/exact_extractors-177%2F227-8957e5)
-![external samples](https://img.shields.io/badge/external_samples-66_formats_%2F_619_cases-8957e5)
+![external samples](https://img.shields.io/badge/external_samples-66_formats_%2F_617_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
 that describes a hash is implemented, and every artifact format on the
