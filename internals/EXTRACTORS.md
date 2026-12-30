@@ -27,7 +27,9 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - `jwt` - JSON Web Tokens with an HMAC signature, anywhere in a text. Tokens
   with another algorithm are named as unsupported.
 - `known-hosts` - Hashed SSH `known_hosts` entries (John only).
-- `pwsafe` - Password Safe v3 databases. hashcat `40011` needs the first 360 bytes, which a small database does not have.
+- `pwsafe` - Password Safe v3 databases. hashcat `40011` needs the first 360
+  bytes, which a small database does not have, and opens the database itself,
+  so the line is written for John unless `--tool hashcat` asks otherwise.
 - `encfs` - EncFS `.encfs6.xml` configurations (John only).
 - `onepassword-agile` - 1Password agilekeychain `encryptionKeys.js` files, one hash per key.
 - `monero` - Monero `.keys` wallet files (John only).
@@ -117,7 +119,8 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - `xca` - XCA databases.
 - `keepass` - KeePass KDBX v2 and v3 databases.
 - `keepass4` - KeePass KDBX v4 databases.
-- `pwsafe-v2` - Password Safe v2 databases.
+- `pwsafe-v2` - Password Safe v2 databases. hashcat `9000` opens the database
+  itself; the line is only a record of it.
 - `clipperz` - Clipperz exports.
 - `onepassword-cloud` - 1Password cloudkeychain `profile.js` files.
 - `onepassword-mobile` - 1Password mobile account records.
@@ -160,7 +163,7 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - `luks-v1`, `luks-v2` - LUKS volume headers at the start of the artifact and of its partitions, also in VDI and QCOW2 images. A detached header needs the encrypted device as `--companion data=`.
 - `truecrypt`, `veracrypt` - TrueCrypt and VeraCrypt volume headers; `--opt offset=bootable|hidden|bootable+hidden|N` selects a system drive's or hidden volume's header; TrueCrypt's `--opt prf=ripemd160|ripemd160-boot|sha512|whirlpool` names the header hash function, which narrows the hashcat modes and enables John.
 - `diskcryptor` - DiskCryptor volumes, at `--opt offset` in the image of a whole disk.
-- `filevault2` - FileVault 2 volumes.
+- `filevault2` - FileVault 2 volumes, with plain or zlib-compressed plists.
 - `apfs` - APFS volumes.
 - `fscrypt` - Google fscrypt policy and key material.
 - `vmware-vmx` - VMware VMX encryption keySafe entries.
@@ -181,7 +184,9 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - `sip-digest` - SIP digest authentication.
 - `ospf-md5` - OSPFv2 and RIPv2 MD5 authentication.
 - `tcp-md5` - TCP MD5 signatures.
-- `hsrp` - HSRP and GLBP MD5 authentication. VRRP packets are reported only.
+- `hsrp` - HSRP, GLBP and VRRP MD5 authentication. For VRRP the covered bytes
+  follow John's first `vrrp2john.py`; no real capture was available, and
+  packets with several addresses are reported only.
 - `eigrp` - EIGRP authentication. The MD5 digest covers the TLVs after the authentication TLV without the last 20 bytes, which every packet of the real sample captures confirms.
 - `sntp-ms` - MS SNTP authenticated packets, told from NTP symmetric keys by the byte order and range of the key identifier.
 - `krb5db-aes`, `krb5db-old` - Kerberos database extracts from mimikatz, DSInternals, secretsdump/gosecretsdump and ntdissector. Keys printed without a salt need `--opt realm=`, as krb5db2hashcat's `--realm`; machine accounts and password history are left out.

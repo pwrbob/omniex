@@ -254,7 +254,7 @@ README badge counts checked lines in this file.
 - [x] IKEv1 aggressive-mode pre-shared-key exchanges (`ike-psk`)
 - [x] OSPFv2 and RIPv2 MD5 authentication (`ospf-md5`)
 - [x] TCP MD5 signatures (`tcp-md5`)
-- [x] HSRP and GLBP MD5 authentication (`hsrp`)
+- [x] HSRP, GLBP and VRRP MD5 authentication (`hsrp`)
 - [x] EIGRP authentication (`eigrp`)
 - [x] MS SNTP authenticated packets (`sntp-ms`)
 
