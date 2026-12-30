@@ -11,7 +11,8 @@ This file documents the extractors currently registered in
   when public-key packets come first. RSA keys render to the matching hashcat
   mode among `17010`, `17020`, `17030`, `17040`, and `17050`; ECC keys render
   for John's `gpg` format because hashcat 8.0.0 rejects their two-digit
-  public-key algorithm.
+  public-key algorithm. Keys without their secret part, version 3 keys and
+  messages whose session key is encrypted separately are noted and left out.
 - `ansible-vault` - Ansible Vault files (hashcat `16900`).
 - `filezilla-server` - FileZilla Server XML configurations (hashcat `15000`).
 - `enpass` - Enpass databases (John only), selected by the `.enpassdb`

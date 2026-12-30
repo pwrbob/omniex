@@ -487,6 +487,14 @@ version is zero, a minor release may change the CLI or a serialization.
 - iSCSI CHAP logins are detected as `iscsi-chap` only, for every challenge
   length; `--type chap` still extracts them for John.
 - An MSCHAPv2 login that no hash line can hold no longer hides the others.
+- OpenPGP files: every armored block is read, and a key or message that no line
+  can describe is reported instead of ending the extraction: offline and
+  smartcard keys, version 3 keys, messages also encrypted to a public key, AEAD
+  protection, SHA-3 and the RFC 9580 curve formats. Unknown packets are passed
+  over. Brainpool and secp256k1 keys, keys with a simple or salted
+  string-to-key and keys with only a checksum are extracted, and `gpg -c`
+  files over 1 MiB are detected. hashcat 17040 is offered RSA keys only, and
+  John no keys of the GnuPG agent, whose IV it refuses.
 
 ## [0.2.4] - 2026-12-14
 

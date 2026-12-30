@@ -93,7 +93,7 @@ const S2K_ITERATED: u8 = 3;
 
 impl Pgp {
     /// John's limit for a public number.
-    const MAX_NUMBER: usize = 512;
+    pub(crate) const MAX_NUMBER: usize = 512;
     /// Usage of a secret key protected by a two-byte checksum.
     const USAGE_CHECKSUM: u8 = 255;
 }
@@ -106,7 +106,7 @@ pub fn pgp_modes(value: &Pgp) -> Vec<crate::Mode> {
         None
     } else {
         match (value.cipher, value.s2k_hash) {
-            (3, 2) => Some(17040),
+            (3, 2) if matches!(value.algorithm, 1..=3) => Some(17040),
             (7 | 9, 2) if value.iv.len() == 12 => Some(17050),
             (7 | 9, 2) if iterated && matches!(value.algorithm, 1..=3) => Some(17010),
             (7 | 9, 10) if iterated && matches!(value.algorithm, 1..=3) => Some(17020),
@@ -115,7 +115,10 @@ pub fn pgp_modes(value: &Pgp) -> Vec<crate::Mode> {
         }
     };
     let mut modes = hashcat.map(Mode::Hashcat).into_iter().collect::<Vec<_>>();
-    modes.push(Mode::John("gpg"));
+    // John reads the IV of an 8- or 16-byte block cipher, not an OCB nonce.
+    if value.algorithm == 0 || matches!(value.iv.len(), 8 | 16) {
+        modes.push(Mode::John("gpg"));
+    }
     modes
 }
 
