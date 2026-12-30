@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::netntlmv1::ntlm;
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, none_found};
 use crate::types::NetNtlmV2;
 use crate::{HashType, HashValue};
 
@@ -57,9 +57,7 @@ impl Extractor for NetNtlmV2Extractor {
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
         let values = values(artifact)?;
         if values.is_empty() {
-            return Err(ExtractError::Unsupported(
-                "no NTLMSSP NetNTLMv2 exchanges".to_owned(),
-            ));
+            return Err(none_found(artifact, "no NTLMSSP NetNTLMv2 exchanges"));
         }
         Ok(values
             .into_iter()

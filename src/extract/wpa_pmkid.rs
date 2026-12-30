@@ -259,7 +259,7 @@ pub(crate) mod net {
         (frame.len() >= length).then_some(length)
     }
 
-    fn ethertype_payload(link_type: u32, frame: &[u8]) -> Option<(u16, &[u8])> {
+    pub(crate) fn ethertype_payload(link_type: u32, frame: &[u8]) -> Option<(u16, &[u8])> {
         match link_type {
             LINKTYPE_ETHERNET => {
                 if frame.len() < 14 {
@@ -305,7 +305,7 @@ pub(crate) mod net {
         }
     }
 
-    fn ip_payload(ethertype: u16, data: &[u8]) -> Option<(u8, &[u8])> {
+    pub(crate) fn ip_payload(ethertype: u16, data: &[u8]) -> Option<(u8, &[u8])> {
         match ethertype {
             0x0800 => {
                 if data.len() < 20 || data[0] >> 4 != 4 {
@@ -347,19 +347,6 @@ pub(crate) mod net {
         }
     }
 
-    fn udp(data: &[u8]) -> Option<(u16, u16, &[u8])> {
-        if data.len() < 8 {
-            return None;
-        }
-        let source = u16::from_be_bytes([data[0], data[1]]);
-        let destination = u16::from_be_bytes([data[2], data[3]]);
-        let length = usize::from(u16::from_be_bytes([data[4], data[5]]));
-        if length < 8 || length > data.len() {
-            return None;
-        }
-        Some((source, destination, &data[8..length]))
-    }
-
     fn tcp(data: &[u8]) -> Option<(u16, u16, &[u8])> {
         if data.len() < 20 {
             return None;
@@ -388,22 +375,6 @@ pub(crate) mod net {
             return None;
         }
         tcp(data)
-    }
-
-    /// Returns the payload of a Kerberos (TCP/UDP port 88) packet.
-    pub(crate) fn kerberos_payload(link_type: u32, frame: &[u8]) -> Option<&[u8]> {
-        let (ethertype, payload) = ethertype_payload(link_type, frame)?;
-        let (protocol, data) = ip_payload(ethertype, payload)?;
-        let (source, destination, body) = match protocol {
-            17 => udp(data)?,
-            6 => tcp(data)?,
-            _ => return None,
-        };
-        if source == 88 || destination == 88 {
-            Some(body)
-        } else {
-            None
-        }
     }
 }
 

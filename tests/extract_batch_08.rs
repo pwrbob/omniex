@@ -15,7 +15,22 @@ fn fixture(kind: &str, name: &str) -> PathBuf {
 }
 
 fn artifact(kind: &str, name: &str) -> Artifact {
-    Artifact::from_bytes(name, std::fs::read(fixture(kind, name)).unwrap())
+    let artifact = Artifact::from_bytes(name, std::fs::read(fixture(kind, name)).unwrap());
+    if kind != "krb4" {
+        return artifact;
+    }
+    let mut options = extract::ExtractOptions::new();
+    options.set("key", Some("afs".to_owned()));
+    artifact.with_options(options)
+}
+
+/// CLI options for what the artifacts of a type do not record.
+fn cli_options(slug: &str) -> &'static [&'static str] {
+    if slug == "krb4" {
+        &["--opt", "key=afs"]
+    } else {
+        &[]
+    }
 }
 
 fn expected(kind: &str, name: &str) -> String {
@@ -239,6 +254,7 @@ fn all_extracts_recognized_wallets() {
             .arg("--all")
             .arg(fixture(kind, name))
             .args(["--tool", format, "--format", "json"])
+            .args(cli_options(slug))
             .output()
             .unwrap();
         assert!(
@@ -663,6 +679,7 @@ fn network_artifacts_auto_detect_and_accept_explicit_types() {
             .arg("extract")
             .arg(fixture(kind, name))
             .args(["--tool", format])
+            .args(cli_options(slug))
             .output()
             .unwrap();
         assert!(
@@ -675,6 +692,7 @@ fn network_artifacts_auto_detect_and_accept_explicit_types() {
             .arg("extract")
             .arg(fixture(kind, name))
             .args(["--type", slug, "--tool", format])
+            .args(cli_options(slug))
             .output()
             .unwrap();
         assert!(explicit.status.success(), "{slug} explicit");
@@ -701,6 +719,7 @@ fn network_all_extracts_recognized_exchanges() {
             .arg("--all")
             .arg(fixture(kind, name))
             .args(["--tool", format, "--format", "json"])
+            .args(cli_options(slug))
             .output()
             .unwrap();
         assert!(

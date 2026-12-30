@@ -1008,6 +1008,7 @@ mod keystore;
 mod o5logon;
 mod oubliette;
 mod pop3_apop;
+mod streams;
 mod strip;
 
 pub static EXTRACTORS: &[&dyn Extractor] = &[
@@ -1268,6 +1269,45 @@ pub(crate) fn report_too_long(
     }
     artifact.note_skipped(reason);
     Ok(())
+}
+
+/// Returns the values found and notes the records left out, or fails with
+/// `none` and the first reason if nothing was found.
+pub(crate) fn found_or<T>(
+    artifact: &Artifact,
+    values: Vec<T>,
+    left_out: Vec<String>,
+    none: &str,
+) -> Result<Vec<T>, ExtractError> {
+    if values.is_empty() {
+        return Err(ExtractError::Unsupported(match left_out.first() {
+            Some(reason) => format!("{none}: {reason}"),
+            None => none.to_owned(),
+        }));
+    }
+    for reason in left_out {
+        artifact.note_skipped(reason);
+    }
+    Ok(values)
+}
+
+/// The error of an extractor that found nothing, with the first record it left
+/// out as the reason.
+pub(crate) fn none_found(artifact: &Artifact, none: &str) -> ExtractError {
+    ExtractError::Unsupported(match artifact.take_skipped().first() {
+        Some(reason) => format!("{none}: {reason}"),
+        None => none.to_owned(),
+    })
+}
+
+/// Parses XML that may carry a document type declaration, as Boost and old
+/// OpenOffice versions write it.
+pub(crate) fn parse_xml(text: &str) -> Result<roxmltree::Document<'_>, roxmltree::Error> {
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..roxmltree::ParsingOptions::default()
+    };
+    roxmltree::Document::parse_with_options(text, options)
 }
 
 /// Runs an extractor, leaves out values that no tool loads, and rejects

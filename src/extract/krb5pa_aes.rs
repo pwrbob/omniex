@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use super::krb5asrep23::kerberos;
 use super::krb5pa23::asreq;
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, none_found};
 use crate::types::Krb5PaAes;
 use crate::{HashType, HashValue};
 
@@ -19,8 +19,18 @@ fn values(artifact: &Artifact) -> Result<Vec<Krb5PaAes>, ExtractError> {
             continue;
         }
         let etype = u8::try_from(message.etype).expect("etype 17 or 18");
+        if message.unclear {
+            artifact.note_skipped(format!(
+                "a Kerberos login of `{}`, whose key salt the capture does not tell",
+                message.username.escape_debug()
+            ));
+            continue;
+        }
         let salt = kerberos::salt(message.salt, &message.realm, &message.username);
-        records.insert((etype, message.username, message.realm, salt, message.cipher));
+        // The `$` of a computer account would end the field; the salt has the
+        // name that counts.
+        let username = message.username.trim_end_matches('$').to_owned();
+        records.insert((etype, username, message.realm, salt, message.cipher));
     }
     Ok(records
         .into_iter()
@@ -50,8 +60,9 @@ impl Extractor for Krb5PaAesExtractor {
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
         let values = values(artifact)?;
         if values.is_empty() {
-            return Err(ExtractError::Unsupported(
-                "no Kerberos AS-REQ etype 17 or 18 pre-authentication messages".to_owned(),
+            return Err(none_found(
+                artifact,
+                "no Kerberos AS-REQ etype 17 or 18 pre-authentication messages",
             ));
         }
         Ok(values

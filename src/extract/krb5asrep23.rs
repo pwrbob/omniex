@@ -12,7 +12,7 @@ use crate::{HashType, HashValue};
 pub(crate) mod kerberos {
     //! Minimal Kerberos 5 DER decoder for AS-REP and TGS-REP messages.
 
-    use crate::extract::{Artifact, ExtractError, Probe, ReadAt, wpa_pmkid::net};
+    use crate::extract::{Artifact, ExtractError, Probe, ReadAt, streams, wpa_pmkid::net};
 
     const AS_REP: u8 = 0x6b;
     const TGS_REP: u8 = 0x6d;
@@ -225,15 +225,10 @@ pub(crate) mod kerberos {
                 "not a Kerberos capture".to_owned(),
             ));
         }
-        let mut messages = Vec::new();
-        net::scan(source, |link_type, frame| {
-            if let Some(payload) = net::kerberos_payload(link_type, frame)
-                && let Some(message) = parse_message(payload)
-            {
-                messages.push(message);
-            }
-        })?;
-        Ok(messages)
+        Ok(streams::kerberos(source)?
+            .iter()
+            .filter_map(|(_, data)| parse_message(data))
+            .collect())
     }
 
     /// Whether a message of the given kind and encryption types carries a
@@ -254,11 +249,23 @@ pub(crate) mod kerberos {
     /// The key salt to record for a principal: the one the KDC announced,
     /// or the RFC 4120 default, the realm followed by the name components,
     /// where hashcat's upper-case realm and name as written would differ.
+    /// Active Directory salts the key of a computer account by its host name.
     pub(crate) fn salt(announced: Option<String>, realm: &str, name: &str) -> Option<String> {
         announced.or_else(|| {
+            if let Some(principal) = computer_principal(realm, name) {
+                return Some(format!("{}{principal}", realm.to_ascii_uppercase()));
+            }
             (realm != realm.to_ascii_uppercase() || name.contains('/'))
                 .then(|| format!("{realm}{}", name.replace('/', "")))
         })
+    }
+
+    /// What Active Directory puts after the realm in the salt of a computer
+    /// account, `host<name>.<realm>`, for a name that ends with `$` ([MS-KILE]
+    /// 3.1.1.2).
+    pub(crate) fn computer_principal(realm: &str, name: &str) -> Option<String> {
+        let name = name.strip_suffix('$')?;
+        Some(format!("host{name}.{realm}").to_ascii_lowercase())
     }
 
     /// Probes for the given message kind and encryption types.

@@ -174,10 +174,13 @@ impl Parse for Krb5TgsAes {
 }
 
 impl Render for Krb5TgsAes {
-    fn render_value(&self, _opts: &RenderOptions) -> String {
+    fn render_value(&self, opts: &RenderOptions) -> String {
         let account = match (&self.salt, &self.username, &self.realm, &self.spn) {
             (Some(salt), _, _, _) => salt.clone(),
-            (None, Some(username), Some(realm), Some(spn)) => format!("{username}${realm}$*{spn}*"),
+            (None, Some(username), Some(realm), Some(spn)) => {
+                let spn = super::krb5tgs23::spn_for(spn, opts.tool);
+                format!("{username}${realm}$*{spn}*")
+            }
             (None, Some(username), Some(realm), None) => format!("{username}${realm}"),
             _ => String::new(),
         };

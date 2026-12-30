@@ -474,6 +474,29 @@ version is zero, a minor release may change the CLI or a serialization.
   `aes256-ecb-nokdf`; the line does not state the key size.
 - LastPass vault extraction accepts an encrypted username of more than one AES
   block, which is any of 16 characters or more.
+- Extractors read the files that the programs themselves write, where they
+  followed a wrong layout before:
+  - `ntlm`: SAM hives. They need `--companion SYSTEM=PATH`, since the boot key
+    is in the SYSTEM hive.
+  - `dpapi`: master key files with any flags, and 3DES keys.
+  - `apfs`, `encfs`, `filezilla-server`, `virtualbox` (all disks of a machine),
+    `vmware-vmx`, `odf` manifests of OpenOffice 2, and `telegram` from Desktop
+    2.1.14 on.
+  - `android-fde`: footers of Android 4, in partition images and whole disks. A
+    footer partition alone needs `--companion data=PATH`.
+- Network captures:
+  - Kerberos and NTLM messages that span TCP segments are read, and NTLM logins
+    over HTTP, SMTP and IMAP, which carry them in base64.
+  - NTLM responses are paired with the challenge of their own connection.
+    Anonymous, cut and unpaired logins are reported and no longer stop the
+    extraction.
+  - `krb5pa-aes` takes the salt that the KDC announced to the same user, and
+    leaves out a login whose salt it cannot tell.
+  - Lines of computer accounts load, and John gets the port in an SPN after a
+    `~`, since it splits lines at `:`.
+  - `krb5tgs-aes` ignores tickets for `krbtgt` and takes `--opt spn=`.
+  - `krb4` reads the real reply layout and UDP port 750. It needs
+    `--opt key=des` or `--opt key=afs`, which a reply does not tell.
 
 ## [0.2.4] - 2026-12-14
 
