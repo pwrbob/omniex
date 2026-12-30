@@ -16,15 +16,14 @@ use crate::{HashType, HashValue};
 
 pub struct SignalExtractor;
 
-/// The value of a preference by its name, or of the only one of its kind.
+/// The iteration count of a file without one, as `MasterSecretUtil` reads it.
+const DEFAULT_ITERATIONS: &str = "100";
+
+/// The value of a preference by its name.
 fn preference<'a>(map: Node<'a, '_>, tag: &str, name: &str) -> Option<&'a str> {
-    let nodes = || {
-        map.children()
-            .filter(|node| node.is_element() && node.has_tag_name(tag))
-    };
-    nodes()
+    map.children()
+        .filter(|node| node.is_element() && node.has_tag_name(tag))
         .find(|node| node.attribute("name") == Some(name))
-        .or_else(|| nodes().next().filter(|_| nodes().count() == 1))
         .and_then(|node| node.attribute("value"))
         .map(str::trim)
 }
@@ -51,7 +50,7 @@ fn record(map: Node) -> Result<Option<Signal>, ExtractError> {
         return Ok(None);
     }
     let iterations = preference(map, "int", "passphrase_iterations")
-        .ok_or_else(|| ExtractError::Invalid("missing Signal password iteration count".to_owned()))?
+        .unwrap_or(DEFAULT_ITERATIONS)
         .parse::<u32>()
         .map_err(|_| ExtractError::Invalid("invalid Signal password iteration count".to_owned()))?;
 

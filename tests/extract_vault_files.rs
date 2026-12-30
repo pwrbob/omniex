@@ -154,17 +154,14 @@ fn a_keystore_with_many_keys_does_not_fill_the_memory() {
 fn signal_values_are_taken_by_their_names() {
     let text = String::from_utf8(fixture("signal/SecureSMS-Preferences.xml")).unwrap();
     let expected = hashes("signal", &file("prefs.xml", text.clone()));
-    let named = text
-        .replace("pref_password_iterations", "passphrase_iterations")
-        .replace("pref_has_password", "passphrase_initialized")
-        .replace(
-            "<map>",
-            "<map><boolean name=\"other\" value=\"false\" />\
-             <int name=\"pref_local_number_count\" value=\"3\" />",
-        );
-    assert_ne!(named, text);
-    let artifact = file("prefs.xml", named);
+    let other = "<map><boolean name=\"other\" value=\"false\" />\
+                 <int name=\"pref_local_number_count\" value=\"3\" />";
+    let artifact = file("prefs.xml", text.replace("<map>", other));
     assert_eq!(hashes("signal", &artifact), expected);
+    // Signal itself takes 100 when the count is not there.
+    let without = text.replace("passphrase_iterations", "some_other_number");
+    let found = hashes("signal", &file("prefs.xml", without));
+    assert!(found[0].starts_with("$signal$1$100$"), "{found:?}");
     let message = error("signal", &file("signal.backup", random(4096)));
     assert!(message.contains("not backups"), "{message}");
 }
