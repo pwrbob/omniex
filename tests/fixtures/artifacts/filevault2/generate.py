@@ -4,6 +4,7 @@
 import os
 import plistlib
 import struct
+import zlib
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
@@ -72,17 +73,18 @@ def descriptor():
     return bytes(data)
 
 
-def encrypted_block(xml, index):
+def encrypted_block(xml, index, compress=False):
+    data = zlib.compress(xml) if compress else xml
     block = bytearray(8192)
     struct.pack_into("<H", block, 8, 1)
     struct.pack_into("<H", block, 10, 0x19)
     struct.pack_into("<I", block, 48, 8192)
     xml_offset = 192
-    struct.pack_into("<I", block, 64 + 40, len(xml))
+    struct.pack_into("<I", block, 64 + 40, len(data))
     struct.pack_into("<I", block, 64 + 44, len(xml))
     struct.pack_into("<I", block, 64 + 48, xml_offset)
-    struct.pack_into("<I", block, 64 + 52, len(xml))
-    block[xml_offset:xml_offset + len(xml)] = xml
+    struct.pack_into("<I", block, 64 + 52, len(data))
+    block[xml_offset:xml_offset + len(data)] = data
     encryptor = Cipher(
         algorithms.AES(KEY + PHYSICAL_UUID), modes.XTS(tweak=index.to_bytes(16, "little"))
     ).encryptor()
@@ -113,8 +115,7 @@ def group_plist():
     return bare({"com.apple.corestorage.lvg.name": "fixture"})
 
 
-def main():
-    here = os.path.dirname(os.path.abspath(__file__))
+def image(compress):
     xml = plist()
     group = group_plist()
     image = bytearray(ENCRYPTED_BLOCK * BLOCK + 2 * 8192)
@@ -125,9 +126,15 @@ def main():
     # A volume has more blocks of type 0x19, and only one holds the users.
     image[ENCRYPTED_BLOCK * BLOCK:] = encrypted_block(
         bare({"com.apple.corestorage.lvf.uuid": "fixture"}), 0
-    ) + encrypted_block(xml, 1)
-    with open(os.path.join(here, "sample.img"), "wb") as handle:
-        handle.write(image)
+    ) + encrypted_block(xml, 1, compress)
+    return image
+
+
+def main():
+    here = os.path.dirname(os.path.abspath(__file__))
+    for name, compress in (("sample.img", False), ("compressed.img", True)):
+        with open(os.path.join(here, name), "wb") as handle:
+            handle.write(image(compress))
     common = f"$fvde$1$16${SALT.hex()}${ITERATIONS}${WRAPPED.hex()}"
     with open(os.path.join(here, "sample.hash"), "w") as handle:
         handle.write(common + "\n")

@@ -1,12 +1,15 @@
 //! FileVault 2 CoreStorage volume extraction.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use byteorder::{ByteOrder, LittleEndian};
+use flate2::read::ZlibDecoder;
 
+use super::bounded::read_limited;
 use super::partitions::partition_offsets;
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, found_or};
 use crate::types::FileVault2;
@@ -17,6 +20,8 @@ pub struct FileVault2Extractor;
 const HEADER_SIZE: usize = 512;
 const CHUNK_SIZE: usize = 1 << 20;
 const ENCRYPTED_UNIT: usize = 8192;
+/// Largest plist that is inflated.
+const MAX_PLIST: u64 = 1 << 20;
 const USER_TYPES: [u32; 2] = [0x1006_0002, 0x1000_0001];
 
 fn gf_mul(mut left: u8, mut right: u8) -> u8 {
@@ -564,10 +569,6 @@ fn volume(
             .map_err(|_| ExtractError::Invalid("CoreStorage plist is too large".to_owned()))?;
         let uncompressed = usize::try_from(integer(&plain, 64 + 44, 4)?)
             .map_err(|_| ExtractError::Invalid("CoreStorage plist is too large".to_owned()))?;
-        if compressed != uncompressed {
-            left_out.push("a compressed CoreStorage plist, which is not read".to_owned());
-            continue;
-        }
         let offset_in_block = usize::try_from(integer(&plain, 64 + 48, 4)?).map_err(|_| {
             ExtractError::Invalid("CoreStorage plist offset is too large".to_owned())
         })?;
@@ -576,7 +577,18 @@ fn volume(
         let xml = plain
             .get(offset_in_block..offset_in_block + size)
             .ok_or_else(|| ExtractError::Invalid("truncated CoreStorage plist".to_owned()))?;
-        let xml = std::str::from_utf8(xml)
+        let xml = if compressed < uncompressed {
+            match read_limited(ZlibDecoder::new(xml), MAX_PLIST, "a CoreStorage plist") {
+                Ok(xml) => Cow::Owned(xml),
+                Err(error) => {
+                    left_out.push(format!("a compressed CoreStorage plist: {error}"));
+                    continue;
+                }
+            }
+        } else {
+            Cow::Borrowed(xml)
+        };
+        let xml = std::str::from_utf8(&xml)
             .map_err(|_| ExtractError::Invalid("CoreStorage plist is not UTF-8".to_owned()))?;
         match parse_user(xml) {
             Ok(found) => hashes.extend(found),

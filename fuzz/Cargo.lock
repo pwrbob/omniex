@@ -1282,6 +1282,7 @@ dependencies = [
  "clap",
  "clap_complete",
  "comfy-table",
+ "flate2",
  "hex",
  "lzma-rs",
  "memchr",

@@ -75,6 +75,14 @@ fn filevault2_probes_and_extracts_the_corestorage_user() {
 }
 
 #[test]
+fn filevault2_inflates_a_compressed_plist() {
+    let data = artifact("filevault2", "compressed.img");
+    assert!(matches!(FILEVAULT2.probe(&data), Probe::Yes(_)));
+    let hashes = FILEVAULT2.extract(&data).expect("extract the volume");
+    assert_eq!(render(&hashes, Tool::Hashcat), [expected("filevault2")]);
+}
+
+#[test]
 fn filevault2_scan_collects_every_volume() {
     let mut data = std::fs::read(fixture("filevault2", "sample.img")).unwrap();
     let copy = data.clone();
