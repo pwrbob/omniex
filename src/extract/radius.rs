@@ -8,7 +8,9 @@
 use std::collections::BTreeSet;
 
 use super::net::{self, Protocol};
-use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, OptionSpec, Probe};
+use super::{
+    Artifact, CompanionSpec, ExtractError, Extracted, Extractor, OptionSpec, Probe, decode_text,
+};
 use crate::types::Radius;
 use crate::{HashType, HashValue};
 
@@ -118,22 +120,19 @@ fn parameter(artifact: &Artifact) -> Result<(u8, String), ExtractError> {
             "RADIUS extraction needs the shared secret or user password in a sidecar".to_owned(),
         ));
     };
-    let mut bytes = data(artifact, name)?;
-    while matches!(bytes.last(), Some(b'\n' | b'\r')) {
-        bytes.pop();
-    }
-    if bytes.is_empty() || bytes.contains(&0) {
+    // Spaces can belong to a secret, so only line ends are removed.
+    let mut secret = decode_text(data(artifact, name)?, &format!("RADIUS {name} sidecar"))?;
+    secret.truncate(secret.trim_end_matches(['\n', '\r']).len());
+    if secret.is_empty() || secret.contains('\0') {
         return Err(ExtractError::Invalid(format!(
             "RADIUS {name} sidecar is empty or contains a NUL byte"
         )));
     }
-    if bytes.contains(&b'*') {
+    if secret.contains('*') {
         return Err(ExtractError::Invalid(format!(
             "RADIUS {name} sidecar contains `*`, which separates the fields of the hash line"
         )));
     }
-    let secret = String::from_utf8(bytes)
-        .map_err(|_| ExtractError::Invalid(format!("RADIUS {name} sidecar is not UTF-8")))?;
     Ok((mode, secret))
 }
 

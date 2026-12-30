@@ -370,7 +370,12 @@ fn luks_v1_rejects_other_versions_and_malformed_headers() {
 
     for name in ["empty.img", "truncated.img", "random.bin"] {
         let artifact = artifact("luks-v1", name);
-        assert_eq!(LUKS_V1.probe(&artifact), Probe::No, "{name}");
+        let probe = LUKS_V1.probe(&artifact);
+        if name == "truncated.img" {
+            assert!(matches!(probe, Probe::Unsupported(_)), "{name}");
+        } else {
+            assert_eq!(probe, Probe::No, "{name}");
+        }
         assert!(LUKS_V1.extract(&artifact).is_err(), "{name}");
     }
 }
@@ -400,7 +405,12 @@ fn luks_v2_rejects_other_versions_and_malformed_headers() {
 
     for name in ["empty.img", "truncated.img", "random.bin"] {
         let artifact = artifact("luks-v2", name);
-        assert_eq!(LUKS_V2.probe(&artifact), Probe::No, "{name}");
+        let probe = LUKS_V2.probe(&artifact);
+        if name == "truncated.img" {
+            assert!(matches!(probe, Probe::Unsupported(_)), "{name}");
+        } else {
+            assert_eq!(probe, Probe::No, "{name}");
+        }
         assert!(LUKS_V2.extract(&artifact).is_err(), "{name}");
     }
 }

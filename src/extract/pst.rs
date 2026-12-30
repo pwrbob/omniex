@@ -164,7 +164,7 @@ impl Extractor for PstExtractor {
         }
         match read_header(artifact.primary()) {
             Ok(header) if header.encryption == ENCRYPTION_HIGH => {
-                Probe::maybe("PST high encryption requires a per-block key")
+                Probe::unsupported("PST high encryption requires a per-block key")
             }
             Ok(header) => {
                 match parse(artifact) {

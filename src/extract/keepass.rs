@@ -250,6 +250,9 @@ fn parse_kdb(cursor: &mut Cursor<'_>, artifact: &Artifact) -> Result<Keepass, Ex
     })
 }
 
+/// The reason for databases that `keepass4` reads.
+const KDBX_4: &str = "KeePass KDBX v4 database";
+
 fn parse(artifact: &Artifact) -> Result<Keepass, ExtractError> {
     let mut cursor = Cursor::new(artifact.primary());
     if cursor.remaining() < 12 {
@@ -273,9 +276,7 @@ fn parse(artifact: &Artifact) -> Result<Keepass, ExtractError> {
     }
     let version = cursor.u32()?;
     if version & 0xffff_0000 >= VERSION_4 {
-        return Err(ExtractError::Unsupported(
-            "KeePass KDBX v4 database".to_owned(),
-        ));
+        return Err(ExtractError::Unsupported(KDBX_4.to_owned()));
     }
 
     let mut cipher = None;
@@ -384,7 +385,8 @@ impl Extractor for KeepassExtractor {
         }
         match parse(artifact) {
             Ok(_) => Probe::yes("KeePass KDBX v2/v3 header"),
-            Err(ExtractError::Unsupported(_)) => Probe::No,
+            Err(ExtractError::Unsupported(reason)) if reason == KDBX_4 => Probe::No,
+            Err(ExtractError::Unsupported(reason)) => Probe::unsupported(reason),
             Err(ExtractError::Invalid(reason)) => Probe::maybe(reason),
         }
     }

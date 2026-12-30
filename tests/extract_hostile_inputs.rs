@@ -283,6 +283,34 @@ fn a_cell_that_a_page_lists_many_times_is_read_once() {
     assert!(started.elapsed().as_secs() < 5);
 }
 
+#[test]
+fn a_damaged_bitshares_wallet_does_not_hide_the_good_one() {
+    let good = wallet(1);
+    for (damaged, reason) in [
+        (wallet(2).replace("0202", "zz02"), "not hexadecimal"),
+        (wallet(2).replacen("0202", "02", 1), "not whole AES blocks"),
+    ] {
+        let record = row(&[(true, damaged.as_bytes()), (true, good.as_bytes())]);
+        let mut data = database(1);
+        leaf(&mut data, 0, record.len() as u64, &record);
+        let artifact = Artifact::from_bytes("wallet.sqlite", data);
+        let values = extract::run(extractor("bitshares-v2"), &artifact).expect(reason);
+        assert_eq!(values.len(), 1, "{reason}");
+        let skipped = artifact.take_skipped();
+        assert!(
+            skipped.len() == 1 && skipped[0].contains(reason),
+            "{skipped:?}"
+        );
+
+        let record = row(&[(true, damaged.as_bytes())]);
+        let mut data = database(1);
+        leaf(&mut data, 0, record.len() as u64, &record);
+        let artifact = Artifact::from_bytes("wallet.sqlite", data);
+        let error = extract::run(extractor("bitshares-v2"), &artifact).err();
+        assert!(error.expect(reason).to_string().contains(reason));
+    }
+}
+
 /// A write-ahead log of `(page, database size after a commit, content)`.
 fn log(frames: &[(u32, u32, &[u8])]) -> Vec<u8> {
     let salts = [7; 8];

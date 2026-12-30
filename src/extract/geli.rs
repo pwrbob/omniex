@@ -170,6 +170,8 @@ fn hash(metadata: Metadata) -> Result<Geli, ExtractError> {
     })
 }
 
+const NOT_FOUND: &str = "GELI metadata not found";
+
 fn parse(artifact: &Artifact) -> Result<Vec<Geli>, ExtractError> {
     let mut hashes = Vec::new();
     let mut left_out = LeftOut::default();
@@ -191,9 +193,7 @@ fn parse(artifact: &Artifact) -> Result<Vec<Geli>, ExtractError> {
     }
     left_out.report(artifact, !hashes.is_empty())?;
     if hashes.is_empty() {
-        return Err(ExtractError::Unsupported(
-            "GELI metadata not found".to_owned(),
-        ));
+        return Err(ExtractError::Unsupported(NOT_FOUND.to_owned()));
     }
     Ok(hashes)
 }
@@ -206,6 +206,9 @@ impl Extractor for GeliExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parse(artifact) {
             Ok(_) => Probe::yes("GELI metadata"),
+            Err(ExtractError::Unsupported(reason)) if reason != NOT_FOUND => {
+                Probe::unsupported(reason)
+            }
             Err(_) => Probe::No,
         }
     }

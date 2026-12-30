@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe};
 use crate::types::Krb5pa23;
 use crate::{HashType, HashValue};
 
@@ -565,6 +565,7 @@ pub struct Krb5Pa23Extractor;
 
 fn values(artifact: &Artifact) -> Result<Vec<Krb5pa23>, ExtractError> {
     let mut records = BTreeSet::new();
+    let mut left_out = LeftOut::default();
     for message in asreq::messages(artifact)? {
         if message.etype != 23 || message.cipher.len() != 52 {
             continue;
@@ -577,6 +578,7 @@ fn values(artifact: &Artifact) -> Result<Vec<Krb5pa23>, ExtractError> {
             continue;
         };
         if message.username.len() > 64 || message.realm.len() > 64 {
+            left_out.add("Kerberos logins with a name or realm over 64 bytes");
             continue;
         }
         // Both tools split the line at `$`, which ends a computer account's
@@ -584,6 +586,7 @@ fn values(artifact: &Artifact) -> Result<Vec<Krb5pa23>, ExtractError> {
         let username = message.username.trim_end_matches('$').to_owned();
         records.insert((username, message.realm, timestamp, checksum));
     }
+    left_out.report(artifact, !records.is_empty())?;
     Ok(records
         .into_iter()
         .map(|(username, realm, timestamp, checksum)| Krb5pa23 {

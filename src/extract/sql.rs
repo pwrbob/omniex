@@ -1,6 +1,8 @@
 //! Password hashes embedded in SQL dumps and table exports.
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, probe_text, read_text};
+use super::{
+    Artifact, ExtractError, Extracted, Extractor, Probe, probe_text, read_list, text_start,
+};
 use crate::types::{
     Mssql2000, Mssql2005, Mssql2012, Mssql2025, Mysql323, MysqlA, MysqlSha1, OracleH, OracleSha1,
     OracleT, ScramSha256,
@@ -33,7 +35,7 @@ where
     T: Parse + HashType + HashValue + 'static,
 {
     let opts = ParseOptions::default();
-    let text = read_text(artifact, "SQL dump")?;
+    let text = read_list(artifact, "SQL dump")?;
     let parse = |token: &str| {
         let candidate = prefix
             .and_then(|prefix| token.strip_prefix(prefix))
@@ -63,7 +65,7 @@ fn stored_mysql_a(value: &[u8]) -> Option<MysqlA> {
     let (salt, digest) = rest.strip_prefix(b"$")?.split_first_chunk()?;
     let digest = std::str::from_utf8(digest.get(..STORED_DIGEST)?).ok()?;
     let crypt64 = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'/');
-    (cost > 0 && digest.bytes().all(crypt64)).then(|| MysqlA {
+    (cost > 0 && salt.is_ascii() && digest.bytes().all(crypt64)).then(|| MysqlA {
         cost,
         salt: *salt,
         digest: digest.to_owned(),
@@ -103,7 +105,7 @@ fn unescape(text: &[u8]) -> Vec<u8> {
 /// strings and as hex literals.
 fn extract_mysql_a(artifact: &Artifact) -> Result<Vec<MysqlA>, ExtractError> {
     let mut hashes = extract::<MysqlA>(artifact, None).unwrap_or_default();
-    let text = read_text(artifact, "SQL dump")?;
+    let text = read_list(artifact, "SQL dump")?;
     for (at, _) in text.match_indices("$A$") {
         let value = &text.as_bytes()[at..];
         // A salt can hold a backslash that a plain export does not escape.
@@ -118,6 +120,31 @@ fn extract_mysql_a(artifact: &Artifact) -> Result<Vec<MysqlA>, ExtractError> {
     found(hashes)
 }
 
+/// Whether a text is SQL, or a list of nothing but MySQL 3 hashes. In others,
+/// 16 hex digits are as likely an identifier or an initialization vector.
+fn holds_hashes(artifact: &Artifact) -> bool {
+    let Some(text) = text_start(artifact).and_then(|start| read_list(&start, "SQL dump").ok())
+    else {
+        return false;
+    };
+    let lower = text.to_ascii_lowercase();
+    let sql = [
+        "insert into",
+        "create table",
+        "create user",
+        "identified by",
+        "set password",
+        "mysql",
+    ];
+    let options = ParseOptions::default();
+    sql.iter().any(|words| lower.contains(words))
+        || text
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .all(|line| Mysql323::parse(line, &options).is_ok())
+}
+
 const EVIDENCE: &str = "SQL password hash value";
 
 macro_rules! sql_extractor {
@@ -130,10 +157,15 @@ macro_rules! sql_extractor {
             fn probe(&self, artifact: &Artifact) -> Probe {
                 // A MySQL 3 hash is 16 hex digits, as half an LM hash is, so a
                 // `user:hash` line does not tell what it holds.
-                let named = <$ty>::SLUG != Mysql323::SLUG;
-                probe_text(artifact, EVIDENCE, |text| {
-                    words::<$ty>(text, $prefix, named)
-                })
+                let short = <$ty>::SLUG == Mysql323::SLUG;
+                match probe_text(artifact, EVIDENCE, |text| {
+                    words::<$ty>(text, $prefix, !short)
+                }) {
+                    Probe::Yes(_) if short && !holds_hashes(artifact) => {
+                        Probe::maybe("16 hex digits, which can be a MySQL 3 hash")
+                    }
+                    probe => probe,
+                }
             }
             fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
                 Ok(extract::<$ty>(artifact, $prefix)?

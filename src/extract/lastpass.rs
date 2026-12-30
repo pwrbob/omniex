@@ -8,7 +8,9 @@ use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use byteorder::{BigEndian, ByteOrder};
 use sha2::{Digest, Sha256};
 
-use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, sqlite};
+use super::{
+    Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, companion_text, sqlite,
+};
 use crate::types::{Lastpass, LastpassPlaintext};
 use crate::{HashType, HashValue};
 
@@ -141,7 +143,7 @@ fn prefixed_vault(text: &str) -> Option<Vault> {
 /// Finds the vault of the given user in a browser's database. Each row names
 /// its account by the SHA-256 of the user name.
 fn database_vault(artifact: &Artifact, data: &[u8]) -> Result<Vault, ExtractError> {
-    let wanted = username(artifact).map(|name| hex::encode(Sha256::digest(name)));
+    let wanted = username(artifact)?.map(|name| hex::encode(Sha256::digest(name)));
     let is_hash = |text: &&String| text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit());
     let mut found: Vec<(Option<String>, Vault)> = Vec::new();
     sqlite::for_each_text_row(data, |row| {
@@ -210,38 +212,34 @@ fn vault(artifact: &Artifact) -> Result<Vault, ExtractError> {
     Err(ExtractError::Unsupported("not a LastPass vault".to_owned()))
 }
 
-fn text_member(artifact: &Artifact, names: &[&str]) -> Option<String> {
-    names.iter().find_map(|name| {
-        artifact
-            .member(name)
-            .and_then(|source| source.read_all().ok())
-            .and_then(|data| String::from_utf8(data).ok())
-            .map(|text| text.trim().to_owned())
-            .filter(|text| !text.is_empty())
-    })
+fn username(artifact: &Artifact) -> Result<Option<String>, ExtractError> {
+    Ok(companion_text(artifact, "username")?.map(|name| name.to_lowercase()))
 }
 
-fn username(artifact: &Artifact) -> Option<String> {
-    text_member(artifact, &["username"]).map(|name| name.to_lowercase())
-}
-
-fn iterations(artifact: &Artifact) -> Option<u32> {
-    text_member(artifact, &["iterations"])
-        .and_then(|text| text.parse::<u32>().ok())
-        .filter(|iterations| *iterations > 0)
+fn iterations(artifact: &Artifact) -> Result<Option<u32>, ExtractError> {
+    let Some(text) = companion_text(artifact, "iterations")? else {
+        return Ok(None);
+    };
+    match text.parse::<u32>() {
+        Ok(iterations) if iterations > 0 => Ok(Some(iterations)),
+        _ => Err(ExtractError::Invalid(format!(
+            "the companion `iterations` is not a number above 0: {}",
+            text.escape_debug()
+        ))),
+    }
 }
 
 fn build(artifact: &Artifact) -> Result<Lastpass, ExtractError> {
     let vault = vault(artifact)?;
-    let username = username(artifact).ok_or_else(|| {
+    let username = username(artifact)?.ok_or_else(|| {
         ExtractError::Unsupported("missing LastPass username companion (`username`)".to_owned())
     })?;
-    let iterations = vault
-        .iterations
-        .or_else(|| iterations(artifact))
-        .ok_or_else(|| {
+    let iterations = match vault.iterations {
+        Some(iterations) => iterations,
+        None => iterations(artifact)?.ok_or_else(|| {
             ExtractError::Unsupported("missing LastPass iteration companion".to_owned())
-        })?;
+        })?,
+    };
     Ok(Lastpass {
         digest: vault.encrypted,
         iterations,
@@ -274,8 +272,8 @@ impl Extractor for LastpassExtractor {
             Ok(vault) => vault,
             Err(error) => return sqlite::probe_failure(artifact, &error),
         };
-        if username(artifact).is_none()
-            || (vault.iterations.is_none() && iterations(artifact).is_none())
+        if !matches!(username(artifact), Ok(Some(_)))
+            || (vault.iterations.is_none() && !matches!(iterations(artifact), Ok(Some(_))))
         {
             return Probe::Maybe(
                 "LastPass vault needs `username` and `iterations` companions".to_owned(),

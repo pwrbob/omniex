@@ -1,13 +1,13 @@
 //! AIX `/etc/security/passwd` extraction.
 
 use super::{
-    Artifact, ExtractError, Extracted, Extractor, Probe, none_found, probe_text, read_text,
+    Artifact, ExtractError, Extracted, Extractor, Probe, none_found, probe_text, read_list,
 };
 use crate::types::{AixSmd5, AixSsha1, AixSsha256, AixSsha512};
 use crate::{HashType, HashValue, Parse, ParseOptions};
 
 fn values(artifact: &Artifact) -> Result<Vec<String>, ExtractError> {
-    let text = read_text(artifact, "AIX password file")?;
+    let text = read_list(artifact, "AIX password file")?;
     let mut values = Vec::new();
     let mut des = 0;
     for line in text.lines() {
@@ -17,7 +17,7 @@ fn values(artifact: &Artifact) -> Result<Vec<String>, ExtractError> {
         let value = value.trim();
         if is_des(value) {
             des += 1;
-        } else if value != "*" {
+        } else if value != "*" && !value.contains(char::REPLACEMENT_CHARACTER) {
             values.push(value.to_owned());
         }
     }

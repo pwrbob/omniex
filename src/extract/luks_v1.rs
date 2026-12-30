@@ -4,7 +4,10 @@ use byteorder::{BigEndian, ByteOrder};
 
 use super::container::{Container, Window};
 use super::partitions::partition_offsets;
-use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, ReadAt, found_or};
+use super::{
+    Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, ReadAt, budget_exceeded,
+    found_or,
+};
 use crate::types::LuksV1;
 use crate::{HashType, HashValue};
 
@@ -117,9 +120,16 @@ pub(super) fn probe<T>(result: &Result<Vec<T>, ExtractError>, evidence: &str) ->
     match result {
         Ok(_) => Probe::yes(evidence),
         Err(error) if error.to_string().contains(DETACHED) => Probe::maybe(DETACHED),
+        Err(error) if budget_exceeded(error) => Probe::maybe(error.to_string()),
+        // With the magic and the version found, the reason follows a colon.
+        Err(ExtractError::Unsupported(reason)) if reason.contains(NO_KEYSLOT) => {
+            Probe::unsupported(reason.clone())
+        }
         Err(_) => Probe::No,
     }
 }
+
+const NO_KEYSLOT: &str = "keyslot found: ";
 
 fn parse(artifact: &Artifact, volume: &dyn ReadAt) -> Result<Vec<LuksV1>, ExtractError> {
     let header = read(volume, 0, HEADER_SIZE, "LUKS v1 header")?;

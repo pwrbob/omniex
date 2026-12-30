@@ -1434,16 +1434,35 @@ pub(crate) fn probe_text<T>(
     evidence: &str,
     extract: impl Fn(&Artifact) -> Result<Vec<T>, ExtractError>,
 ) -> Probe {
-    let mut start = [0; 4096];
-    let read = artifact.primary().read_at(0, &mut start).unwrap_or(0);
-    let wide = start.starts_with(&[0xff, 0xfe]) || start.starts_with(&[0xfe, 0xff]);
-    if read == 0 || (!wide && start[..read].contains(&0)) {
-        return Probe::No;
-    }
-    match artifact.text_prefix(TEXT_PROBE_PREFIX) {
-        Ok(prefix) if extract(&prefix).is_ok_and(|found| !found.is_empty()) => Probe::yes(evidence),
+    match text_start(artifact) {
+        Some(start) if extract(&start).is_ok_and(|found| !found.is_empty()) => Probe::yes(evidence),
         _ => Probe::No,
     }
+}
+
+/// The first part of an artifact that can be text, for a probe.
+pub(crate) fn text_start(artifact: &Artifact) -> Option<Artifact> {
+    let mut start = [0; 4096];
+    let read = artifact.primary().read_at(0, &mut start).ok()?;
+    let wide = start.starts_with(&[0xff, 0xfe]) || start.starts_with(&[0xfe, 0xff]);
+    if read == 0 || (!wide && start[..read].contains(&0)) {
+        return None;
+    }
+    artifact.text_prefix(TEXT_PROBE_PREFIX).ok()
+}
+
+/// Reads a list whose names and comments can have any 8-bit encoding. Bytes
+/// that are not UTF-8 become U+FFFD, so callers must not take a hash or a
+/// salt that holds one.
+pub(crate) fn read_list(artifact: &Artifact, what: &str) -> Result<String, ExtractError> {
+    let data = artifact.primary().read_all().map_err(|error| {
+        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
+    })?;
+    if data.starts_with(&[0xff, 0xfe]) || data.starts_with(&[0xfe, 0xff]) {
+        return decode_text(data, what);
+    }
+    let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&data);
+    Ok(String::from_utf8_lossy(data).into_owned())
 }
 
 /// Deepest element nesting that is parsed. The formats read here stay far

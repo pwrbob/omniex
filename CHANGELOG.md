@@ -484,72 +484,6 @@ version is zero, a minor release may change the CLI or a serialization.
     many tables or zero clusters. QCOW2 images with compressed clusters, an
     external data file or extended L2 entries are refused with that reason.
   - A damaged WinZip AES entry or one over 64 MiB no longer hides the others.
-- iSCSI CHAP logins are detected as `iscsi-chap` only, for every challenge
-  length; `--type chap` still extracts them for John.
-- An MSCHAPv2 login that no hash line can hold no longer hides the others.
-- OpenPGP files: every armored block is read, and a key or message that no line
-  can describe is reported instead of ending the extraction: offline and
-  smartcard keys, version 3 keys, messages also encrypted to a public key, AEAD
-  protection, SHA-3 and the RFC 9580 curve formats. Unknown packets are passed
-  over. Brainpool and secp256k1 keys, keys with a simple or salted
-  string-to-key and keys with only a checksum are extracted, and `gpg -c`
-  files over 1 MiB are detected. hashcat 17040 is offered RSA keys only, and
-  John no keys of the GnuPG agent, whose IV it refuses.
-- Files that aborted omniex are refused: SQLite b-trees and overflow pages that
-  form a loop, records longer than the file, and deeply nested BER, key4.db and
-  Clipperz data. A SIP message with an impossible length no longer stops the
-  scan.
-- SHA-crypt, md5crypt and apr1 hashes with a round count were written as
-  `rounds=$6000$`, which no tool reads. md5crypt and apr1 hashes with one are
-  offered to hashcat only.
-- PKCS#12 files written by Firefox gave a hash of the wrong data. BitShares and
-  LastPass databases lost about one in eight large records, and a LastPass
-  export its vault after an unrelated `iterations=`.
-- RAR archives with very many files are detected again, as 0.2.4 did. An
-  archive or record that cannot be read no longer hides the others, and is
-  reported: split, solid and empty files, records without or with a damaged
-  password check value, and volumes or incomplete archives with encrypted
-  headers, whose lines could never crack. When nothing else is in the file,
-  detection gives that reason.
-- Network captures are read by one reader for every type. It reads link types
-  that were passed over (loopback, PPP, PPPoE, 802.11, PPI, Prism, AVS, TZSP),
-  every section of a pcapng file in either byte order, fragmented IP packets,
-  repeated and reordered TCP segments, and packets without a length from the
-  sending host. A capture that ends inside a packet keeps what comes before,
-  and large ones are detected by what they hold first. Unread link types are
-  named.
-- WPA: names come from the network in use, messages of different logins are not
-  paired, PMKIDs in association requests, 802.1X version 3 and bridges are
-  read, and networks with SHA-256 or fast roaming get the line for their key
-  derivation. WPA3, Enterprise and nameless handshakes are reported.
-  `wpa-pmkid-legacy` no longer makes PMKID captures ambiguous.
-- MSCHAPv2 and CHAP logins are found in PPTP, L2TP, VLANs and PPP captures, and
-  after a Success message. User names that a line cannot hold, or that are not
-  UTF-8, are written as the challenge hash. Mutual iSCSI logins are paired
-  correctly and base64 values read; other algorithms than MD5 are reported.
-- Lines that could never crack or load are no longer written: signed OSPF, RIP
-  and NTP packets with another algorithm, packets the capture cut, SIP logins
-  with `auth-int` or a `*`, and VNC logins of TightVNC, whose challenge was
-  misread. EIGRP hellos with a sequence and packets over IPv6 are right now,
-  and TCP MD5 over IPv6, GLBP and HSRP for IPv6 are read.
-- `radius` takes `--opt user=` to name whose password is known. Hashcat is
-  offered iSCSI challenges of 16 bytes and TACACS+ replies of up to 128 only.
-- Oracle logins with 4-byte packet lengths are read, and other or damaged
-  streams, SIP bodies, IKE exchanges with longer hashes and VNC sessions on any
-  port no longer hide a login.
-- One hash with a control character in a name no longer hides the others of a
-  file.
-- `db.kdbx.key`, `.keyfile` and `.salt` are attached as documented; `db.key` is
-  used only when the first does not exist.
-- Password files: hashes of locked accounts are extracted, a comment in another
-  encoding no longer makes the file unreadable, and an ordinary word is no
-  longer detected with certainty as a DES or BSDi hash.
-- SQLite: rows of a write-ahead log are read from `--companion wal=`, and its
-  absence is reported when the database uses one. UTF-16 databases are read. A
-  LastPass database with several accounts gives the vault of the named one, and
-  one odd Apple note no longer hides the others.
-- Firefox and Thunderbird stores without a primary password are reported
-  instead of giving a hash.
 - ZIP: `pkzip` takes `--opt entry=NAME` for archives with several passwords and
   says when it joins entries. An archive that lost its end is read from its
   local headers, with the CRC and sizes of its data descriptors, in one pass.
@@ -560,20 +494,43 @@ version is zero, a minor release may change the CLI or a serialization.
   archives over 8 MiB are cut to what the first file needs, and Zstandard is
   offered to hashcat. Stray signatures are told apart by the header checksum,
   and damaged headers no longer panic.
+- RAR archives with very many files are detected again, as 0.2.4 did. An
+  archive or record that cannot be read no longer hides the others, and is
+  reported: split, solid and empty files, records without or with a damaged
+  password check value, and volumes or incomplete archives with encrypted
+  headers, whose lines could never crack. When nothing else is in the file,
+  detection gives that reason.
+- FileVault 2 and APFS volumes are detected in the partitions of a disk.
 - BitLocker disks with 4096-byte sectors are read, and a volume that a password
   does not open says what does, a suspended one above all.
+- `luks-v1` and `luks-v2` read partitions and virtual disks, `ansible-vault`
+  reads vaults inside YAML files, and `openbsd-softraid` returns every volume.
+- KeePass databases with the AES-KDF id of KeePassXC, or with another
+  end-of-header content, are read.
+- OpenPGP files: every armored block is read, and a key or message that no line
+  can describe is reported instead of ending the extraction: offline and
+  smartcard keys, version 3 keys, messages also encrypted to a public key, AEAD
+  protection, SHA-3 and the RFC 9580 curve formats. Unknown packets are passed
+  over. Brainpool and secp256k1 keys, keys with a simple or salted
+  string-to-key and keys with only a checksum are extracted, and `gpg -c`
+  files over 1 MiB are detected. hashcat 17040 is offered RSA keys only, and
+  John no keys of the GnuPG agent, whose IV it refuses.
 - OpenPGP keys of RSA-5120 and more are offered to John only.
-- Extractors read the files that the programs themselves write, where they
-  followed a wrong layout before:
-  - `ntlm`: SAM hives. They need `--companion SYSTEM=PATH`, since the boot key
-    is in the SYSTEM hive.
-  - `dpapi`: master key files with any flags, and 3DES keys.
-  - `apfs`, `encfs`, `filezilla-server`, `virtualbox` (all disks of a machine),
-    `vmware-vmx`, `odf` manifests of OpenOffice 2, and `telegram` from Desktop
-    2.1.14 on.
-  - `android-fde`: footers of Android 4, in partition images and whole disks. A
-    footer partition alone needs `--companion data=PATH`.
-- Network captures:
+- A PuTTY, SSH or PKCS#8 key that is cut off or that no line can hold is
+  reported and no longer hides the other keys of a file.
+- PKCS#12 files written by Firefox gave a hash of the wrong data. BitShares and
+  LastPass databases lost about one in eight large records, and a LastPass
+  export its vault after an unrelated `iterations=`.
+- PKCS#8 keys that no tool reads and damaged GNOME keyrings give their reason,
+  and `ecryptfs` version 1 files are named as candidates.
+- Network captures are read by one reader for every type. It reads link types
+  that were passed over (loopback, PPP, PPPoE, 802.11, PPI, Prism, AVS, TZSP),
+  every section of a pcapng file in either byte order, fragmented IP packets,
+  repeated and reordered TCP segments, and packets without a length from the
+  sending host. A capture that ends inside a packet keeps what comes before,
+  and large ones are detected by what they hold first. Unread link types are
+  named.
+- Kerberos and NTLM exchanges in captures:
   - Kerberos and NTLM messages that span TCP segments are read, and NTLM logins
     over HTTP, SMTP and IMAP, which carry them in base64.
   - NTLM responses are paired with the challenge of their own connection.
@@ -586,21 +543,33 @@ version is zero, a minor release may change the CLI or a serialization.
   - `krb5tgs-aes` ignores tickets for `krbtgt` and takes `--opt spn=`.
   - `krb4` reads the real reply layout and UDP port 750. It needs
     `--opt key=des` or `--opt key=afs`, which a reply does not tell.
-- Lines that could never crack are no longer written:
-  - LUKS volumes with a detached header need `--companion data=PATH`.
-  - Bitwarden accounts with Argon2id, PuTTY keys whose
-    comment is not UTF-8 and old KWallet files with the CBC cipher are refused.
-  - Java private keys of 128, 129 and 256 to 258 bytes and `.sparseimage` files
-    get the right known data.
-  - The `enckey.dat` and `keychain.dat` next to an ENCDataVault are attached.
-  - `ansible-vault` lines are offered to each tool only within its limits.
-- One record that no tool reads no longer hides the others: LUKS keyslots,
-  SSH, PuTTY and Java keys and CoreStorage volumes.
-- `luks-v1` and `luks-v2` read partitions and virtual disks, `ansible-vault`
-  reads vaults inside YAML files, and `openbsd-softraid` returns every volume.
-- KeePass databases with the AES-KDF id of KeePassXC, or with another
-  end-of-header content, are read.
-- `pwsafe` reads databases of fewer than 360 bytes, of which John needs 72.
+- WPA: names come from the network in use, messages of different logins are not
+  paired, PMKIDs in association requests, 802.1X version 3 and bridges are
+  read, and networks with SHA-256 or fast roaming get the line for their key
+  derivation. WPA3, Enterprise and nameless handshakes are reported.
+  `wpa-pmkid-legacy` no longer makes PMKID captures ambiguous.
+- MSCHAPv2 and CHAP logins are found in PPTP, L2TP, VLANs and PPP captures, and
+  after a Success message. User names that a line cannot hold, or that are not
+  UTF-8, are written as the challenge hash. Mutual iSCSI logins are paired
+  correctly and base64 values read; other algorithms than MD5 are reported.
+- iSCSI CHAP logins are detected as `iscsi-chap` only, for every challenge
+  length; `--type chap` still extracts them for John.
+- An MSCHAPv2 login that no hash line can hold no longer hides the others.
+- `radius` takes `--opt user=` to name whose password is known. Hashcat is
+  offered iSCSI challenges of 16 bytes and TACACS+ replies of up to 128 only.
+- Oracle logins with 4-byte packet lengths are read, and other or damaged
+  streams, SIP bodies, IKE exchanges with longer hashes and VNC sessions on any
+  port no longer hide a login.
+- Captured lines that could never crack or load are no longer written: signed OSPF, RIP
+  and NTP packets with another algorithm, packets the capture cut, SIP logins
+  with `auth-int` or a `*`, and VNC logins of TightVNC, whose challenge was
+  misread. EIGRP hellos with a sequence and packets over IPv6 are right now,
+  and TCP MD5 over IPv6, GLBP and HSRP for IPv6 are read.
+- Password files: hashes of locked accounts are extracted, a comment in another
+  encoding no longer makes the file unreadable, nor a name in LDIF, SQL, AIX
+  and RACF files, and large files are detected. An ordinary word is no longer
+  detected with certainty as a DES or BSDi hash, nor 16 hex digits as a MySQL 3
+  or RACF one.
 - Lists, logs and dumps:
   - Text files may have a byte order mark or be UTF-16, and only their start is
     read to detect them, so large dumps are named too.
@@ -610,28 +579,40 @@ version is zero, a minor release may change the CLI or a serialization.
     letters outside ASCII, and database hashes may follow a `user:`.
   - `krb5db-*` no longer puts keys under the previous user when a name has a
     space, and keeps the salt of renamed accounts.
-- Unrelated files are no longer taken for `racf-passphrase` and `lotus5`, and
-  a Word document with an embedded workbook is read as a Word document.
-- PKCS#8 keys that no tool reads and damaged GNOME keyrings give their reason,
-  and `ecryptfs` version 1 files are named as candidates.
-- Small hostile files no longer exhaust memory, the stack or time: keyrings and
-  DPAPI keys inside each other's data, deeply nested XML, and registry lists
-  and values that refer to each other.
-- A PuTTY, SSH or PKCS#8 key that is cut off or that no line can hold is
-  reported and no longer hides the other keys of a file.
-- `oldoffice` reads 56-bit RC4, presentations that were saved again and files
-  that lost their last bytes, and names Word 95 and Excel 95 files.
-- `bitwarden-master-hash` writes the address in lower case, as the salt has it,
-  and takes `--opt legacy` for data of old clients.
-- Unprotected Office documents and Outlook files, Telegram profiles without a
-  passcode, JCEKS keys and tokens without an HMAC are named as such in
-  detection, and no longer spoil `--all` or give a line that cannot crack.
-- FileVault 2 and APFS volumes are detected in the partitions of a disk.
+- SHA-crypt, md5crypt and apr1 hashes with a round count were written as
+  `rounds=$6000$`, which no tool reads. md5crypt and apr1 hashes with one are
+  offered to hashcat only.
+- `krb5db-*` reads UTF-16 exports and reports keys that it leaves out.
+- `mysql-sha1` holds hashcat mode 300, without the `*`, and macOS PBKDF2 lines
+  are offered to John and may hold the full 128-byte entropy.
+- SQLite: rows of a write-ahead log are read from `--companion wal=`, and its
+  absence is reported when the database uses one. UTF-16 databases are read. A
+  LastPass database with several accounts gives the vault of the named one, and
+  one odd Apple note no longer hides the others.
+- Firefox and Thunderbird stores without a primary password are reported
+  instead of giving a hash.
+- Extractors read the files that the programs themselves write, where they
+  followed a wrong layout before:
+  - `ntlm`: SAM hives. They need `--companion SYSTEM=PATH`, since the boot key
+    is in the SYSTEM hive.
+  - `dpapi`: master key files with any flags, and 3DES keys.
+  - `apfs`, `encfs`, `filezilla-server`, `virtualbox` (all disks of a machine),
+    `vmware-vmx`, `odf` manifests of OpenOffice 2, and `telegram` from Desktop
+    2.1.14 on.
+  - `android-fde`: footers of Android 4, in partition images and whole disks. A
+    footer partition alone needs `--companion data=PATH`.
 - `encdatavault-*` takes the version from the header, and an `index.dat` or the
   token of a sparse bundle says which companion it needs.
-- `krb5db-*` reads UTF-16 exports and reports keys that it leaves out.
-- EXTRACTION.md no longer lists sources that were never read, such as cached
-  credentials in a SECURITY hive.
+- `bitwarden-master-hash` writes the address in lower case, as the salt has it,
+  and takes `--opt legacy` for data of old clients.
+- `pwsafe` reads databases of fewer than 360 bytes, of which John needs 72.
+- `sqlcipher` takes `--opt preset`, `type` and `iterations`, and
+  `diskcryptor` an `--opt offset`. Companion files may have a byte order mark
+  or be UTF-16, and a wrong value is reported as such.
+- `radius` and `lastpass` read companion files with a byte order mark or in
+  UTF-16, which gave lines that never crack.
+- `db.kdbx.key`, `.keyfile` and `.salt` are attached as documented; `db.key` is
+  used only when the first does not exist.
 - Wallet extraction reads every record of a file and reports the ones it
   leaves out: a damaged or unsupported record no longer hides the good ones in
   1Password, Cardano, Armory, Stellar, Tezos, Dogechain, Blockchain.com, Keplr
@@ -645,81 +626,107 @@ version is zero, a minor release may change the CLI or a serialization.
 - Bisq wallets are read as bitcoinj writes them; real ones were refused as
   unencrypted. Armory hashes have the memory size John expects, and `armory`
   holds each value in its own field and checks the checksum.
+- Wallet hashes are offered only to modes that load and can crack them:
+  Ethereum (John reads scrypt and pre-sale wallets too), Blockchain.com,
+  Bitcoin wallets over 999,999 rounds, Electrum `yprv` keys, and WIF keys by
+  the kind of their public key.
 - Files that only resemble a wallet are no longer recognized with certainty:
   databases with an `encryption_key`, a SHA-512 `checksum`, keystores of other
   chains than Ethereum, and Ethereum keystores as Keplr. `openssl-enc` answers
   with certainty only when its options are given, so `--all` works for
   MultiBit keys. Unencrypted Bitcoin, Electrum and MultiBit wallets are named.
-- Wallet hashes are offered only to modes that load and can crack them:
-  Ethereum (John reads scrypt and pre-sale wallets too), Blockchain.com,
-  Bitcoin wallets over 999,999 rounds, Electrum `yprv` keys, and WIF keys by
-  the kind of their public key.
-- Crafted CBOR, LevelDB, SQLite and Tezos files no longer crash omniex or keep
-  it busy, and files with many WIF keys are read quickly.
 - Backups, keystores and vaults: Xiaomi's Android backups, UBER keystores,
   GELI providers in the partitions of a disk image, Dashlane vaults of any
   name and Enpass 5 `.walletx` files are recognized. An unencrypted or cut
   record no longer hides others in Android and Veeam backups, and Flask
   cookies and `known_hosts` entries that were dropped in silence are read or
   reported.
-- Unrelated files are no longer claimed as Veeam backups, PGP self-decrypting
-  archives, Bouncy Castle keystores, STRIP or Enpass databases, encrypted
-  volumes or LastPass CLI files, so plain text is reported as not recognized.
-- `sqlcipher` takes `--opt preset`, `type` and `iterations`, and
-  `diskcryptor` an `--opt offset`. Companion files may have a byte order mark
-  or be UTF-16, and a wrong value is reported as such.
 - Signal preferences are read by their names. A crafted XML file or Java
   keystore no longer makes omniex busy or run out of memory.
-- John's `BitLocker-opencl` is named for recovery passwords. RAR3 files over
-  327,520 packed bytes, LastPass CLI addresses over 32 bytes and long Java key
-  aliases no longer give lines that a tool refuses, and `bitwarden-master-hash`
-  has its second iteration count in place of a `kdf`.
-- `extract --tool` prints every hash the tool reads and warns about the rest,
-  instead of failing at the first one it does not read. `--format human`
-  follows `--tool` too, and `--opt full-data --tool hashcat` no longer prints a
-  line over hashcat's limit. An unknown `--companion` name is a usage error.
-  `--full` no longer takes minutes for values of several kilobytes.
 - PDF extraction reads V 1, 2 and 4 with R 2 to 4, takes the key length from
   the version and crypt filter as readers do, and gives each of several joined
   or attached documents its own ID. PDFs without a document ID, with escaped
   names, or with permissions as a real or 64-bit number are read, files up to
   2 MiB are detected wherever the dictionary lies, and larger ones are no
   longer read into memory. Crafted files no longer stall or crash it.
-- Lines are offered only to the tools that load them: NetNTLM names and blobs,
-  POP3 APOP challenges, sheet protection spin counts, SAP CODVN H salts,
-  DPAPI contents, Argon2 variants, IKE payloads, Snefru and Telegram formats,
-  and text with a `:`, at which John splits a line. An LMv2 or NTLMv2 line of
-  the form `DOMAIN\user:::` is split as John splits it.
-- Parsers refuse what no tool loads: `mssql-2025`, `redhat-389ds`,
-  `sap-codvn-h`, `pkzip`, `blockchain-second`, `windows-hello`, `dpapi`,
-  `racf-passphrase` and `lotus85` check their lengths, and `hmac` leaves
-  `$DCC2$` and `M$` lines to their own types. The first three have real salt
-  and digest fields in place of a payload.
-- `mysql-sha1` holds hashcat mode 300, without the `*`, and macOS PBKDF2 lines
-  are offered to John and may hold the full 128-byte entropy.
+- `office` reads password-protected Access databases and OneNote sections of
+  Office 2010 and later, and offers each tool only the key sizes, salts and
+  spin counts it reads.
+- `office2016-sheetprotection` also reads the passwords of chart, macro and
+  dialog sheets, of editable ranges, of the workbook structure and to modify
+  the file, and a sheet it cannot read no longer hides the others.
+- `oldoffice` reads 56-bit RC4, presentations that were saved again and files
+  that lost their last bytes, and names Word 95 and Excel 95 files.
+- `oldoffice` lines with both a second block and an RC4 key are parsed.
+- OpenDocument files of OpenOffice.org 1 to 3 are read, a member of at least
+  1024 bytes is chosen, as the tools need, and OpenPGP and encrypted-package
+  documents are named as such.
+- iWork verifiers are all read, also from the `.iwpv2` file of a document in
+  package form.
+- Outlook files with the default compressible encryption give their password
+  checksum; the method was read at the wrong offset.
 - Apple files as macOS and iTunes write them: password plists with 128 bytes of
   entropy, in XML form or as a decoded `ShadowHashData`, the text shadow files
   of macOS 10.4 to 10.6, every keychain of a file by its metadata table and
   with blob versions 0x101 and 0x200, XML `Manifest.plist` files, and
   AES disk images with more than one key. Unencrypted backups and keybags of
   another kind no longer give a line that cannot crack.
-- iWork verifiers are all read, also from the `.iwpv2` file of a document in
-  package form.
-- OpenDocument files of OpenOffice.org 1 to 3 are read, a member of at least
-  1024 bytes is chosen, as the tools need, and OpenPGP and encrypted-package
-  documents are named as such.
-- `office2016-sheetprotection` also reads the passwords of chart, macro and
-  dialog sheets, of editable ranges, of the workbook structure and to modify
-  the file, and a sheet it cannot read no longer hides the others.
-- `office` reads password-protected Access databases and OneNote sections of
-  Office 2010 and later, and offers each tool only the key sizes, salts and
-  spin counts it reads.
-- Outlook files with the default compressible encryption give their password
-  checksum; the method was read at the wrong offset.
+- One record that no tool reads no longer hides the others: LUKS keyslots,
+  SSH, PuTTY and Java keys and CoreStorage volumes.
+- One hash with a control character in a name no longer hides the others of a
+  file.
+- Recognised files whose hash no tool can use say so in detection, instead of
+  sending the user to unrelated types: LUKS, GELI, softraid, KeePass and
+  Outlook files, as BitLocker volumes do.
+- Unprotected Office documents and Outlook files, Telegram profiles without a
+  passcode, JCEKS keys and tokens without an HMAC are named as such in
+  detection, and no longer spoil `--all` or give a line that cannot crack.
+- Other files are no longer taken for `racf-passphrase` and `lotus5`, and
+  a Word document with an embedded workbook is read as a Word document.
+- Unrelated files are no longer claimed as Veeam backups, PGP self-decrypting
+  archives, Bouncy Castle keystores, STRIP or Enpass databases, encrypted
+  volumes or LastPass CLI files, so plain text is reported as not recognized.
+- Lines of files that could never crack are no longer written:
+  - LUKS volumes with a detached header need `--companion data=PATH`.
+  - Bitwarden accounts with Argon2id, PuTTY keys whose
+    comment is not UTF-8 and old KWallet files with the CBC cipher are refused.
+  - Java private keys of 128, 129 and 256 to 258 bytes and `.sparseimage` files
+    get the right known data.
+  - The `enckey.dat` and `keychain.dat` next to an ENCDataVault are attached.
+  - `ansible-vault` lines are offered to each tool only within its limits.
+- Lines are offered only to the tools that load them: NetNTLM names and blobs,
+  POP3 APOP challenges, sheet protection spin counts, SAP CODVN H salts,
+  DPAPI contents, Argon2 variants, IKE payloads, Snefru and Telegram formats,
+  and text with a `:`, at which John splits a line. An LMv2 or NTLMv2 line of
+  the form `DOMAIN\user:::` is split as John splits it.
 - John gets lines for `yescrypt` (`crypt`), `jwt` (HMAC-SHA256 to 512, within
   their message lengths), `ldap-sha1`, `aix-smd5`, `apfs` (`FVDE`),
   `multibit-wallet`, `multibit-hd` and `bitshares` (`dynamic_84`).
-- `oldoffice` lines with both a second block and an RC4 key are parsed.
+- John's `BitLocker-opencl` is named for recovery passwords. RAR3 files over
+  327,520 packed bytes, LastPass CLI addresses over 32 bytes and long Java key
+  aliases no longer give lines that a tool refuses, and `bitwarden-master-hash`
+  has its second iteration count in place of a `kdf`.
+- Parsers refuse what no tool loads: `mssql-2025`, `redhat-389ds`,
+  `sap-codvn-h`, `pkzip`, `blockchain-second`, `windows-hello`, `dpapi`,
+  `racf-passphrase` and `lotus85` check their lengths, and `hmac` leaves
+  `$DCC2$` and `M$` lines to their own types. The first three have real salt
+  and digest fields in place of a payload.
+- `extract --tool` prints every hash the tool reads and warns about the rest,
+  instead of failing at the first one it does not read. `--format human`
+  follows `--tool` too, and `--opt full-data --tool hashcat` no longer prints a
+  line over hashcat's limit. An unknown `--companion` name is a usage error.
+  `--full` no longer takes minutes for values of several kilobytes.
+- Files that aborted omniex are refused: SQLite b-trees and overflow pages that
+  form a loop, records longer than the file, and deeply nested BER, key4.db and
+  Clipperz data. A SIP message with an impossible length no longer stops the
+  scan.
+- Small hostile files no longer exhaust memory, the stack or time: keyrings and
+  DPAPI keys inside each other's data, deeply nested XML, and registry lists
+  and values that refer to each other.
+- Crafted CBOR, LevelDB, SQLite and Tezos files no longer crash omniex or keep
+  it busy, and files with many WIF keys are read quickly.
+- EXTRACTION.md no longer lists sources that were never read, such as cached
+  credentials in a SECURITY hive.
 - **Breaking:** more types that describe the same hash are merged, so their
   lines are parsed without `--type` and convert between the tools:
   - `bcrypt` replaces `bcrypt-md5`, `bcrypt-sha1` and `bcrypt-sha512`, and

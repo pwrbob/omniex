@@ -186,7 +186,7 @@ fn pst_probe_and_errors() {
     header[0x1cd] = 2;
     assert!(matches!(
         pst.probe(&Artifact::from_bytes("high", header)),
-        Probe::Maybe(_)
+        Probe::Unsupported(_)
     ));
 }
 

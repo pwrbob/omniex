@@ -1,8 +1,6 @@
 //! Unix password hashes from shadow, passwd, and htpasswd style files.
 
-use std::str;
-
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, read_list, text_start};
 use crate::types::{
     Apr1, Bcrypt, BsdiCrypt, DesCrypt, Md5Crypt, Sha1crypt, Sha256Crypt, Sha512Crypt, SunMd5,
     Yescrypt,
@@ -27,8 +25,8 @@ fn unlock(field: &str) -> &str {
 
 /// Whether the fields are those of passwd (7), shadow (9) or master.passwd
 /// (10), which have numbers or nothing after the hash.
-fn is_entry(fields: &[&[u8]]) -> bool {
-    let number = |field: &[u8]| field.iter().all(u8::is_ascii_digit);
+fn is_entry(fields: &[&str]) -> bool {
+    let number = |field: &str| field.bytes().all(|byte| byte.is_ascii_digit());
     matches!(fields.len(), 7 | 9 | 10)
         && !fields[0].is_empty()
         && number(fields[2])
@@ -37,21 +35,16 @@ fn is_entry(fields: &[&[u8]]) -> bool {
 
 /// Reads the hash field of every line. The other fields can have any encoding.
 fn candidates(artifact: &Artifact) -> Result<Vec<Candidate>, ExtractError> {
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
+    let text = read_list(artifact, "password file")?;
     let mut values = Vec::new();
-    for line in data.split(|byte| *byte == b'\n') {
+    for line in text.lines() {
         let line = line.trim_ascii();
-        if line.is_empty() || line.starts_with(b"#") {
+        if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let fields: Vec<&[u8]> = line.split(|byte| *byte == b':').collect();
-        let field = fields.get(1).copied().unwrap_or(line).trim_ascii();
-        let Ok(text) = str::from_utf8(field).map(unlock) else {
-            continue;
-        };
-        if !matches!(text, "" | "*" | "x") {
+        let fields: Vec<&str> = line.split(':').collect();
+        let text = unlock(fields.get(1).copied().unwrap_or(line).trim_ascii());
+        if !matches!(text, "" | "*" | "x") && !text.contains(char::REPLACEMENT_CHARACTER) {
             values.push(Candidate {
                 text: text.to_owned(),
                 entry: is_entry(&fields),
@@ -84,7 +77,10 @@ fn probe<T>(artifact: &Artifact, prefixed: bool) -> Probe
 where
     T: Parse + HashValue + 'static,
 {
-    match extract::<T>(artifact) {
+    let Some(start) = text_start(artifact) else {
+        return Probe::No;
+    };
+    match extract::<T>(&start) {
         Ok(hashes) if prefixed || hashes.iter().any(|(_, entry)| *entry) => {
             Probe::yes("password hash line")
         }

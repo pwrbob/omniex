@@ -196,6 +196,8 @@ fn volume_at(source: &dyn ReadAt, offset: u64) -> Result<Option<OpenbsdSoftraid>
     decode(&data)
 }
 
+const NOT_FOUND: &str = "softraid metadata not found";
+
 /// Every CRYPTO volume that a passphrase opens. A disk can hold other
 /// softraid metadata too, such as a RAID 1 chunk or a key disk.
 fn parse(artifact: &Artifact) -> Result<Vec<OpenbsdSoftraid>, ExtractError> {
@@ -214,9 +216,10 @@ fn parse(artifact: &Artifact) -> Result<Vec<OpenbsdSoftraid>, ExtractError> {
         }
     }
     if found.is_empty() {
-        return Err(left_out.into_iter().next().unwrap_or_else(|| {
-            ExtractError::Unsupported("softraid metadata not found".to_owned())
-        }));
+        return Err(left_out
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| ExtractError::Unsupported(NOT_FOUND.to_owned())));
     }
     for error in left_out {
         artifact.note_skipped(error.to_string());
@@ -236,6 +239,9 @@ impl Extractor for OpenbsdSoftraidExtractor {
         }
         match parse(artifact) {
             Ok(_) => Probe::yes(EVIDENCE),
+            Err(ExtractError::Unsupported(reason)) if reason != NOT_FOUND => {
+                Probe::unsupported(reason)
+            }
             Err(_) => Probe::No,
         }
     }

@@ -3,7 +3,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, probe_text, read_text};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, probe_text, read_list};
 use crate::types::{LdapSha1, LdapSsha1, LdapSsha256, LdapSsha512};
 use crate::{HashType, HashValue, Parse, ParseOptions};
 
@@ -15,7 +15,7 @@ pub struct LdapSsha512Extractor;
 const ATTRIBUTE: &str = "userPassword:";
 
 fn values(artifact: &Artifact) -> Result<Vec<String>, ExtractError> {
-    let text = read_text(artifact, "LDIF file")?;
+    let text = read_list(artifact, "LDIF file")?;
     // RFC 2849: a line that starts with a space continues the one before.
     let text = text.replace("\r\n", "\n").replace("\n ", "");
     let mut values = Vec::new();
