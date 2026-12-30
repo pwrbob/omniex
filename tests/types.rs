@@ -5819,3 +5819,17 @@ fn crypt_lines_keep_their_round_count() {
         );
     }
 }
+
+#[test]
+fn hmac_salts_that_look_like_a_cached_logon_are_left_to_hashcat() {
+    let hmac = registry::by_slug("hmac").unwrap();
+    let options = ParseOptions::default();
+    for salt in ["$DCC2$8e86a279d6e182b3c811c559e6b15484", "M$user", "M$"] {
+        let line = format!("{}:{salt}", "86".repeat(16));
+        let value = registry::parse(hmac, &line, &options).unwrap();
+        assert_eq!(value.modes(), [Mode::Hashcat(50), Mode::Hashcat(60)]);
+    }
+    let line = format!("{}:m$user", "86".repeat(16));
+    let value = registry::parse(hmac, &line, &options).unwrap();
+    assert!(value.modes().contains(&Mode::John("HMAC-MD5")));
+}
