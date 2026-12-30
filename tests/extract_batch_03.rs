@@ -97,10 +97,10 @@ fn pdf_probe_and_errors() {
     data.truncate(600);
     assert!(pdf.extract(&Artifact::from_bytes("short", data)).is_err());
 
-    let missing_id = b"%PDF-1.4\ntrailer<</Encrypt 1 0 R>>\n1 0 obj<</Filter /Standard /V 2 /Length 128 /R 3 /P -4 /O (a) /U (b)>>endobj\n%%EOF"
+    let truncated = b"%PDF-1.4\ntrailer<</Encrypt 1 0 R>>\n1 0 obj<</Filter /Standard /V 2 /Length 128 /R 3 /P -4 /O (a) /U (b)>>endobj\n%%EOF"
         .to_vec();
     assert!(matches!(
-        pdf.probe(&Artifact::from_bytes("missing-id", missing_id)),
+        pdf.probe(&Artifact::from_bytes("truncated", truncated)),
         Probe::Maybe(_)
     ));
 }

@@ -731,7 +731,6 @@ pub use pbkdf1_sha1::Pbkdf1Sha1;
 pub use pbkdf2_hmac::{Pbkdf2Hmac, Pbkdf2Prf};
 pub use pbkdf2_utf16::Pbkdf2Sha512Utf16;
 pub use pdf::Pdf;
-pub(crate) use pdf::signed_permissions;
 pub use pem_private_key::PemPrivateKey;
 pub use peoplesoft_ps_token::PeoplesoftPsToken;
 pub use peoplesoft_sha1::PeoplesoftSha1;
