@@ -562,3 +562,16 @@ fn a_bcrypt_line_names_one_type() {
         [400, 40079]
     );
 }
+
+#[test]
+fn companions_are_required_only_where_every_file_needs_one() {
+    for (slug, name, required) in [
+        ("iphone-passcode", "uid-key", true),
+        ("kwallet", "salt", false),
+        ("ntlm", "SYSTEM", false),
+    ] {
+        let companions = extract::by_slug(slug).unwrap().companions();
+        let found = companions.iter().find(|spec| spec.name == name).unwrap();
+        assert_eq!(found.required, required, "{slug}");
+    }
+}
