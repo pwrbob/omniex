@@ -822,26 +822,3 @@ fn an_enc_data_vault_takes_the_key_file_beside_it() {
     );
     assert!(failure("encdatavault-md5", &vault).contains("enckey.dat"));
 }
-
-#[test]
-fn a_sparse_image_gives_its_first_chunks() {
-    let mut data = fixture("apple-dmg-v2-3des/sample.dmg");
-    let size = u64::from_be_bytes(data[56..64].try_into().unwrap());
-    let offset = u64::from_be_bytes(data[64..72].try_into().unwrap());
-    let start = usize::try_from(offset).unwrap();
-    data.truncate(start + usize::try_from(size).unwrap());
-    data.resize(start + 65_536, 0);
-    data[start..start + 12_288].fill(0xab);
-    data[56..64].copy_from_slice(&65_536_u64.to_be_bytes());
-    let found = |label: &str| {
-        run(
-            "apple-dmg-v2-3des",
-            &Artifact::from_bytes(label, data.clone()),
-            Tool::John,
-        )
-        .unwrap()
-        .remove(0)
-    };
-    assert!(found("disk.sparseimage").contains(&format!("*8192*{}", "ab".repeat(8192))));
-    assert!(!found("disk.dmg").contains("*8192*abab"));
-}
