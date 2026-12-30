@@ -1417,19 +1417,28 @@ fn a_presentation_saved_again_keeps_its_encryption_record() {
 
 #[test]
 fn one_response_shared_by_many_messages_is_read_once() {
-    let message = ntlm_authenticate("alice", &[0x11; 64]);
+    // Copies of the header, each with another length of the user name, all
+    // point at the data behind the last of them.
+    let user = "u".repeat(50);
+    let message = ntlm_authenticate(&user, &[0x11; 64]);
+    let header = &message[..64];
     let mut frame = Vec::new();
-    for _ in 0..50 {
-        frame.extend(&message[..64]);
+    for copy in 0..50_u16 {
+        let mut header = header.to_vec();
+        header[36..38].copy_from_slice(&(2 * (copy + 1)).to_le_bytes());
+        for field in [12, 20, 28, 36] {
+            let offset = u32::from_le_bytes(header[field + 4..field + 8].try_into().unwrap());
+            let moved = offset + 64 * u32::from(49 - copy);
+            header[field + 4..field + 8].copy_from_slice(&moved.to_le_bytes());
+        }
+        frame.extend(header);
     }
     frame.extend(&message[64..]);
-    frame.extend([0; 4096]);
     let input = capture(&[
         tcp(1001, 445, true, 1, &ntlm_challenge([0x11; 8])),
         tcp(1001, 445, false, 1, &frame),
     ]);
-    let found = extract::by_slug("netntlmv2").unwrap().extract(&input);
-    assert!(found.unwrap().len() < 50);
+    assert_eq!(run("netntlmv2", &input, Tool::John).unwrap().len(), 1);
 }
 
 #[test]
