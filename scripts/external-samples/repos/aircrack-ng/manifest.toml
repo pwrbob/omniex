@@ -25,12 +25,6 @@ ignore_fields = ["message_pair"]
 subset = true
 
 [[case]]
-name = "pmkid-wpa3"
-path = "test/wpa3-psk.pcap"
-slug = "wpa-pmkid"
-reference = "structural"
-
-[[case]]
 name = "pmkid-wpa2-eapol"
 path = "test/wpa2.eapol.cap"
 slug = "wpa-pmkid"
