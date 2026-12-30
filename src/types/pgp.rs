@@ -6,6 +6,9 @@
 //! and salt, and a key protected only by a checksum is followed by the sizes
 //! and values of the public numbers that John tests a password with.
 
+use std::io::Write;
+
+use super::ByteData;
 use crate::parse::FieldReader;
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
@@ -31,8 +34,8 @@ pub struct Pgp {
     pub modulus_size: u32,
 
     /// Encrypted key packet
-    #[field(role = ciphertext, encoding = hex)]
-    pub encrypted_data: Vec<u8>,
+    #[field(role = ciphertext, encoding = hex, ty = "Vec<u8>")]
+    pub encrypted_data: ByteData,
 
     /// String-to-key type (0 simple, 1 salted, 3 iterated)
     #[field(role = other, encoding = decimal)]
@@ -88,7 +91,7 @@ const ELGAMAL: u8 = 16;
 const DSA: u8 = 17;
 /// A secret key protected by a SHA-1 hash.
 const USAGE_SHA1: u8 = 254;
-const HASHCAT_MAX_DATA: usize = 1536;
+const HASHCAT_MAX_DATA: u64 = 1536;
 const S2K_SIMPLE: u8 = 0;
 const S2K_ITERATED: u8 = 3;
 
@@ -176,7 +179,7 @@ impl Parse for Pgp {
             algorithm,
             encrypted_size,
             modulus_size,
-            encrypted_data,
+            encrypted_data: encrypted_data.into(),
             s2k_type,
             s2k_mode,
             s2k_hash,
@@ -210,24 +213,29 @@ fn public_numbers(algorithm: u8, usage: u8) -> [bool; 3] {
 }
 
 impl Render for Pgp {
-    fn render_value(&self, _opts: &RenderOptions) -> String {
-        let mut line = format!("$gpg$*{}*{}", self.algorithm, self.encrypted_size);
+    fn render_value(&self, opts: &RenderOptions) -> String {
+        let mut out = Vec::new();
+        self.render_to(opts, &mut out)
+            .expect("the artifact is readable");
+        String::from_utf8(out).expect("OpenPGP lines are ASCII")
+    }
+
+    fn render_to(&self, _opts: &RenderOptions, out: &mut dyn Write) -> std::io::Result<()> {
+        write!(out, "$gpg$*{}*{}*", self.algorithm, self.encrypted_size)?;
         if self.algorithm != 0 {
-            line += &format!("*{}", self.modulus_size);
+            write!(out, "{}*", self.modulus_size)?;
         }
-        line += &format!(
-            "*{}*{}*{}*{}*{}",
-            crate::format::hex(&self.encrypted_data),
-            self.s2k_type,
-            self.s2k_mode,
-            self.s2k_hash,
-            self.cipher
-        );
+        self.encrypted_data.write_hex(out)?;
+        write!(
+            out,
+            "*{}*{}*{}*{}",
+            self.s2k_type, self.s2k_mode, self.s2k_hash, self.cipher
+        )?;
         if self.algorithm != 0 {
-            line += &format!("*{}*{}", self.iv_size, crate::format::hex(&self.iv));
+            write!(out, "*{}*{}", self.iv_size, crate::format::hex(&self.iv))?;
         }
         if let (Some(iterations), Some(salt)) = (self.iterations, self.salt) {
-            line += &format!("*{iterations}*{}", crate::format::hex(salt));
+            write!(out, "*{iterations}*{}", crate::format::hex(salt))?;
         }
         for number in [
             &self.modulus,
@@ -238,8 +246,12 @@ impl Render for Pgp {
         .into_iter()
         .flatten()
         {
-            line += &format!("*{}*{}", number.len(), crate::format::hex(number));
+            write!(out, "*{}*{}", number.len(), crate::format::hex(number))?;
         }
-        line
+        Ok(())
+    }
+
+    fn streams(&self) -> bool {
+        self.encrypted_data.is_streamed()
     }
 }

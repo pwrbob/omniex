@@ -388,7 +388,7 @@ pub(crate) fn find_next(
 ) -> Result<Option<u64>, ExtractError> {
     const CHUNK: usize = 64 << 10;
     let overlap = needle.len().saturating_sub(1);
-    let mut chunk = vec![0; CHUNK];
+    let mut chunk = vec![0; usize::try_from(source.len()).map_or(CHUNK, |len| len.min(CHUNK))];
     let mut offset = from;
     while offset < source.len() {
         let wanted = usize::try_from(source.len() - offset).map_or(CHUNK, |left| left.min(CHUNK));
@@ -416,7 +416,7 @@ pub(crate) fn find_all(
     const CHUNK: usize = 1 << 20;
     let overlap = needle.len().saturating_sub(1);
     let mut found = Vec::new();
-    let mut chunk = vec![0; CHUNK];
+    let mut chunk = vec![0; usize::try_from(source.len()).map_or(CHUNK, |len| len.min(CHUNK))];
     let mut offset = 0u64;
     while offset < source.len() {
         let wanted = usize::try_from(source.len() - offset).map_or(CHUNK, |left| left.min(CHUNK));

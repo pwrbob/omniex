@@ -351,3 +351,99 @@ fn pkzip_entry_count_does_not_size_the_mode_scan() {
     });
     assert!(largest < 1 << 20, "largest allocation was {largest} bytes");
 }
+
+/// An OpenPGP message for a password, with the data in parts of 64 KiB, as
+/// `gpg -c` writes it when it does not know the size.
+fn symmetric_pgp(length: usize) -> Vec<u8> {
+    let mut data = vec![0xc3, 13, 4, 9, 3, 8, 1, 2, 3, 4, 5, 6, 7, 8, 0xe0, 0xd2];
+    let body: Vec<u8> = std::iter::once(1)
+        .chain((0..length).map(|index| (index % 251) as u8))
+        .collect();
+    let mut parts = body.chunks(1 << 16).peekable();
+    while let Some(part) = parts.next() {
+        if parts.peek().is_some() {
+            data.push(224 + 16);
+        } else {
+            data.push(255);
+            data.extend(u32::try_from(part.len()).unwrap().to_be_bytes());
+        }
+        data.extend(part);
+    }
+    data
+}
+
+#[test]
+fn large_pgp_messages_stay_in_the_artifact() {
+    use omniex::{RenderOptions, Tool};
+
+    let options = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    let line = |data: Vec<u8>, bound: Option<usize>| {
+        let artifact = Artifact::from_bytes("message.gpg", data);
+        let mut out = Vec::new();
+        let mut streams = false;
+        let largest = largest_allocation(|| {
+            let hashes = extract::run(extract::by_slug("pgp").unwrap(), &artifact).unwrap();
+            assert_eq!(hashes.len(), 1);
+            streams = hashes[0].streams();
+            if bound.is_some() {
+                hashes[0].render_to(&options, &mut std::io::sink()).unwrap();
+            }
+        });
+        if let Some(bound) = bound {
+            assert!(largest < bound, "allocated {largest} bytes");
+        }
+        let hashes = extract::run(extract::by_slug("pgp").unwrap(), &artifact).unwrap();
+        hashes[0].render_to(&options, &mut out).unwrap();
+        (streams, String::from_utf8(out).unwrap())
+    };
+    let length = 6 << 20;
+    let (streams, large) = line(symmetric_pgp(length), Some(1 << 21));
+    assert!(streams);
+    let expected: String = (0..length)
+        .map(|index| format!("{:02x}", index % 251))
+        .collect();
+    assert_eq!(
+        large,
+        format!("$gpg$*0*{length}*{expected}*3*18*8*9*16777216*0102030405060708")
+    );
+
+    let (streams, small) = line(symmetric_pgp(100_000), None);
+    assert!(!streams);
+    assert!(small.contains(&expected[..200_000]));
+}
+
+#[test]
+fn sqlite_databases_are_read_by_page() {
+    let path = "tests/fixtures/artifacts/apple-secure-notes/NoteStore.sqlite";
+    let mut data = std::fs::read(path).unwrap();
+    let expected = extract::run(
+        extract::by_slug("apple-secure-notes").unwrap(),
+        &Artifact::from_bytes("NoteStore.sqlite", data.clone()),
+    )
+    .unwrap()
+    .len();
+    data.resize(32 << 20, 0);
+    let artifact = Artifact::from_bytes("NoteStore.sqlite", data);
+    let largest = largest_allocation(|| {
+        assert!(matches!(
+            probe("apple-secure-notes", &artifact),
+            Probe::Yes(_)
+        ));
+        let hashes = extract::run(extract::by_slug("apple-secure-notes").unwrap(), &artifact);
+        assert_eq!(hashes.unwrap().len(), expected);
+    });
+    assert!(largest < 1 << 20, "allocated {largest} bytes");
+}
+
+#[test]
+fn many_passwords_of_one_pgp_message_share_its_data() {
+    let message = symmetric_pgp(1 << 20);
+    let (session, data) = message.split_at(15);
+    let artifact = Artifact::from_bytes("message.gpg", [&session.repeat(2000), data].concat());
+    let hashes = extract::run(extract::by_slug("pgp").unwrap(), &artifact).unwrap();
+    assert_eq!(hashes.len(), 2000);
+    assert!(hashes.iter().all(|hash| hash.streams()));
+}

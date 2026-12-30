@@ -110,13 +110,12 @@ fn table_root(db: &Database<'_>, name: &str) -> Result<Option<(u32, Vec<String>)
 }
 
 fn parse(artifact: &Artifact) -> Result<Vec<AppleSecureNotes>, ExtractError> {
-    let data = sqlite::read(artifact)?;
-    if data.is_empty() {
+    if artifact.primary().is_empty() {
         return Err(ExtractError::Invalid(
             "Apple Notes database is empty".to_owned(),
         ));
     }
-    let db = Database::new(&data)?;
+    let db = Database::open(artifact)?;
     let (root, columns) = table_root(&db, NOTES_TABLE)?
         .ok_or_else(|| ExtractError::Unsupported("no Apple Notes crypto table".to_owned()))?;
     let index = |name: &str| {
@@ -179,7 +178,7 @@ fn parse(artifact: &Artifact) -> Result<Vec<AppleSecureNotes>, ExtractError> {
         Ok(())
     })?;
     left_out.report(artifact, !hashes.is_empty())?;
-    sqlite::note_log(artifact, &data);
+    sqlite::note_log(artifact, &db);
     if hashes.is_empty() {
         return Err(ExtractError::Unsupported(
             "no protected Apple Notes records".to_owned(),

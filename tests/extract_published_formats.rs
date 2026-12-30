@@ -952,6 +952,31 @@ fn stored_mysql_8_values_are_read_from_dumps() {
 }
 
 #[test]
+fn stored_mysql_8_values_are_read_across_the_parts_of_a_large_dump() {
+    // The dump is read in parts of 1 MiB that end at line breaks, and here the
+    // salts hold line breaks.
+    let value = |mark: u8| {
+        let mut value = b"$A$005$".to_vec();
+        value.extend([mark; 9]);
+        value.push(b'\n');
+        value.extend([mark; 10]);
+        value.extend([b'R'; 43]);
+        value
+    };
+    for shift in [0, 5, 16, 17, 18, 40, 70, 71] {
+        let mut dump = b"-- filler\n".repeat((1 << 20) / 10);
+        dump.truncate((1 << 20) - shift);
+        dump.extend([b"'", &value(b'x')[..], b"',\n"].concat());
+        dump.extend(b"-- filler\n".repeat(200_000));
+        dump.extend([b"'", &value(b'y')[..], b"'"].concat());
+        let found = run("mysql-a", &artifact(dump), Tool::Hashcat).unwrap();
+        assert_eq!(found.len(), 2, "{shift}: {found:?}");
+        assert!(found[0].contains("7878787878787878780A"), "{found:?}");
+        assert!(found[1].contains("7979797979797979790A"), "{found:?}");
+    }
+}
+
+#[test]
 fn hashes_after_a_user_name_are_read() {
     let found = |slug: &str, hash: &str, tool: Tool| {
         let named = run(slug, &artifact(format!("root:{hash}\n")), tool);

@@ -19,8 +19,7 @@ const OID_PBKDF2: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0c
 const OID_HMAC_SHA256: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x09];
 const OID_AES256_CBC: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x2a];
 
-fn metadata_row(data: &[u8]) -> Result<(Vec<u8>, Vec<u8>), ExtractError> {
-    let sqlite = Database::new(data)?;
+fn metadata_row(sqlite: &Database<'_>) -> Result<(Vec<u8>, Vec<u8>), ExtractError> {
     let mut root = None;
     sqlite.walk_table(1, &mut |payload, _| {
         let values = parse_record(payload)?;
@@ -163,8 +162,8 @@ pub(super) enum Key4 {
     Aes(MozillaAes),
 }
 
-pub(super) fn parse_key4(data: &[u8]) -> Result<Key4, ExtractError> {
-    let (global_salt, item) = metadata_row(data)?;
+pub(super) fn parse_key4(database: &Database<'_>) -> Result<Key4, ExtractError> {
+    let (global_salt, item) = metadata_row(database)?;
     let root = parse_der(&item)?;
     if root.tag != 0x30 {
         return Err(ExtractError::Invalid("invalid key4.db ASN.1".to_owned()));
@@ -345,13 +344,13 @@ pub(super) fn is_open_3des(global_salt: &[u8], entry_salt: &[u8], ciphertext: &[
 pub(super) const NO_PASSWORD: &str = "no primary password is set, so there is nothing to attack";
 
 fn parse(artifact: &Artifact) -> Result<MozillaAes, ExtractError> {
-    let data = sqlite::read(artifact)?;
-    match parse_key4(&data)? {
+    let database = Database::open(artifact)?;
+    match parse_key4(&database)? {
         Key4::Aes(value) if is_open(&value) => {
             Err(ExtractError::Unsupported(NO_PASSWORD.to_owned()))
         }
         Key4::Aes(value) => {
-            sqlite::note_log(artifact, &data);
+            sqlite::note_log(artifact, &database);
             Ok(value)
         }
         Key4::ThreeDes { .. } => Err(ExtractError::Unsupported(

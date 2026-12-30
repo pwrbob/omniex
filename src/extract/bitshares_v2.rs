@@ -3,7 +3,7 @@
 
 use super::{
     Artifact, CompanionSpec, ExtractError, Extracted, Extractor, LeftOut, Probe, budget_exceeded,
-    sqlite,
+    sqlite::{self, Database},
 };
 use crate::types::BitsharesV2;
 use crate::{HashType, HashValue};
@@ -12,15 +12,13 @@ pub struct BitsharesV2Extractor;
 
 /// The type 0 payload: the IV block and the padding block John decrypts.
 const WALLET_KEY_TAIL: usize = 32;
-/// Larger SQLite files are not wallets this extractor reads whole.
-const MAX_SQLITE: u64 = 64 * 1024 * 1024;
 
 /// The `encryption_key` of every wallet record, in file order. Other programs
 /// use that name too, so the record must have a wallet's other members.
-fn wallet_keys(data: &[u8]) -> (Vec<Vec<u8>>, LeftOut) {
+fn wallet_keys(database: &Database<'_>) -> Result<(Vec<Vec<u8>>, LeftOut), ExtractError> {
     let mut keys = Vec::new();
     let mut left_out = LeftOut::default();
-    sqlite::for_each_text_row(data, |row| {
+    sqlite::for_each_text_row(database, |row| {
         for value in row {
             match wallet_key(value) {
                 Some(Ok(tail)) if !keys.contains(&tail) => keys.push(tail),
@@ -28,8 +26,8 @@ fn wallet_keys(data: &[u8]) -> (Vec<Vec<u8>>, LeftOut) {
                 _ => {}
             }
         }
-    });
-    (keys, left_out)
+    })?;
+    Ok((keys, left_out))
 }
 
 /// The last blocks of a wallet record's key, or why John cannot use them.
@@ -60,23 +58,13 @@ fn wallet_key(value: &str) -> Option<Result<Vec<u8>, &'static str>> {
 }
 
 fn sqlite_wallet(artifact: &Artifact) -> Result<Option<Vec<Vec<u8>>>, ExtractError> {
-    let source = artifact.primary();
-    let mut header = [0; 16];
-    let read = source.read_at(0, &mut header).map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
-    if !sqlite::is_sqlite(&header[..read]) {
+    if !sqlite::is_database(artifact)? {
         return Ok(None);
     }
-    if source.len() > MAX_SQLITE {
-        return Err(ExtractError::Unsupported(
-            "SQLite file is too large for a BitShares wallet".to_owned(),
-        ));
-    }
-    let data = sqlite::read(artifact)?;
-    let (keys, left_out) = wallet_keys(&data);
+    let database = Database::open(artifact)?;
+    let (keys, left_out) = wallet_keys(&database)?;
     left_out.report(artifact, !keys.is_empty())?;
-    sqlite::note_log(artifact, &data);
+    sqlite::note_log(artifact, &database);
     Ok(Some(keys))
 }
 
@@ -152,9 +140,13 @@ impl Extractor for BitsharesV2Extractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
+        // Reading the pages of a large database uses up the probe's budget.
+        let named = artifact.primary().len() > super::TEXT_PROBE_PREFIX
+            && matches!(sqlite::is_database(artifact), Ok(true))
+            && names_a_wallet(artifact);
         match sqlite_wallet(artifact) {
             Ok(Some(keys)) if !keys.is_empty() => Probe::yes("BitShares SQLite wallet"),
-            Err(error) if budget_exceeded(&error) && names_a_wallet(artifact) => {
+            Err(error) if budget_exceeded(&error) && named => {
                 Probe::maybe("a BitShares SQLite wallet too large to read whole")
             }
             Ok(Some(_)) | Err(_) => Probe::No,

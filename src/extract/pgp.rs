@@ -4,11 +4,16 @@
 //! packet or curve it does not know and does not tell a checksum from a SHA-1
 //! protection.
 
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::ops::Range;
+use std::sync::Arc;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe};
-use crate::types::Pgp;
+use super::bounded::{SourceReader, find_all, find_next};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, MemorySource, Probe, ReadAt};
+use crate::types::{ByteData, Pgp};
 use crate::{HashType, HashValue};
 
 pub struct PgpExtractor;
@@ -46,10 +51,10 @@ fn token(data: &[u8], pos: usize) -> Option<(Vec<u8>, usize)> {
     quoted(data, pos).or_else(|| hash_hex(data, pos))
 }
 
+const AGENT_MARKER: &[u8] = b"openpgp-s2k3-ocb-aes";
+
 fn pgp_ocb(data: &[u8]) -> Option<Pgp> {
-    let marker = data
-        .windows(b"openpgp-s2k3-ocb-aes".len())
-        .position(|window| window == b"openpgp-s2k3-ocb-aes")?;
+    let marker = memchr::memmem::find(data, AGENT_MARKER)?;
     let sha = data[marker..]
         .windows(5)
         .position(|window| window == b"(sha1")?
@@ -93,7 +98,7 @@ fn pgp_ocb(data: &[u8]) -> Option<Pgp> {
         algorithm: 1,
         encrypted_size: u32::try_from(ciphertext.len()).ok()?,
         modulus_size: 4096,
-        encrypted_data: ciphertext,
+        encrypted_data: ciphertext.into(),
         s2k_type: 1,
         s2k_mode: 254,
         s2k_hash: 2,
@@ -110,6 +115,10 @@ fn pgp_ocb(data: &[u8]) -> Option<Pgp> {
 }
 
 const PROBE_PREFIX: u64 = 1 << 20;
+/// Longest packet other than encrypted data that is read. Keys are far shorter.
+const MAX_PACKET: u64 = 1 << 20;
+/// Encrypted data above this size stays in the artifact.
+const MAX_EMBEDDED: u64 = 4 << 20;
 
 const TAG_PUBLIC_SESSION_KEY: u8 = 1;
 const TAG_SIGNATURE: u8 = 2;
@@ -137,24 +146,30 @@ struct Evidence {
 impl Evidence {
     /// Reads packets. The last one of a cut file is incomplete, which still
     /// shows that data follows a session key.
-    fn read(&mut self, data: &[u8]) -> Option<FramingError> {
+    fn read(&mut self, source: &dyn ReadAt) -> Option<FramingError> {
         let mut session = false;
-        let (packets, error) = packets(data);
-        let cut = error.as_ref().and_then(|error| error.tag);
-        for packet in &packets {
+        let error = packets(source, |packet| {
+            let body = match packet.tag {
+                TAG_ENCRYPTED | TAG_INTEGRITY_PROTECTED => Vec::new(),
+                _ => match packet.read(source) {
+                    Some(body) => body,
+                    None => return,
+                },
+            };
             match packet.tag {
-                TAG_SECRET_KEY | TAG_SECRET_SUBKEY if secret_key(&packet.body).is_some() => {
+                TAG_SECRET_KEY | TAG_SECRET_SUBKEY if secret_key(&body).is_some() => {
                     self.secret_key = true;
                 }
-                TAG_SYMMETRIC_SESSION_KEY if session_key(&packet.body).is_some() => session = true,
-                TAG_PUBLIC_KEY | TAG_PUBLIC_SUBKEY if is_public_key(&packet.body) => {}
-                TAG_PUBLIC_SESSION_KEY if packet.body.first() == Some(&3) => {}
-                TAG_SIGNATURE if matches!(packet.body.first(), Some(3..=6)) => {}
+                TAG_SYMMETRIC_SESSION_KEY if session_key(&body).is_some() => session = true,
+                TAG_PUBLIC_KEY | TAG_PUBLIC_SUBKEY if is_public_key(&body) => {}
+                TAG_PUBLIC_SESSION_KEY if body.first() == Some(&3) => {}
+                TAG_SIGNATURE if matches!(body.first(), Some(3..=6)) => {}
                 TAG_ENCRYPTED | TAG_INTEGRITY_PROTECTED if session => self.encrypted_file = true,
-                _ => continue,
+                _ => return,
             }
             self.packet = true;
-        }
+        });
+        let cut = error.as_ref().and_then(|error| error.tag);
         if session && matches!(cut, Some(TAG_ENCRYPTED | TAG_INTEGRITY_PROTECTED)) {
             self.encrypted_file = true;
         }
@@ -180,18 +195,23 @@ impl Extractor for PgpExtractor {
         if pgp_ocb(&data).is_some() {
             return Probe::yes("GnuPG agent OCB private key");
         }
-        let blocks = armored_blocks(&data);
+        let not_binary = data.first().is_none_or(|first| first & 0x80 == 0);
+        let data = MemorySource::new(data);
+        let blocks = match armored_blocks(&data) {
+            Ok(blocks) => blocks,
+            Err(error) => return Probe::maybe(error.to_string()),
+        };
         let armored = !blocks.is_empty();
-        if !armored && data.first().is_none_or(|first| first & 0x80 == 0) {
+        if !armored && not_binary {
             return Probe::No;
         }
         let mut evidence = Evidence::default();
         let mut failure = None;
         if armored {
             for block in blocks {
-                match block {
+                match dearmor(&data, block) {
                     Ok(block) => {
-                        let error = evidence.read(&block);
+                        let error = evidence.read(&MemorySource::new(block));
                         failure = failure.or(error.map(|error| error.to_string()));
                     }
                     Err(error) => failure = failure.or(Some(error.to_owned())),
@@ -219,23 +239,25 @@ impl Extractor for PgpExtractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let data = artifact.primary().read_all().map_err(|error| {
-            ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-        })?;
-        if let Some(hash) = pgp_ocb(&data) {
+        let source = artifact.primary_shared();
+        if let Some(hash) = agent_key(source.as_ref())? {
             return Ok(vec![Box::new(hash) as Box<dyn HashValue>]);
         }
         let mut hashes = Vec::new();
         let mut left_out = LeftOut::default();
         let mut failure = None;
-        let mut blocks = armored_blocks(&data);
-        if blocks.is_empty() {
-            blocks.push(Ok(data));
+        let blocks = armored_blocks(source.as_ref())?;
+        let armored = !blocks.is_empty();
+        let mut read = |source: &Arc<dyn ReadAt>| {
+            read_hashes(source, &mut hashes, &mut left_out)
+                .map(|error| format!("invalid OpenPGP packet: {error}"))
+        };
+        if !armored {
+            failure = read(&source);
         }
         for block in blocks {
-            let error = match block {
-                Ok(block) => read_hashes(&block, &mut hashes, &mut left_out)
-                    .map(|error| format!("invalid OpenPGP packet: {error}")),
+            let error = match dearmor(source.as_ref(), block) {
+                Ok(block) => read(&(Arc::new(MemorySource::new(block)) as Arc<dyn ReadAt>)),
                 Err(error) => Some(format!("invalid OpenPGP armor: {error}")),
             };
             if let Some(error) = error {
@@ -260,50 +282,72 @@ impl Extractor for PgpExtractor {
     }
 }
 
+/// Reads the key file of a GnuPG agent, whose text names the protection.
+fn agent_key(source: &dyn ReadAt) -> Result<Option<Pgp>, ExtractError> {
+    const LONGEST: u64 = 1 << 20;
+    let Some(marker) = find_next(source, 0, AGENT_MARKER, "artifact")? else {
+        return Ok(None);
+    };
+    let data = source
+        .read_vec(marker, (source.len() - marker).min(LONGEST))
+        .map_err(|error| ExtractError::Invalid(format!("cannot read artifact: {error}")))?;
+    Ok(pgp_ocb(&data))
+}
+
 /// Converts every packet, and returns where the framing broke, if it did.
-fn read_hashes(data: &[u8], hashes: &mut Vec<Pgp>, left_out: &mut LeftOut) -> Option<FramingError> {
-    let (packets, error) = packets(data);
+fn read_hashes(
+    source: &Arc<dyn ReadAt>,
+    hashes: &mut Vec<Pgp>,
+    left_out: &mut LeftOut,
+) -> Option<FramingError> {
     let mut sessions: Vec<Result<StringToKey, &'static str>> = Vec::new();
-    for packet in packets {
-        match packet.tag {
-            TAG_SECRET_KEY | TAG_SECRET_SUBKEY => match convert(&packet.body) {
+    packets(source.as_ref(), |packet| match packet.tag {
+        TAG_SECRET_KEY | TAG_SECRET_SUBKEY => {
+            let body = packet.read(source.as_ref());
+            match body.map_or(Err(DAMAGED_KEY.to_owned()), |body| convert(&body)) {
                 Ok(Some(hash)) => hashes.push(hash),
                 Ok(None) => {}
                 Err(reason) => left_out.add(reason),
-            },
-            TAG_PUBLIC_SESSION_KEY => {
-                sessions.push(Err("OpenPGP session keys encrypted to a public key"));
             }
-            TAG_SYMMETRIC_SESSION_KEY => sessions.push(
-                session_key(&packet.body)
-                    .unwrap_or(Err("OpenPGP session-key packets of an unsupported version")),
-            ),
-            TAG_ENCRYPTED | TAG_INTEGRITY_PROTECTED | TAG_AEAD_ENCRYPTED => {
-                let payload = match (packet.tag, packet.body.split_first()) {
-                    (TAG_ENCRYPTED, _) => Some(packet.body.as_slice()),
-                    (TAG_INTEGRITY_PROTECTED, Some((1, payload))) => Some(payload),
-                    _ => None,
-                };
-                let Some(payload) = payload else {
-                    left_out.add("OpenPGP messages with AEAD encryption");
-                    sessions.clear();
-                    continue;
-                };
-                if sessions.is_empty() {
-                    left_out.add("OpenPGP messages without a session key");
-                }
-                for session in sessions.drain(..) {
-                    match session.and_then(|session| symmetric_hash(&session, packet.tag, payload))
-                    {
-                        Ok(hash) => hashes.push(hash),
-                        Err(reason) => left_out.add(reason),
-                    }
-                }
-            }
-            _ => {}
         }
-    }
-    error
+        TAG_PUBLIC_SESSION_KEY => {
+            sessions.push(Err("OpenPGP session keys encrypted to a public key"));
+        }
+        TAG_SYMMETRIC_SESSION_KEY => sessions.push(
+            packet
+                .read(source.as_ref())
+                .and_then(|body| session_key(&body))
+                .unwrap_or(Err("OpenPGP session-key packets of an unsupported version")),
+        ),
+        TAG_ENCRYPTED | TAG_INTEGRITY_PROTECTED | TAG_AEAD_ENCRYPTED => {
+            // Integrity protected data starts with its version.
+            let payload = match packet.tag {
+                TAG_ENCRYPTED => Some(packet.body.clone()),
+                TAG_INTEGRITY_PROTECTED if packet.first(source.as_ref()) == Some(1) => {
+                    Some(packet.without_first())
+                }
+                _ => None,
+            };
+            let Some(payload) = payload else {
+                left_out.add("OpenPGP messages with AEAD encryption");
+                sessions.clear();
+                return;
+            };
+            if sessions.is_empty() {
+                left_out.add("OpenPGP messages without a session key");
+            }
+            let payload = payload_data(source, payload, sessions.len());
+            for session in sessions.drain(..) {
+                let hash =
+                    session.and_then(|session| symmetric_hash(&session, packet.tag, &payload));
+                match hash {
+                    Ok(hash) => hashes.push(hash),
+                    Err(reason) => left_out.add(reason),
+                }
+            }
+        }
+        _ => {}
+    })
 }
 
 struct Reader<'a> {
@@ -444,9 +488,11 @@ fn secret_key(body: &[u8]) -> Option<Secret<'_>> {
     Some(Ok(Some((public, usage, reader.data))))
 }
 
+const DAMAGED_KEY: &str = "damaged OpenPGP secret-key packets";
+
 /// Converts a secret-key packet. `None` for a key that is not encrypted.
 fn convert(body: &[u8]) -> Result<Option<Pgp>, String> {
-    const DAMAGED: &str = "damaged OpenPGP secret-key packets";
+    const DAMAGED: &str = DAMAGED_KEY;
     let Some((public, usage, data)) = secret_key(body).ok_or(DAMAGED)?? else {
         return Ok(None);
     };
@@ -467,7 +513,7 @@ fn convert(body: &[u8]) -> Result<Option<Pgp>, String> {
         algorithm: 0,
         encrypted_size: u32::try_from(data.len()).map_err(|_| DAMAGED)?,
         modulus_size: 0,
-        encrypted_data: data.to_vec(),
+        encrypted_data: data.to_vec().into(),
         s2k_type: s2k.kind,
         s2k_mode: usage,
         s2k_hash: s2k.hash,
@@ -615,17 +661,31 @@ fn session_key(body: &[u8]) -> Option<Result<StringToKey, &'static str>> {
     })
 }
 
-fn symmetric_hash(session: &StringToKey, tag: u8, data: &[u8]) -> Result<Pgp, &'static str> {
+/// The encrypted data of a message, left in the artifact when it or its copies
+/// for each password are large.
+fn payload_data(source: &Arc<dyn ReadAt>, parts: Vec<Range<u64>>, passwords: usize) -> ByteData {
+    let embedded = total(&parts).saturating_mul(passwords as u64) <= MAX_EMBEDDED;
+    match embedded
+        .then(|| read_parts(source.as_ref(), &parts))
+        .flatten()
+    {
+        Some(data) => data.into(),
+        None => ByteData::streamed(parts, Arc::clone(source)),
+    }
+}
+
+fn symmetric_hash(session: &StringToKey, tag: u8, data: &ByteData) -> Result<Pgp, &'static str> {
+    let length = data.len();
     // The data starts with one block and two bytes to check the password.
-    if data.len() < block_size(session.cipher) + 2 {
+    if length < block_size(session.cipher) as u64 + 2 {
         return Err("damaged OpenPGP encrypted data");
     }
+    let encrypted_size = u32::try_from(length).map_err(|_| "OpenPGP messages of 4 GiB and more")?;
     Ok(Pgp {
         algorithm: 0,
-        encrypted_size: u32::try_from(data.len())
-            .map_err(|_| "OpenPGP messages of 4 GiB and more")?,
+        encrypted_size,
         modulus_size: 0,
-        encrypted_data: data.to_vec(),
+        encrypted_data: data.clone(),
         s2k_type: session.kind,
         s2k_mode: tag,
         s2k_hash: session.hash,
@@ -641,13 +701,49 @@ fn symmetric_hash(session: &StringToKey, tag: u8, data: &[u8]) -> Result<Pgp, &'
     })
 }
 
-struct PacketData {
+/// A packet whose body is left where it is, in one part or, for a body of
+/// partial lengths, in several.
+struct Packet {
     tag: u8,
-    body: Vec<u8>,
+    body: Vec<Range<u64>>,
+}
+
+fn total(parts: &[Range<u64>]) -> u64 {
+    parts.iter().map(|part| part.end - part.start).sum()
+}
+
+fn read_parts(source: &dyn ReadAt, parts: &[Range<u64>]) -> Option<Vec<u8>> {
+    let mut data = Vec::with_capacity(usize::try_from(total(parts)).ok()?);
+    for part in parts {
+        data.extend(source.read_vec(part.start, part.end - part.start).ok()?);
+    }
+    Some(data)
+}
+
+impl Packet {
+    /// The body, unless it is longer than any key or session key.
+    fn read(&self, source: &dyn ReadAt) -> Option<Vec<u8>> {
+        (total(&self.body) <= MAX_PACKET)
+            .then(|| read_parts(source, &self.body))
+            .flatten()
+    }
+
+    fn first(&self, source: &dyn ReadAt) -> Option<u8> {
+        let part = self.body.iter().find(|part| !part.is_empty())?;
+        source.read_vec(part.start, 1).ok()?.first().copied()
+    }
+
+    fn without_first(&self) -> Vec<Range<u64>> {
+        let mut body = self.body.clone();
+        if let Some(part) = body.iter_mut().find(|part| !part.is_empty()) {
+            part.start += 1;
+        }
+        body
+    }
 }
 
 struct FramingError {
-    offset: usize,
+    offset: u64,
     reason: &'static str,
     /// Type of the packet whose body is cut.
     tag: Option<u8>,
@@ -659,24 +755,58 @@ impl std::fmt::Display for FramingError {
     }
 }
 
-/// Splits data into packets (RFC 9580, section 4.2) up to the first header
-/// that is damaged or whose body exceeds the input.
-fn packets(data: &[u8]) -> (Vec<PacketData>, Option<FramingError>) {
-    let mut packets = Vec::new();
-    let mut pos = 0;
-    while pos < data.len() {
-        match packet(data, pos) {
-            Ok((packet, next)) => {
-                packets.push(packet);
-                pos = next;
-            }
-            Err(error) => return (packets, Some(error)),
-        }
-    }
-    (packets, None)
+/// Bytes of a source around the place read last, so that a run of short packets
+/// does not read each header on its own.
+struct Window<'a> {
+    source: &'a dyn ReadAt,
+    start: u64,
+    data: Vec<u8>,
 }
 
-fn packet(data: &[u8], offset: usize) -> Result<(PacketData, usize), FramingError> {
+impl Window<'_> {
+    const SIZE: u64 = 64 << 10;
+
+    /// The bytes at `offset`, or `None` when the source ends before.
+    fn get<const N: usize>(&mut self, offset: u64) -> Option<[u8; N]> {
+        let end = offset.checked_add(N as u64)?;
+        if end > self.source.len() {
+            return None;
+        }
+        if offset < self.start || end > self.start + self.data.len() as u64 {
+            let length = (self.source.len() - offset).min(Self::SIZE);
+            self.data = self.source.read_vec(offset, length).ok()?;
+            self.start = offset;
+        }
+        let at = usize::try_from(offset - self.start).ok()?;
+        self.data.get(at..at + N)?.try_into().ok()
+    }
+}
+
+/// Visits the packets (RFC 9580, section 4.2) up to the first header that is
+/// damaged or whose body exceeds the input.
+fn packets(source: &dyn ReadAt, mut visit: impl FnMut(&Packet)) -> Option<FramingError> {
+    let mut window = Window {
+        source,
+        start: 0,
+        data: Vec::new(),
+    };
+    let mut offset = 0;
+    while offset < source.len() {
+        match packet(&mut window, offset) {
+            Ok((packet, next)) => {
+                visit(&packet);
+                offset = next;
+            }
+            Err(error) => return Some(error),
+        }
+    }
+    None
+}
+
+fn packet(data: &mut Window<'_>, offset: u64) -> Result<(Packet, u64), FramingError> {
+    // Programs write parts of 512 bytes and more; far shorter ones would make
+    // the list of parts longer than the data.
+    const MAX_PARTS: usize = 1 << 20;
     let fail = |reason, tag| FramingError {
         offset,
         reason,
@@ -684,109 +814,143 @@ fn packet(data: &[u8], offset: usize) -> Result<(PacketData, usize), FramingErro
     };
     let cut = |tag| fail("packet length exceeds the input", Some(tag));
     let header = || fail("truncated packet header", None);
-    let first = data[offset];
+    let size = data.source.len();
+    let end = |start: u64, len: u32| {
+        let end = start + u64::from(len);
+        (end <= size).then_some(end)
+    };
+    let [first] = data.get(offset).ok_or_else(header)?;
     let mut pos = offset + 1;
     if first & 0x80 == 0 {
         return Err(fail("missing packet tag marker", None));
     }
     if first & 0x40 == 0 {
         let tag = first >> 2 & 0xf;
-        let width = match first & 3 {
-            0 => 1,
-            1 => 2,
-            2 => 4,
+        let (len, start) = match first & 3 {
+            0 => (data.get(pos).map(u8::from_be_bytes).map(u32::from), pos + 1),
+            1 => (
+                data.get(pos).map(u16::from_be_bytes).map(u32::from),
+                pos + 2,
+            ),
+            2 => (data.get(pos).map(u32::from_be_bytes), pos + 4),
             _ => {
-                let body = data[pos..].to_vec();
-                return Ok((PacketData { tag, body }, data.len()));
+                let body = std::iter::once(pos..size).collect();
+                return Ok((Packet { tag, body }, size));
             }
         };
-        let len = data
-            .get(pos..pos + width)
-            .ok_or_else(header)?
-            .iter()
-            .fold(0usize, |len, byte| len << 8 | usize::from(*byte));
-        pos += width;
-        let end = body_end(data, pos, len).ok_or_else(|| cut(tag))?;
-        let body = data[pos..end].to_vec();
-        return Ok((PacketData { tag, body }, end));
+        let end = end(start, len.ok_or_else(header)?).ok_or_else(|| cut(tag))?;
+        let body = std::iter::once(start..end).collect();
+        return Ok((Packet { tag, body }, end));
     }
     let tag = first & 0x3f;
     let mut body = Vec::new();
     loop {
         let (len, partial, start) = new_length(data, pos).ok_or_else(header)?;
-        pos = body_end(data, start, len).ok_or_else(|| cut(tag))?;
-        body.extend_from_slice(&data[start..pos]);
+        pos = end(start, len).ok_or_else(|| cut(tag))?;
+        body.push(start..pos);
         if !partial {
-            return Ok((PacketData { tag, body }, pos));
+            return Ok((Packet { tag, body }, pos));
+        }
+        if body.len() == MAX_PARTS {
+            return Err(fail("packet with too many partial lengths", None));
         }
     }
 }
 
-fn new_length(data: &[u8], pos: usize) -> Option<(usize, bool, usize)> {
-    let first = usize::from(*data.get(pos)?);
+fn new_length(data: &mut Window<'_>, pos: u64) -> Option<(u32, bool, u64)> {
+    let [first] = data.get(pos)?;
+    let length = u32::from(first);
     match first {
-        0..=191 => Some((first, false, pos + 1)),
+        0..=191 => Some((length, false, pos + 1)),
         192..=223 => {
-            let second = usize::from(*data.get(pos + 1)?);
-            Some((((first - 192) << 8) + 192 + second, false, pos + 2))
+            let [second] = data.get(pos + 1)?;
+            Some((
+                ((length - 192) << 8) + 192 + u32::from(second),
+                false,
+                pos + 2,
+            ))
         }
         224..=254 => Some((1 << (first & 0x1f), true, pos + 1)),
-        _ => {
-            let bytes = data.get(pos + 1..pos + 5)?;
-            let len = u32::from_be_bytes(bytes.try_into().ok()?);
-            Some((usize::try_from(len).ok()?, false, pos + 5))
-        }
+        255 => Some((u32::from_be_bytes(data.get(pos + 1)?), false, pos + 5)),
     }
-}
-
-fn body_end(data: &[u8], start: usize, len: usize) -> Option<usize> {
-    let end = start.checked_add(len)?;
-    (end <= data.len()).then_some(end)
 }
 
 const ARMOR_BEGIN: &[u8] = b"-----BEGIN PGP ";
 
-/// Decodes every armored block that can hold keys or messages.
-fn armored_blocks(data: &[u8]) -> Vec<Result<Vec<u8>, &'static str>> {
-    let starts: Vec<usize> = memchr::memmem::find_iter(data, ARMOR_BEGIN).collect();
-    let ends = starts.iter().skip(1).copied().chain([data.len()]);
-    starts
+/// Finds every armored block that can hold keys or messages.
+fn armored_blocks(source: &dyn ReadAt) -> Result<Vec<Range<u64>>, ExtractError> {
+    let starts = find_all(source, ARMOR_BEGIN, "artifact")?;
+    let ends = starts.iter().skip(1).copied().chain([source.len()]);
+    Ok(starts
         .iter()
         .zip(ends)
-        .map(|(start, end)| &data[start + ARMOR_BEGIN.len()..end])
-        .filter(|block| !block.starts_with(b"SIGN"))
-        .map(dearmor)
-        .collect()
+        .map(|(start, end)| start + ARMOR_BEGIN.len() as u64..end)
+        .filter(|block| {
+            let mut kind = [0; 4];
+            let read = block.end - block.start >= 4
+                && source.read_exact_at(block.start, &mut kind).is_ok();
+            !(read && kind == *b"SIGN")
+        })
+        .collect())
 }
 
 /// Decodes the base64 body of one block (RFC 9580, section 6.2) up to its
 /// checksum, its end line or the end of the data.
-fn dearmor(block: &[u8]) -> Result<Vec<u8>, &'static str> {
-    let mut lines = block
-        .split(|byte| *byte == b'\n')
-        .map(<[u8]>::trim_ascii)
-        .skip(1)
-        .peekable();
-    while lines.next_if(|line| line.contains(&b':')).is_some() {}
-    let mut text = Vec::with_capacity(block.len());
-    for line in lines {
+fn dearmor(source: &dyn ReadAt, block: Range<u64>) -> Result<Vec<u8>, &'static str> {
+    const CANNOT_READ: &str = "the block cannot be read";
+    const NOT_BASE64: &str = "the body is not base64";
+    // Decoded in parts, so that the text is not held next to the data.
+    const PART: usize = 64 << 10;
+    let mut reader = SourceReader::new(source);
+    reader
+        .seek(SeekFrom::Start(block.start))
+        .map_err(|_| CANNOT_READ)?;
+    let mut reader = BufReader::new(reader.take(block.end - block.start));
+    let (mut text, mut data) = (Vec::new(), Vec::new());
+    let mut line = Vec::new();
+    let mut next_line = |line: &mut Vec<u8>| {
+        line.clear();
+        reader
+            .read_until(b'\n', line)
+            .map(|read| read > 0)
+            .map_err(|_| CANNOT_READ)
+    };
+    next_line(&mut line)?;
+    let (mut in_headers, mut padded) = (true, false);
+    while next_line(&mut line)? {
+        let line = line.trim_ascii();
+        in_headers &= line.contains(&b':');
+        if in_headers {
+            continue;
+        }
         if line.starts_with(b"-----") || line.starts_with(b"=") {
             break;
         }
         text.extend_from_slice(line);
+        padded |= line.contains(&b'=');
+        if text.len() >= PART && !padded {
+            let rest = text.split_off(text.len() / 4 * 4);
+            STANDARD
+                .decode_vec(&text, &mut data)
+                .map_err(|_| NOT_BASE64)?;
+            text = rest;
+        }
     }
     if !text.ends_with(b"=") {
         text.truncate(text.len() / 4 * 4);
     }
-    STANDARD.decode(&text).map_err(|_| "the body is not base64")
+    STANDARD
+        .decode_vec(&text, &mut data)
+        .map_err(|_| NOT_BASE64)?;
+    Ok(data)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn offset(data: &[u8]) -> Option<usize> {
-        packets(data).1.map(|error| error.offset)
+    fn offset(data: &[u8]) -> Option<u64> {
+        packets(&MemorySource::new(data.to_vec()), |_| {}).map(|error| error.offset)
     }
 
     #[test]
