@@ -355,7 +355,10 @@ pub const VECTORS: &[Vector] = &[
     },
     Vector {
         slug: "phpass",
-        hashcat: &[hc!(400, "$P$946647711V1klyitUYhtB8Yw5DMA/w.")],
+        hashcat: &[
+            hc!(400, "$P$946647711V1klyitUYhtB8Yw5DMA/w."),
+            hc!(40079, "$H$9ZtU3uM7Twc8X53ImNRhaec4b3QHJ91"),
+        ],
         john: &[john!("phpass", "$P$946647711V1klyitUYhtB8Yw5DMA/w.")],
     },
     Vector {
@@ -378,7 +381,7 @@ pub const VECTORS: &[Vector] = &[
     Vector {
         slug: "juniper-screenos",
         hashcat: &[hc!(22, "nKjiFErqK7TPcZdFZsZMNWPtw4Pv8n:26506173")],
-        john: &[],
+        john: &[john!("md5ns", "admin$nMjFM0rdC9iOc+xIFsGEm3LtAeGZhn")],
     },
     Vector {
         slug: "blake2b",
@@ -436,7 +439,7 @@ pub const VECTORS: &[Vector] = &[
             hc!(1100, "c896b3c6963e03c86ade3a38370bbb09:54161084332"),
             hc_ambiguous!(31500, "c896b3c6963e03c86ade3a38370bbb09:54161084332"),
         ],
-        john: &[],
+        john: &[john!("mscash", "root:176a4c2bd45ac73687676c2f09045353")],
     },
     Vector {
         slug: "sha224",
@@ -731,6 +734,18 @@ pub const VECTORS: &[Vector] = &[
             hc_ambiguous!(
                 79000,
                 "$2a$05$MBCzKhG1KhezLh.0LRa0Kuw12nLJtpHy6DIaU.JAnqJUDYspHC.Ou"
+            ),
+            hc!(
+                25600,
+                "$2a$05$/VT2Xs2dMd8GJKfrXhjYP.DkTjOVrY12yDN7/6I8ZV0q/1lEohLru"
+            ),
+            hc!(
+                25800,
+                "$2a$05$Uo385Fa0g86uUXHwZxB90.qMMdRFExaXePGka4WGFv.86I45AEjmO"
+            ),
+            hc!(
+                28400,
+                "$2a$12$KhivLhCuLhSyMBOxLxCyLu78x4z2X/EJdZNfS3Gy36fvRt56P2jbS"
             ),
         ],
         john: &[
@@ -1899,35 +1914,6 @@ pub const VECTORS: &[Vector] = &[
             40083,
             "gAAAAABpVS3xV437a0DY_zbCoSrtML-DrLC6xSi-9CLArB06FXVZNbNmnp-4EfrJ6RplpoNb3VEhyHnDLdYjbtVpfvuqw42KoZ1KKsUoor--DAXjjBOR0TY="
         )],
-        john: &[],
-    },
-    Vector {
-        slug: "bcrypt-md5",
-        hashcat: &[hc!(
-            25600,
-            "$2a$05$/VT2Xs2dMd8GJKfrXhjYP.DkTjOVrY12yDN7/6I8ZV0q/1lEohLru"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "bcrypt-sha1",
-        hashcat: &[hc!(
-            25800,
-            "$2a$05$Uo385Fa0g86uUXHwZxB90.qMMdRFExaXePGka4WGFv.86I45AEjmO"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "bcrypt-sha512",
-        hashcat: &[hc!(
-            28400,
-            "$2a$12$KhivLhCuLhSyMBOxLxCyLu78x4z2X/EJdZNfS3Gy36fvRt56P2jbS"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "phpass-md5",
-        hashcat: &[hc!(40079, "$H$9ZtU3uM7Twc8X53ImNRhaec4b3QHJ91")],
         john: &[],
     },
     Vector {
@@ -3534,22 +3520,6 @@ pub const VECTORS: &[Vector] = &[
         john: &[],
     },
     Vector {
-        slug: "ipmi2-rakp-sha1",
-        hashcat: &[hc!(
-            7300,
-            "3437343735333336383831353232323433383333303236303337333338363232303135383237333638363532373231343030313131333838323734373138363632343133333335353030353633373533333133313530363533303738343334313330303630343633333237373037383537333630303233303830303437323838333237313438363238343434383831363634323431333430383735323038:f4b376e25868751fc0264f573ff1fe50b65ce5a2"
-        )],
-        john: &[],
-    },
-    Vector {
-        slug: "ipmi2-rakp-md5",
-        hashcat: &[hc!(
-            7350,
-            "08b017f3628b9835c748521e412429c9:f3450000df540000cdd981b0b3441be8774a61e69321291891a29a0c5fdac3f06194bd2c29fa5246000000000000000000000000000000001400"
-        )],
-        john: &[],
-    },
-    Vector {
         slug: "sap-bcode",
         hashcat: &[
             hc!(7700, "027642760180$77EC38630C08DF8D"),
@@ -4670,11 +4640,6 @@ pub const VECTORS: &[Vector] = &[
         )],
     },
     Vector {
-        slug: "mscash",
-        hashcat: &[],
-        john: &[john!("mscash", "root:176a4c2bd45ac73687676c2f09045353")],
-    },
-    Vector {
         slug: "lpcli",
         hashcat: &[],
         john: &[john!(
@@ -4880,11 +4845,6 @@ pub const VECTORS: &[Vector] = &[
             "leet",
             "salt$f86036a85e3ff84e73bf10769011ecdbccbf5aaed9df0240310776b42f5bb8776e612ab15a78bbfc39e867448a08337d97427e182e72922bbaa903ee75b2bfd4"
         )],
-    },
-    Vector {
-        slug: "md5ns",
-        hashcat: &[],
-        john: &[john!("md5ns", "admin$nMjFM0rdC9iOc+xIFsGEm3LtAeGZhn")],
     },
     Vector {
         slug: "dragonfly-crypt",
@@ -5108,7 +5068,16 @@ pub const VECTORS: &[Vector] = &[
     },
     Vector {
         slug: "rakp",
-        hashcat: &[],
+        hashcat: &[
+            hc!(
+                7350,
+                "08b017f3628b9835c748521e412429c9:f3450000df540000cdd981b0b3441be8774a61e69321291891a29a0c5fdac3f06194bd2c29fa5246000000000000000000000000000000001400"
+            ),
+            hc!(
+                7300,
+                "3437343735333336383831353232323433383333303236303337333338363232303135383237333638363532373231343030313131333838323734373138363632343133333335353030353633373533333133313530363533303738343334313330303630343633333237373037383537333630303233303830303437323838333237313438363238343434383831363634323431333430383735323038:f4b376e25868751fc0264f573ff1fe50b65ce5a2"
+            ),
+        ],
         john: &[
             john!(
                 "RAKP-MD5",

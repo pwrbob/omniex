@@ -326,7 +326,7 @@ fn netntlmv2_splits_a_domain_in_front_of_the_user() {
 fn loose_types_do_not_claim_the_lines_of_others() {
     for (slug, line) in [
         ("dcc2", "$DCC2$10240#user#99914b932bd37a50b983c5e7c90ae93b"),
-        ("mscash", "M$user#64cd29e36a8431a2b111378564a10631"),
+        ("dcc", "M$user#64cd29e36a8431a2b111378564a10631"),
         ("mysql-sha1", "*5AD8F88516BD021DD43F171E2C785C69F8E54ADB"),
         (
             "hmailserver",
@@ -485,4 +485,52 @@ fn oldoffice_reads_a_key_behind_the_second_block() {
         "4".repeat(64)
     );
     assert_eq!(render("oldoffice", &line, Tool::Hashcat), line);
+}
+
+#[test]
+fn one_type_converts_between_the_tools() {
+    let digest = "64cd29e36a8431a2b111378564a10631";
+    let session = "0a".repeat(60);
+    let sha1 = "0b".repeat(20);
+    let screenos = "nKjiFErqK7TPcZdFZsZMNWPtw4Pv8n";
+    for (slug, hashcat, john) in [
+        ("dcc", format!("{digest}:user"), format!("user:{digest}")),
+        (
+            "rakp",
+            format!("{session}:{sha1}"),
+            format!("$rakp${session}${sha1}"),
+        ),
+        (
+            "rakp",
+            format!("{digest}:{session}"),
+            format!("$rakp${session}${digest}"),
+        ),
+        (
+            "juniper-screenos",
+            format!("{screenos}:admin"),
+            format!("admin${screenos}"),
+        ),
+    ] {
+        for line in [&hashcat, &john] {
+            assert_eq!(render(slug, line, Tool::Hashcat), hashcat);
+            assert_eq!(render(slug, line, Tool::John), john);
+        }
+    }
+    let long = format!("{digest}:{}", "u".repeat(20));
+    assert!(john("dcc", &long).is_empty());
+}
+
+#[test]
+fn a_bcrypt_line_names_one_type() {
+    let line = "$2a$05$MBCzKhG1KhezLh.0LRa0Kuw12nLJtpHy6DIaU.JAnqJUDYspHC.Ou";
+    let found = registry::identify(line, &ParseOptions::default());
+    assert_eq!(found.len(), 1);
+    let modes = hashcat("bcrypt", line);
+    for mode in [3200, 25600, 25800, 28400] {
+        assert!(modes.contains(&mode), "{mode}");
+    }
+    assert_eq!(
+        hashcat("phpass", "$P$984478476IagS59wHZvyQMArzfx58u."),
+        [400, 40079]
+    );
 }

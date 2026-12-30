@@ -520,6 +520,13 @@ version is zero, a minor release may change the CLI or a serialization.
   their message lengths), `ldap-sha1`, `aix-smd5`, `apfs` (`FVDE`),
   `multibit-wallet`, `multibit-hd` and `bitshares` (`dynamic_84`).
 - `oldoffice` lines with both a second block and an RC4 key are parsed.
+- **Breaking:** more types that describe the same hash are merged, so their
+  lines are parsed without `--type` and convert between the tools:
+  - `bcrypt` replaces `bcrypt-md5`, `bcrypt-sha1` and `bcrypt-sha512`, and
+    `phpass` replaces `phpass-md5`;
+  - `dcc` replaces `mscash`;
+  - `rakp` replaces `ipmi2-rakp-md5` and `ipmi2-rakp-sha1`;
+  - `juniper-screenos` replaces `md5ns`; its salt is the user name.
 
 ## [0.2.4] - 2026-12-14
 

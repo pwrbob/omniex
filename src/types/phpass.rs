@@ -10,7 +10,7 @@ const ITOA64: &[u8; 64] = b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmn
 #[hash(
     name = "phpass",
     slug = "phpass",
-    hashcat = [400],
+    hashcat = [400, 40079],
     john = ["phpass"],
 )]
 pub struct Phpass {

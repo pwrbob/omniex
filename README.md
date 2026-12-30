@@ -26,7 +26,7 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 [`EXTRACTION.md`](EXTRACTION.md); hash type and mode coverage is enforced by the
 registry and its conformance vectors.
 
-- Over 430 hash types covering 720 hashcat modes and 294 John labels.
+- Over 420 hash types covering 720 hashcat modes and 294 John labels.
 - 228 extractors for 204 artifact formats, 179 of which recognise their input
   without being told the type.
 - 619 pinned external files across 66 formats extracted in CI from 23 upstream
@@ -567,14 +567,14 @@ checked against that command in CI.
 | `peoplesoft-sha1` | PeopleSoft SHA1 | 133 | - |
 | `episerver` | EPiServer (< .NET 4) | 141 | `EPiServer` |
 | `mysql323` | MySQL323 | 200 | `mysql` |
-| `phpass` | phpass | 400 | `phpass` |
+| `phpass` | phpass | 400, 40079 | `phpass` |
 | `md5crypt` | md5crypt | 500 | `md5crypt, md5crypt-long` |
 | `juniper-ive` | Juniper IVE | 501 | - |
-| `juniper-screenos` | Juniper ScreenOS | 22 | - |
+| `juniper-screenos` | Juniper ScreenOS | 22 | `md5ns` |
 | `blake2b` | BLAKE2b | 600, 34800 | `Raw-Blake2` |
 | `salted-blake2b` | Salted BLAKE2b | 610, 620, 34810, 34820 | - |
 | `ntlm` | NTLM | 1000, 40080 | `NT, NT-long` |
-| `dcc` | Domain Cached Credentials | 1100, 31500 | - |
+| `dcc` | Domain Cached Credentials | 1100, 31500 | `mscash` |
 | `sha224` | SHA2-224 | 1300, 40076, 40077 | `Raw-SHA224` |
 | `sha256` | SHA2-256 | 1400, 1470, 20800, 21400 | `Raw-SHA256` |
 | `salted-sha256` | Salted SHA2-256 | 1410, 1420, 1430, 1440, 20710, 22300, 35800, 40046, 40047, 40049 | - |
@@ -595,7 +595,7 @@ checked against that command in CI.
 | `phps` | PHPS | 2612 | `PHPS, PHPS2` |
 | `lm` | LM | 3000 | `LM` |
 | `oracle-h` | Oracle H | 3100 | `oracle` |
-| `bcrypt` | bcrypt | 3200, 33800, 30600, 75000, 79000 | `bcrypt` |
+| `bcrypt` | bcrypt | 3200, 25600, 25800, 28400, 33800, 30600, 75000, 79000 | `bcrypt` |
 | `sunmd5` | SunMD5 | 3300 | `SunMD5` |
 | `racf` | RACF | 8500 | `RACF` |
 | `as400-des` | AS/400 DES | 8501 | `as400-des` |
@@ -736,7 +736,6 @@ checked against that command in CI.
 | `cq` | cq | - | `cq` |
 | `ipb2` | ipb2 | - | `ipb2` |
 | `iterated-sha1` | Iterated-SHA1 | - | `Iterated-SHA1` |
-| `mscash` | mscash | - | `mscash` |
 | `lpcli` | LastPass CLI | - | `lpcli` |
 | `mongodb-legacy` | MongoDB legacy | - | `MongoDB` |
 | `money` | Money | - | `money` |
@@ -761,7 +760,6 @@ checked against that command in CI.
 | `sappse` | SAP PSE | - | `sappse` |
 | `known-hosts` | known_hosts | - | `known_hosts` |
 | `leet` | leet | - | `leet` |
-| `md5ns` | md5ns | - | `md5ns` |
 | `monero` | Monero | - | `Monero` |
 | `dragonfly-crypt` | DragonFly BSD SHA-2 crypt | - | `dragonfly3-32, dragonfly3-64, dragonfly4-32, dragonfly4-64` |
 | `encdatavault-md5` | ENCSecurity DataVault (MD5) | 29930, 29940 | `ENCDataVault-MD5` |
@@ -783,7 +781,7 @@ checked against that command in CI.
 | `hsrp` | HSRP | - | `hsrp` |
 | `krb4` | Kerberos 4 | - | `krb4` |
 | `krb5-legacy` | Kerberos 5 TGT (DES3) | - | `krb5` |
-| `rakp` | RAKP | - | `RAKP-MD5, RAKP-SHA1, RAKP-SHA256` |
+| `rakp` | IPMI2 RAKP | 7300, 7350 | `RAKP-MD5, RAKP-SHA1, RAKP-SHA256` |
 | `wowsrp` | WoWSRP | - | `WoWSRP` |
 | `andotp` | andOTP | - | `andOTP` |
 | `bks` | BKS | - | `BKS` |
@@ -828,8 +826,6 @@ checked against that command in CI.
 | `bitcoin-wallet` | Bitcoin/Litecoin wallet.dat | 11300 | `Bitcoin` |
 | `chacha20` | ChaCha20 | 15400 | - |
 | `cram-md5` | CRAM-MD5 | 10200 | - |
-| `ipmi2-rakp-sha1` | IPMI2 RAKP HMAC-SHA1 | 7300 | - |
-| `ipmi2-rakp-md5` | IPMI2 RAKP HMAC-MD5 | 7350 | - |
 | `sap-bcode` | SAP CODVN B | 7700, 7701 | `sapb` |
 | `sap-passcode` | SAP CODVN F/G | 7800, 7801 | `sapg` |
 | `wpa-pmkid` | WPA-PMKID/EAPOL | 22000, 22001 | `wpapsk, wpapsk-pmk` |
@@ -961,10 +957,6 @@ checked against that command in CI.
 | `filezilla-server` | FileZilla Server >= 0.9.55 | 15000 | - |
 | `citrix-netscaler-pbkdf2-sha256` | Citrix NetScaler (PBKDF2-HMAC-SHA256) | 40075 | - |
 | `fernet` | Fernet (key = SHA256($pass)) | 40083 | - |
-| `bcrypt-md5` | bcrypt(md5($pass)) | 25600 | - |
-| `bcrypt-sha1` | bcrypt(sha1($pass)) | 25800 | - |
-| `bcrypt-sha512` | bcrypt(sha512($pass)) | 28400 | - |
-| `phpass-md5` | phpass(md5($pass)) | 40079 | - |
 | `cisco-ios9` | Cisco-IOS $9$ (scrypt) | 9300 | - |
 | `bsdi-crypt` | BSDi Crypt, Extended DES | 12400 | `bsdicrypt` |
 | `radmin2` | Radmin2 | 9900 | `RAdmin` |
