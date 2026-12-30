@@ -410,7 +410,11 @@ fn take_u32(cursor: &mut &[u8]) -> Result<u32, ExtractError> {
 fn key_version(key_size: u32, kind: &str) -> Result<u8, ExtractError> {
     match key_size {
         0 | 40 => Ok(3),
-        56 => Ok(5),
+        // John reads type 5, but pads the key as if it had 40 bits. A file of
+        // Apache POI with a known password opens with the plain 7 bytes only.
+        56 => Err(ExtractError::Unsupported(format!(
+            "{kind} encryption with 56-bit RC4, which no tool cracks"
+        ))),
         128 | 256 => Ok(4),
         other => Err(ExtractError::Unsupported(format!(
             "unsupported {kind} key size {other}"
@@ -456,11 +460,9 @@ fn word_table(cfb: &Cfb) -> Result<&'static str, ExtractError> {
             "Word XOR obfuscation is reversible; no password hash to extract".to_owned(),
         )
     };
-    // Word 6 and 95 know no other protection.
-    if document.starts_with(&[0xdc, 0xa5]) {
-        return Err(obfuscated());
-    }
-    if document.len() < 12 || document[..2] != [0xec, 0xa5] {
+    // Word 6 and 95 start with dc a5 and know no other protection.
+    let old = document.starts_with(&[0xdc, 0xa5]);
+    if document.len() < 12 || !(old || document.starts_with(&[0xec, 0xa5])) {
         return Err(ExtractError::Invalid("invalid Word FIB header".to_owned()));
     }
     let flags = document[11];
@@ -470,7 +472,7 @@ fn word_table(cfb: &Cfb) -> Result<&'static str, ExtractError> {
             "Word document is not encrypted; no password hash to extract".to_owned(),
         ));
     }
-    if flags & 0x80 != 0 {
+    if old || flags & 0x80 != 0 {
         return Err(obfuscated());
     }
     Ok(if flags & 2 != 0 { "1Table" } else { "0Table" })
@@ -719,7 +721,7 @@ fn extract_verifier(cfb: &Cfb) -> Result<Verifier, ExtractError> {
 fn hash_from_verifier(verifier: Verifier) -> Result<OldOffice, ExtractError> {
     let expected = match verifier.version {
         0 | 1 => 16,
-        3..=5 => 20,
+        3 | 4 => 20,
         other => {
             return Err(ExtractError::Unsupported(format!(
                 "unsupported Office version {other}"

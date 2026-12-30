@@ -33,6 +33,13 @@ def wrapped_kek_struct():
     return bytes(data)
 
 
+def bare(value):
+    """CoreStorage writes the dictionary alone and ends it with NUL, as in the
+    test volume fvdetest.qcow2 of dfVFS."""
+    text = plistlib.dumps(value, fmt=plistlib.FMT_XML)
+    return text[text.index(b"<dict>") : text.rindex(b"</dict>") + 7] + b"\0"
+
+
 def plist():
     user = {
         "UserType": 0x10000001,
@@ -41,7 +48,7 @@ def plist():
         "PassphraseWrappedKEKStruct": wrapped_kek_struct(),
         "WrapVersion": 1,
     }
-    return plistlib.dumps({"CryptoUsers": [user]}, fmt=plistlib.FMT_XML)
+    return bare({"CryptoUsers": [user]})
 
 
 def metadata_block(xml, descriptor_offset, xml_offset):
@@ -103,9 +110,7 @@ def header():
 
 
 def group_plist():
-    return plistlib.dumps(
-        {"com.apple.corestorage.lvg.name": "fixture"}, fmt=plistlib.FMT_XML
-    )
+    return bare({"com.apple.corestorage.lvg.name": "fixture"})
 
 
 def main():

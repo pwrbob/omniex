@@ -1359,10 +1359,16 @@ fn word_protections_without_a_hash_are_named() {
     word95[0] = 0xdc;
     assert!(unsupported_reason(document(word95, Vec::new())).contains("XOR"));
 
+    let mut word95_plain = word_document(0);
+    word95_plain[0] = 0xdc;
+    assert!(unsupported_reason(document(word95_plain, Vec::new())).contains("not encrypted"));
     let rc4_56 = document(word_document(1), cryptoapi(56));
-    let found = run("oldoffice", &artifact(rc4_56.clone()), Tool::John).unwrap();
-    assert!(found[0].starts_with("$oldoffice$5*"), "{}", found[0]);
-    let mut cut = rc4_56;
+    assert!(unsupported_reason(rc4_56).contains("56-bit"));
+
+    let rc4_128 = document(word_document(1), cryptoapi(128));
+    let found = run("oldoffice", &artifact(rc4_128.clone()), Tool::John).unwrap();
+    assert!(found[0].starts_with("$oldoffice$4*"), "{}", found[0]);
+    let mut cut = rc4_128;
     cut.truncate(cut.len() - 100);
     assert_eq!(run("oldoffice", &artifact(cut), Tool::John).unwrap(), found);
 }
@@ -1600,4 +1606,29 @@ fn a_large_bitwarden_file_is_a_candidate() {
             .iter()
             .any(|found| found.extractor.slug() == "bitwarden-master-hash")
     );
+}
+
+#[test]
+fn a_telegram_passcode_of_a_newer_scheme_is_named() {
+    let mut data = b"TDF$".to_vec();
+    data.extend(5_010_001_u32.to_le_bytes());
+    data.extend(32_u32.to_be_bytes());
+    data.extend([7; 32]);
+    data.extend(0_u32.to_be_bytes());
+    data.extend(48_u32.to_be_bytes());
+    data.extend([8; 48]);
+    data.extend(16_u32.to_be_bytes());
+    data.extend([0x4b44_3200_u32, 2, 1, 1].map(u32::to_be_bytes).concat());
+    data.extend([0; 16]);
+    assert!(unsupported_reason(data).contains("Argon2"));
+}
+
+#[test]
+fn the_second_header_of_a_core_storage_volume_is_no_volume() {
+    let mut data = fixture("filevault2/sample.img");
+    let header = data[..512].to_vec();
+    data.extend(header);
+    let input = artifact(data);
+    assert_eq!(run("filevault2", &input, Tool::Hashcat).unwrap().len(), 1);
+    assert_eq!(input.take_skipped(), Vec::<String>::new());
 }
