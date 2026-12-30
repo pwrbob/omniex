@@ -1,0 +1,7 @@
+type = "apple-dmg-v1"
+password = "password"
+artifact = "image.dmg"
+hashcat = "-"
+john = "$dmg$1*20*000102030405060708090a0b0c0d0e0f10111213*40*2a286dcc1df40f47ed4567a36294af75edefd5f3c08394bbedca36cb1ec1822cc462294633d5dee6*48*4144b3726489601969f5cb81f021e358b5f060ec6b7d7ab4e025d87c3400f36c444891ab97a5be4e9e8edf635c9f003d*1000"
+generator = "tests/fixtures/artifacts/apple-dmg-v1/generate.py"
+notes = "Synthetic image of zeros; the password is `password`."

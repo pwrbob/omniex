@@ -1,0 +1,7 @@
+type = "multibit-hd"
+password = "password"
+artifact = "mbhd.wallet.aes"
+hashcat = "$multibit$2*000102030405060708090a0b0c0d0e0f*5c2df34a430869f1c4bf55e80dfc24e2*000102030405060708090a0b0c0d0e0f"
+john = "$multibit$2*000102030405060708090a0b0c0d0e0f*5c2df34a430869f1c4bf55e80dfc24e2*000102030405060708090a0b0c0d0e0f"
+generator = "tests/fixtures/artifacts/multibit-hd/generate.py"
+notes = "Synthetic wallet without keys; the password is `password`."
