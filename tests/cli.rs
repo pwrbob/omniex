@@ -560,7 +560,7 @@ fn extract_rejects_control_characters_from_artifact_text() {
                 "clipperz",
                 "sample.html",
                 "alice@example.com",
-                "alice\x1b]0;PWNED\x07\x1b[2J\nINJECTED:$dummy$",
+                "alice\x1b]0;PWNED\x07\x1b[2J\nINJECTED$dummy$",
             ),
             "contains control character U+001B",
         ),
@@ -570,7 +570,7 @@ fn extract_rejects_control_characters_from_artifact_text() {
                 "putty",
                 "key.ppk",
                 "Comment: omniex-test",
-                "Comment: x\x1b]8;;http://evil.example/\x07click\x1b]8;;\x07\x1b[1A\x1b[2K",
+                "Comment: x\x1b]8;;file//evil.example/\x07click\x1b]8;;\x07\x1b[1A\x1b[2K",
             ),
             "contains control character U+001B",
         ),
@@ -724,4 +724,130 @@ fn extract_survives_reversed_json_braces_during_auto_detection() {
         .code(1)
         .stderr(predicate::str::contains("no extractor recognized"))
         .stderr(predicate::str::contains("panicked").not());
+}
+
+/// An export with a DPAPI record of a size only John reads, and optionally one
+/// that both tools read.
+fn dpapi_export(name: &str, with_good: bool) -> std::path::PathBuf {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let line = |digits: usize| {
+        format!(
+            "$DPAPImk$1*1*S-1-5-21-2*des3*sha1*12900*{}*{digits}*{}\n",
+            "1".repeat(32),
+            "2".repeat(digits)
+        )
+    };
+    let good = if with_good { line(208) } else { String::new() };
+    std::fs::write(&path, line(224) + &good).expect("write export");
+    path
+}
+
+#[test]
+fn a_hash_the_tool_does_not_read_does_not_hide_the_next() {
+    let mixed = dpapi_export("mixed-dpapi.txt", true);
+    let only = dpapi_export("john-only-dpapi.txt", false);
+    for format in ["hash", "json", "human"] {
+        omniex()
+            .args([
+                "extract", "--type", "dpapi", "--tool", "hashcat", "--format", format,
+            ])
+            .arg(&mixed)
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("$DPAPImk$").count(1))
+            .stderr(predicate::str::contains(
+                "left out 1 `dpapi` hash: no compatible hashcat mode for this value",
+            ));
+        omniex()
+            .args([
+                "extract", "--type", "dpapi", "--tool", "hashcat", "--format", format,
+            ])
+            .arg(&only)
+            .assert()
+            .code(1)
+            .stdout("")
+            .stderr(predicate::str::contains(
+                "cannot render extracted `dpapi` hash: no compatible hashcat mode for this value",
+            ));
+    }
+}
+
+#[test]
+fn human_extraction_follows_the_tool() {
+    let dump = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("as400-human.txt");
+    std::fs::write(&dump, "$as400$des$*OPEN3*EC76FC0DEF5B0A83\n").expect("write dump");
+    omniex()
+        .args([
+            "extract",
+            "--type",
+            "as400-des",
+            "--tool",
+            "john",
+            "--format",
+            "human",
+        ])
+        .arg(&dump)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("$as400des$OPEN3*EC76FC0DEF5B0A83"));
+}
+
+#[test]
+fn unknown_companions_are_usage_errors() {
+    let database = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/artifacts/pdf/encrypted-r3.pdf");
+    let keyfile = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md");
+    for (slug, companion, message) in [
+        (
+            "keepass",
+            format!("keyfle={}", keyfile.display()),
+            "keepass does not accept `--companion keyfle`; supported companions: keyfile",
+        ),
+        (
+            "pdf",
+            format!("keyfile={}", keyfile.display()),
+            "pdf does not accept `--companion keyfile`; it takes no companions",
+        ),
+        (
+            "pdf",
+            "keyfile".to_owned(),
+            "companion must be NAME=PATH, got `keyfile`",
+        ),
+    ] {
+        omniex()
+            .args(["extract", "--type", slug, "--companion", &companion])
+            .arg(&database)
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains(message));
+    }
+    omniex()
+        .args([
+            "extract",
+            "--companion",
+            &format!("salt={}", keyfile.display()),
+        ])
+        .arg(&database)
+        .assert()
+        .code(2);
+}
+
+#[test]
+fn full_output_of_a_long_value_is_fast_and_complete() {
+    let data = "0123456789abcdef".repeat(1000);
+    let line = format!("$pkzip2$1*1*2*0*1f40*1f40*eda7a8de*0*28*8*1f40*eda7*5096*{data}*$/pkzip2$");
+    let start = std::time::Instant::now();
+    let output = omniex()
+        .args(["parse", "--type", "pkzip", "--full", &line])
+        .output()
+        .expect("omniex runs");
+    assert!(start.elapsed() < std::time::Duration::from_secs(20));
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    let digits = text.bytes().filter(u8::is_ascii_hexdigit).count();
+    assert!(
+        digits > 2 * data.len(),
+        "both the input and the field are complete"
+    );
+    assert!(text.lines().all(|line| line.chars().count() <= 120));
 }
