@@ -682,4 +682,24 @@ mod tests {
             "1Jv6EonXm9x4Dw4QjEPAhGfmzFxTL7b3Zj"
         );
     }
+
+    #[test]
+    fn many_keys_are_read_once_and_quickly() {
+        let mut words = Vec::new();
+        for number in 1..=100u8 {
+            let mut payload = vec![0x80];
+            payload.extend_from_slice(&[number; 32]);
+            payload.push(1);
+            let checksum = sha256(&sha256(&payload));
+            payload.extend_from_slice(&checksum[..4]);
+            words.push(base58_encode(&payload));
+        }
+        let text = [words.join("\n"), words.join(" ")].concat();
+        let start = std::time::Instant::now();
+        let artifact = Artifact::from_bytes("keys.txt", text.into_bytes());
+        let hashes = BitcoinWifExtractor.extract(&artifact).unwrap();
+        assert_eq!(hashes.len(), 100);
+        // Bit-by-bit multiplication took a debug build over 15 seconds.
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    }
 }

@@ -2,6 +2,7 @@
 //! records beside good ones, and files that only look like a wallet.
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -802,13 +803,13 @@ fn large_wallets_are_still_named() {
 #[test]
 fn a_page_of_cells_for_one_record_is_read_once() {
     const PAGE: usize = 65536;
-    let types = 60_000;
+    let types = 33_000;
     let mut data = vec![0; 2 * PAGE];
     data[..16].copy_from_slice(b"SQLite format 3\0");
     data[16..18].copy_from_slice(&1u16.to_be_bytes());
     let page = &mut data[PAGE..];
     page[0] = 0x0d;
-    page[3..5].copy_from_slice(&2000u16.to_be_bytes());
+    page[3..5].copy_from_slice(&16_000u16.to_be_bytes());
     let mut cell = Vec::new();
     for value in [types + 3, 1, types + 3] {
         cell.extend_from_slice(&[
@@ -819,10 +820,68 @@ fn a_page_of_cells_for_one_record_is_read_once() {
     }
     let start = PAGE - cell.len() - types;
     page[start..start + cell.len()].copy_from_slice(&cell);
-    for index in 0..2000 {
+    for index in 0..16_000 {
         page[8 + index * 2..10 + index * 2].copy_from_slice(&(start as u16).to_be_bytes());
     }
+    let start = Instant::now();
     assert_eq!(probe("bitcoin-wallet", &text(data)), Probe::No);
+    assert!(start.elapsed() < GENEROUS, "{:?}", start.elapsed());
+}
+
+/// Far more than a debug build needs, and far less than it took before.
+const GENEROUS: Duration = Duration::from_secs(5);
+
+/// A table leaf with rows of two blobs, as descriptor wallets have.
+fn sqlite_rows(rows: &[(&[u8], &[u8])]) -> Vec<u8> {
+    const PAGE: usize = 4096;
+    let mut data = vec![0; 2 * PAGE];
+    data[..16].copy_from_slice(b"SQLite format 3\0");
+    data[16..18].copy_from_slice(&(PAGE as u16).to_be_bytes());
+    let page = &mut data[PAGE..];
+    page[0] = 0x0d;
+    page[3..5].copy_from_slice(&(rows.len() as u16).to_be_bytes());
+    let mut offset = PAGE;
+    for (index, (key, value)) in rows.iter().enumerate() {
+        let mut header = Vec::new();
+        for blob in [key, value] {
+            varint_be(&mut header, 12 + blob.len() * 2);
+        }
+        let mut cell = Vec::new();
+        varint_be(&mut cell, 1 + header.len() + key.len() + value.len());
+        cell.push(index as u8 + 1);
+        cell.push(1 + header.len() as u8);
+        cell.extend(header);
+        cell.extend_from_slice(key);
+        cell.extend_from_slice(value);
+        offset -= cell.len();
+        page[offset..offset + cell.len()].copy_from_slice(&cell);
+        page[8 + index * 2..10 + index * 2].copy_from_slice(&(offset as u16).to_be_bytes());
+    }
+    data
+}
+
+#[test]
+fn sqlite_master_keys_that_cannot_be_used_are_reported() {
+    let good = master_key(48, 60_000);
+    let mut other = good.clone();
+    other[58] = 7;
+    let alone = text(sqlite_rows(&[(MKEY, &other)]));
+    assert!(error("bitcoin-wallet", &alone).contains("derivation method"));
+    let both = text(sqlite_rows(&[(MKEY, &other), (MKEY, &good)]));
+    one_left_out("bitcoin-wallet", &both, "derivation method");
+}
+
+#[test]
+fn large_electrum_files_warn_about_john() {
+    let file = |ciphertext: usize| {
+        let mut blob = b"BIE1".to_vec();
+        blob.extend_from_slice(&[2; 33]);
+        blob.extend(vec![7; ciphertext + 32]);
+        text(STANDARD.encode(blob))
+    };
+    let (_, notes) = run("electrum", &file(20_000)).unwrap();
+    assert!(notes[0].contains("John"), "{notes:?}");
+    hashes("electrum", &file(1024));
 }
 
 #[test]
