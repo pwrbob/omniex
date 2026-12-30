@@ -1,7 +1,7 @@
 //! BitShares 2 wallet extraction: SQLite wallets and backup files, as
 //! bitshares2john reads them.
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, sqlite};
+use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, sqlite};
 use crate::types::BitsharesV2;
 use crate::{HashType, HashValue};
 
@@ -15,30 +15,38 @@ const MAX_SQLITE: u64 = 64 * 1024 * 1024;
 /// The `encryption_key` of every wallet record, in file order.
 fn wallet_keys(data: &[u8]) -> Result<Vec<Vec<u8>>, ExtractError> {
     let mut keys = Vec::new();
-    for value in sqlite::text_values(data) {
-        let Ok(serde_json::Value::Object(record)) = serde_json::from_str(&value) else {
-            continue;
-        };
-        let Some(key) = record.get("encryption_key") else {
-            continue;
-        };
-        let key = key
-            .as_str()
-            .and_then(|key| hex::decode(key).ok())
-            .ok_or_else(|| {
-                ExtractError::Invalid("BitShares encryption_key is not hexadecimal".to_owned())
-            })?;
-        if key.len() < WALLET_KEY_TAIL || !key.len().is_multiple_of(16) {
-            return Err(ExtractError::Invalid(
-                "BitShares encryption_key is not whole AES blocks".to_owned(),
-            ));
+    let mut failure = None;
+    sqlite::for_each_text_row(data, |row| {
+        for value in row {
+            match wallet_key(value) {
+                Some(Ok(tail)) if !keys.contains(&tail) => keys.push(tail),
+                Some(Err(error)) => {
+                    failure.get_or_insert(error);
+                }
+                _ => {}
+            }
         }
-        let tail = key[key.len() - WALLET_KEY_TAIL..].to_vec();
-        if !keys.contains(&tail) {
-            keys.push(tail);
-        }
+    });
+    match failure {
+        Some(error) if keys.is_empty() => Err(error),
+        _ => Ok(keys),
     }
-    Ok(keys)
+}
+
+fn wallet_key(value: &str) -> Option<Result<Vec<u8>, ExtractError>> {
+    let record: serde_json::Value = serde_json::from_str(value).ok()?;
+    let key = record.as_object()?.get("encryption_key")?;
+    let Some(key) = key.as_str().and_then(|key| hex::decode(key).ok()) else {
+        return Some(Err(ExtractError::Invalid(
+            "BitShares encryption_key is not hexadecimal".to_owned(),
+        )));
+    };
+    if key.len() < WALLET_KEY_TAIL || !key.len().is_multiple_of(16) {
+        return Some(Err(ExtractError::Invalid(
+            "BitShares encryption_key is not whole AES blocks".to_owned(),
+        )));
+    }
+    Some(Ok(key[key.len() - WALLET_KEY_TAIL..].to_vec()))
 }
 
 fn sqlite_wallet(artifact: &Artifact) -> Result<Option<Vec<Vec<u8>>>, ExtractError> {
@@ -55,10 +63,10 @@ fn sqlite_wallet(artifact: &Artifact) -> Result<Option<Vec<Vec<u8>>>, ExtractErr
             "SQLite file is too large for a BitShares wallet".to_owned(),
         ));
     }
-    let data = source.read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
-    Ok(Some(wallet_keys(&data)?))
+    let data = sqlite::read(artifact)?;
+    let keys = wallet_keys(&data)?;
+    sqlite::note_log(artifact, &data);
+    Ok(Some(keys))
 }
 
 /// A backup file: a compressed secp256k1 public key, then AES-CBC blocks.
@@ -114,6 +122,10 @@ fn values(artifact: &Artifact) -> Result<Vec<BitsharesV2>, ExtractError> {
 }
 
 impl Extractor for BitsharesV2Extractor {
+    fn companions(&self) -> &'static [CompanionSpec] {
+        &[sqlite::WAL]
+    }
+
     fn slug(&self) -> &'static str {
         BitsharesV2::SLUG
     }

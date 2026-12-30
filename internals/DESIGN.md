@@ -231,7 +231,7 @@ omniex extract <artifact> [--type <slug>|--all] [--format human|hash|json] [--to
 - `extract` prints one warning on stderr for each reason a recognized record
   was left out, such as a packet longer than the tools read. Extractors record
   it with `Artifact::note_skipped`; `extract::run` does so for values without
-  a mode. If nothing is left, the reason is the error.
+  a mode or with a control character in their text. If nothing is left, the reason is the error.
 - Auto-detection gives every probe a 2 MiB read budget. A probe that needs
   more does full-artifact analysis and must be selected with `--type`, so
   detection time stays bounded regardless of artifact size. Probes inspect
@@ -262,8 +262,9 @@ omniex extract <artifact> [--type <slug>|--all] [--format human|hash|json] [--to
   must be a regular file, and it replaces an implicit sibling with the same
   role.
 - `Artifact::open_file` attaches `<artifact>.salt`, `<artifact>.keyfile`, and
-  `<artifact>.key` only when they are regular files that are not symlinks and
-  are at most `IMPLICIT_COMPANION_LIMIT` (1 MiB). A hostile archive must not be
+  `<artifact>.key`, or the artifact's name with that extension instead of its
+  own when the first does not exist, only when they are regular files that are
+  not symlinks and are at most `IMPLICIT_COMPANION_LIMIT` (1 MiB). A hostile archive must not be
   able to point a sidecar at an unrelated local file, a FIFO, or a device and
   have its bytes copied into a hash. The CLI reports every attached or ignored
   sibling on stderr. The artifact itself must also be a regular file.

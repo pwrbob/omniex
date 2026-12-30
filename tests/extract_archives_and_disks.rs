@@ -571,3 +571,20 @@ fn a_damaged_winzip_entry_does_not_hide_others() {
     assert_eq!(john("winzip", &artifact).unwrap(), expected);
     assert!(artifact.take_skipped()[0].contains("damaged"));
 }
+
+#[test]
+fn a_sidecar_named_after_the_whole_file_comes_first() {
+    let directory = std::env::temp_dir().join(format!("omniex-sidecar-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let database = directory.join("db.kdbx");
+    std::fs::write(&database, b"database").unwrap();
+    std::fs::write(directory.join("db.key"), b"other").unwrap();
+    let key = || {
+        let artifact = Artifact::from_file(&database).unwrap();
+        artifact.member("keyfile").unwrap().read_all().unwrap()
+    };
+    assert_eq!(key(), b"other");
+    std::fs::write(directory.join("db.kdbx.key"), b"own").unwrap();
+    assert_eq!(key(), b"own");
+    std::fs::remove_dir_all(&directory).unwrap();
+}

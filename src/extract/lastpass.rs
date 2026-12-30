@@ -1,10 +1,12 @@
 //! LastPass vault extraction.
 
+use std::collections::BTreeSet;
 use std::str;
 
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use byteorder::{BigEndian, ByteOrder};
+use sha2::{Digest, Sha256};
 
 use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, sqlite};
 use crate::types::{Lastpass, LastpassPlaintext};
@@ -136,10 +138,52 @@ fn prefixed_vault(text: &str) -> Option<Vault> {
     None
 }
 
+/// Finds the vault of the given user in a browser's database. Each row names
+/// its account by the SHA-256 of the user name.
+fn database_vault(artifact: &Artifact, data: &[u8]) -> Result<Vault, ExtractError> {
+    let wanted = username(artifact).map(|name| hex::encode(Sha256::digest(name)));
+    let is_hash = |text: &&String| text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit());
+    let mut found: Vec<(Option<String>, Vault)> = Vec::new();
+    sqlite::for_each_text_row(data, |row| {
+        let vault = row
+            .iter()
+            .find_map(|value| prefixed_vault(value).or_else(|| text_vault(value, None)));
+        if let Some(vault) = vault {
+            let account = row.iter().find(is_hash).map(|hash| hash.to_lowercase());
+            found.push((account, vault));
+        }
+    });
+    let accounts: BTreeSet<_> = found.iter().map(|(account, _)| account.clone()).collect();
+    // With several accounts, any but the named one would pair a vault with
+    // the wrong name.
+    let chosen = found
+        .iter()
+        .position(|(account, _)| account.is_some() && *account == wanted)
+        .or((accounts.len() == 1).then_some(0));
+    let Some(chosen) = chosen else {
+        return Err(ExtractError::Unsupported(if found.is_empty() {
+            "not a LastPass vault".to_owned()
+        } else {
+            format!(
+                "the LastPass database holds {} accounts, and none is that of the `username` \
+                 companion",
+                accounts.len()
+            )
+        }));
+    };
+    if accounts.len() > 1 {
+        artifact.note_skipped(format!(
+            "{} other LastPass accounts of the database; name each in turn with `--companion \
+             username=`",
+            accounts.len() - 1
+        ));
+    }
+    sqlite::note_log(artifact, data);
+    Ok(found.swap_remove(chosen).1)
+}
+
 fn vault(artifact: &Artifact) -> Result<Vault, ExtractError> {
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
+    let data = sqlite::read(artifact)?;
     if let Ok(text) = str::from_utf8(&data) {
         if let Some(vault) = prefixed_vault(text) {
             return Ok(vault);
@@ -160,10 +204,8 @@ fn vault(artifact: &Artifact) -> Result<Vault, ExtractError> {
             .ok_or_else(|| ExtractError::Invalid("invalid LastPass LPB64 payload".to_owned()))
             .and_then(|blob| decode_vault(&blob, None));
     }
-    for value in sqlite::text_values(&data) {
-        if let Some(vault) = prefixed_vault(&value).or_else(|| text_vault(&value, None)) {
-            return Ok(vault);
-        }
+    if sqlite::is_sqlite(&data) {
+        return database_vault(artifact, &data);
     }
     Err(ExtractError::Unsupported("not a LastPass vault".to_owned()))
 }
@@ -215,6 +257,7 @@ const COMPANIONS: &[CompanionSpec] = &[
         "iterations",
         "KDF iteration count when the vault does not embed it",
     ),
+    sqlite::WAL,
 ];
 
 impl Extractor for LastpassExtractor {

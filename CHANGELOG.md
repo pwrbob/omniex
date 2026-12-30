@@ -537,6 +537,19 @@ version is zero, a minor release may change the CLI or a serialization.
 - Oracle logins with 4-byte packet lengths are read, and other or damaged
   streams, SIP bodies, IKE exchanges with longer hashes and VNC sessions on any
   port no longer hide a login.
+- One hash with a control character in a name no longer hides the others of a
+  file.
+- `db.kdbx.key`, `.keyfile` and `.salt` are attached as documented; `db.key` is
+  used only when the first does not exist.
+- Password files: hashes of locked accounts are extracted, a comment in another
+  encoding no longer makes the file unreadable, and an ordinary word is no
+  longer detected with certainty as a DES or BSDi hash.
+- SQLite: rows of a write-ahead log are read from `--companion wal=`, and its
+  absence is reported when the database uses one. UTF-16 databases are read. A
+  LastPass database with several accounts gives the vault of the named one, and
+  one odd Apple note no longer hides the others.
+- Firefox and Thunderbird stores without a primary password are reported
+  instead of giving a hash.
 
 ## [0.2.4] - 2026-12-14
 

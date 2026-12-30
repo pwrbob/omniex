@@ -6,9 +6,9 @@
 //! is copied than a database of that size can hold.
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
-use super::ExtractError;
+use super::{Artifact, CompanionSpec, ExtractError};
 
 const HEADER: &[u8] = b"SQLite format 3\0";
 const LEAF: u8 = 0x0d;
@@ -18,11 +18,84 @@ pub fn is_sqlite(data: &[u8]) -> bool {
     data.starts_with(HEADER)
 }
 
-/// Text values in every table leaf page, including pages no table uses now.
-pub fn text_values(data: &[u8]) -> Vec<String> {
-    let mut values = Vec::new();
+/// The companion that holds the rows a database file does not have yet.
+pub const WAL: CompanionSpec = CompanionSpec::optional(
+    "wal",
+    "the `-wal` file beside the database, with the rows written last",
+);
+
+/// Reads a database together with its write-ahead log, if one is given.
+/// Without one, the header tells whether rows can be missing.
+pub fn read(artifact: &Artifact) -> Result<Vec<u8>, ExtractError> {
+    let cannot = |error: std::io::Error| {
+        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
+    };
+    let mut data = artifact.primary().read_all().map_err(cannot)?;
+    match artifact.member(WAL.name) {
+        Some(log) if is_sqlite(&data) => apply_log(&mut data, &log.read_all().map_err(cannot)?)?,
+        _ => {}
+    }
+    Ok(data)
+}
+
+/// Notes that the newest rows can be in a log that was not given.
+pub fn note_log(artifact: &Artifact, data: &[u8]) {
+    const WRITE_AHEAD: Option<&[u8]> = Some(&[2, 2]);
+    if is_sqlite(data) && data.get(18..20) == WRITE_AHEAD && artifact.member(WAL.name).is_none() {
+        artifact.note_skipped(
+            "rows of the `-wal` file, if there is one beside the database; name it with \
+             `--companion wal=`",
+        );
+    }
+}
+
+/// Puts the pages of a write-ahead log (file format, section 4) into the
+/// database, up to the last transaction that was committed.
+fn apply_log(data: &mut Vec<u8>, log: &[u8]) -> Result<(), ExtractError> {
+    const HEADER: usize = 32;
+    const FRAME: usize = 24;
+    if log.is_empty() {
+        return Ok(());
+    }
+    let page_size = Database::new(data)?.page_size;
+    let is_log = matches!(read_u32(log, 0), Some(0x377f_0682 | 0x377f_0683))
+        && read_u32(log, 8)
+            .is_some_and(|size| size as usize == page_size || (size == 1 && page_size == 65536));
+    let Some(salts) = log.get(16..24).filter(|_| is_log) else {
+        return Err(invalid("not the write-ahead log of this SQLite database"));
+    };
+    let frames: Vec<&[u8]> = log
+        .get(HEADER..)
+        .unwrap_or_default()
+        .chunks_exact(FRAME + page_size)
+        .take_while(|frame| frame[8..16] == *salts)
+        .collect();
+    let committed = frames
+        .iter()
+        .rposition(|frame| read_u32(frame, 4) != Some(0))
+        .map_or(0, |last| last + 1);
+    for frame in &frames[..committed] {
+        let page = read_u32(frame, 0).unwrap_or_default() as usize;
+        let Some(start) = page.checked_sub(1).map(|index| index * page_size) else {
+            continue;
+        };
+        // A log cannot add more pages than it has frames.
+        if start > data.len() + log.len() {
+            return Err(invalid("SQLite write-ahead log names a page out of bounds"));
+        }
+        if data.len() < start + page_size {
+            data.resize(start + page_size, 0);
+        }
+        data[start..start + page_size].copy_from_slice(&frame[FRAME..]);
+    }
+    Ok(())
+}
+
+/// Visits the text columns of the records in every table leaf page, including
+/// pages no table uses now.
+pub fn for_each_text_row(data: &[u8], mut visit: impl FnMut(&[String])) {
     let Ok(database) = Database::new(data) else {
-        return values;
+        return;
     };
     for number in 1..=data.len() / database.page_size {
         let Ok(page) = u32::try_from(number)
@@ -34,18 +107,28 @@ pub fn text_values(data: &[u8]) -> Vec<String> {
         if page.kind != LEAF {
             continue;
         }
-        for cell in page.cells() {
+        // Cells do not overlap, so together they fit in the page. A hostile
+        // page lists one cell many times.
+        let mut room = 2 * page.data.len();
+        let cells: BTreeSet<usize> = page.cells().into_iter().collect();
+        for cell in cells {
             let Ok((payload, _)) = database.leaf_payload(page.data, cell) else {
                 continue;
             };
-            for value in parse_record(&payload).unwrap_or_default() {
-                if let Some(text) = value.text().and_then(|text| std::str::from_utf8(text).ok()) {
-                    values.push(text.to_owned());
-                }
+            let Some(left) = room.checked_sub(payload.len().min(database.usable)) else {
+                break;
+            };
+            room = left;
+            let row: Vec<String> = parse_record(&payload)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|value| database.text(value.text()?))
+                .collect();
+            if !row.is_empty() {
+                visit(&row);
             }
         }
     }
-    values
 }
 
 /// One column of a record.
@@ -135,6 +218,24 @@ impl<'a> Database<'a> {
             usable,
             overflow: Cell::new(data.len().saturating_mul(4)),
         })
+    }
+
+    /// Decodes text in the encoding that the header names.
+    fn text(&self, text: &[u8]) -> Option<String> {
+        let units = |decode: fn([u8; 2]) -> u16| {
+            let (units, rest) = text.as_chunks::<2>();
+            if !rest.is_empty() {
+                return None;
+            }
+            char::decode_utf16(units.iter().map(|unit| decode(*unit)))
+                .collect::<Result<String, _>>()
+                .ok()
+        };
+        match read_u32(self.data, 56) {
+            Some(2) => units(u16::from_le_bytes),
+            Some(3) => units(u16::from_be_bytes),
+            _ => std::str::from_utf8(text).ok().map(str::to_owned),
+        }
     }
 
     fn page_data(&self, number: u32) -> Result<&'a [u8], ExtractError> {
@@ -349,6 +450,12 @@ fn read_u32(data: &[u8], offset: usize) -> Option<u32> {
 mod tests {
     use super::*;
 
+    fn rows(data: &[u8]) -> Vec<Vec<String>> {
+        let mut rows = Vec::new();
+        for_each_text_row(data, |row| rows.push(row.to_vec()));
+        rows
+    }
+
     fn database(text: &str) -> Vec<u8> {
         let mut page = vec![0u8; 512];
         page[..HEADER.len()].copy_from_slice(HEADER);
@@ -383,11 +490,11 @@ mod tests {
     #[test]
     fn reads_text_from_leaf_cells() {
         let page = database("iterations=1000;payload");
-        assert_eq!(text_values(&page), vec!["iterations=1000;payload"]);
+        assert_eq!(rows(&page), [["iterations=1000;payload"]]);
     }
 
     #[test]
     fn ignores_non_sqlite_data() {
-        assert!(text_values(b"not a database").is_empty());
+        assert!(rows(b"not a database").is_empty());
     }
 }

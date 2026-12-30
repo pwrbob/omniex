@@ -145,9 +145,13 @@ fn sqlite_page_size(source: &dyn ReadAt) -> Result<Option<usize>, ExtractError> 
 
 fn sqlite_varint(data: &[u8], offset: &mut usize) -> Option<u64> {
     let mut value = 0u64;
-    for _ in 0..9 {
+    for index in 0..9 {
         let byte = *data.get(*offset)?;
         *offset += 1;
+        // The ninth byte holds eight bits.
+        if index == 8 {
+            return Some((value << 8) | u64::from(byte));
+        }
         value = (value << 7) | u64::from(byte & 0x7f);
         if byte & 0x80 == 0 {
             return Some(value);

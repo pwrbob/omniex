@@ -1,7 +1,11 @@
 //! Mozilla AES extraction.
 
-use super::sqlite::{Database, parse_record};
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use pgp::crypto::hash::HashAlgorithm;
+use pgp::crypto::sym::SymmetricKeyAlgorithm;
+use sha2::{Digest, Sha256, Sha384};
+
+use super::sqlite::{self, Database, parse_record};
+use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe};
 use crate::types::MozillaAes;
 use crate::{HashType, HashValue};
 
@@ -249,12 +253,107 @@ pub(super) fn parse_key4(data: &[u8]) -> Result<Key4, ExtractError> {
     }))
 }
 
+/// The value whose encryption shows that a password is right.
+const CHECK: &[u8; 16] = b"password-check\x02\x02";
+
+/// Whether CBC encryption of the check value gives `ciphertext`.
+fn encrypts_check(
+    cipher: SymmetricKeyAlgorithm,
+    key: &[u8],
+    iv: &[u8],
+    ciphertext: &[u8; 16],
+) -> bool {
+    let mut previous = iv.to_vec();
+    for (plain, expected) in CHECK.chunks(iv.len()).zip(ciphertext.chunks(iv.len())) {
+        let input: Vec<u8> = plain.iter().zip(&previous).map(|(a, b)| a ^ b).collect();
+        // Encrypting zeros in CFB mode encrypts the IV as one block.
+        let mut block = vec![0; iv.len()];
+        if cipher
+            .encrypt_with_iv_regular(key, &input, &mut block)
+            .is_err()
+            || block != expected
+        {
+            return false;
+        }
+        previous = block;
+    }
+    true
+}
+
+fn hmac(hash: impl Fn(&[u8]) -> Vec<u8>, key: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut block = [0; 64];
+    block[..key.len()].copy_from_slice(key);
+    let inner = hash(&[&block.map(|byte| byte ^ 0x36), data].concat());
+    hash(&[&block.map(|byte| byte ^ 0x5c), &inner[..]].concat())
+}
+
+/// Whether the store has no primary password, as mozilla2hashcat.py finds out:
+/// the check value then decrypts with an empty one.
+fn is_open(value: &MozillaAes) -> bool {
+    // Firefox uses 10,000. Far more would only slow a probe down.
+    const MAX_ITERATIONS: u32 = 100_000;
+    if value.iterations > MAX_ITERATIONS {
+        return false;
+    }
+    let hash = |data: &[u8]| Sha256::digest(data).to_vec();
+    let password = if value.global_salt.len() == 48 {
+        Sha384::digest(&value.global_salt).to_vec()
+    } else {
+        let Ok(password) = HashAlgorithm::SHA1.digest(&value.global_salt) else {
+            return false;
+        };
+        password
+    };
+    let mut round = hmac(
+        hash,
+        &password,
+        &[&value.entry_salt[..], &[0, 0, 0, 1]].concat(),
+    );
+    let mut key = round.clone();
+    for _ in 1..value.iterations {
+        round = hmac(hash, &password, &round);
+        key.iter_mut()
+            .zip(&round)
+            .for_each(|(key, round)| *key ^= round);
+    }
+    encrypts_check(
+        SymmetricKeyAlgorithm::AES256,
+        &key,
+        &value.iv,
+        &value.ciphertext,
+    )
+}
+
+/// The same for the older 3DES scheme.
+pub(super) fn is_open_3des(global_salt: &[u8], entry_salt: &[u8], ciphertext: &[u8; 16]) -> bool {
+    let sha1 = |data: &[u8]| HashAlgorithm::SHA1.digest(data).unwrap_or_default();
+    let mut padded = entry_salt.to_vec();
+    padded.resize(padded.len().max(20), 0);
+    let secret = sha1(&[&sha1(global_salt), entry_salt].concat());
+    let mac = |data: &[u8]| hmac(sha1, &secret, data);
+    let mut key = mac(&[&padded, entry_salt].concat());
+    key.extend(mac(&[&mac(&padded), entry_salt].concat()));
+    key.len() == 40
+        && encrypts_check(
+            SymmetricKeyAlgorithm::TripleDES,
+            &key[..24],
+            &key[32..],
+            ciphertext,
+        )
+}
+
+pub(super) const NO_PASSWORD: &str = "no primary password is set, so there is nothing to attack";
+
 fn parse(artifact: &Artifact) -> Result<MozillaAes, ExtractError> {
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
+    let data = sqlite::read(artifact)?;
     match parse_key4(&data)? {
-        Key4::Aes(value) => Ok(value),
+        Key4::Aes(value) if is_open(&value) => {
+            Err(ExtractError::Unsupported(NO_PASSWORD.to_owned()))
+        }
+        Key4::Aes(value) => {
+            sqlite::note_log(artifact, &data);
+            Ok(value)
+        }
         Key4::ThreeDes { .. } => Err(ExtractError::Unsupported(
             "key4.db uses 3DES; use the mozilla-3des extractor".to_owned(),
         )),
@@ -262,6 +361,10 @@ fn parse(artifact: &Artifact) -> Result<MozillaAes, ExtractError> {
 }
 
 impl Extractor for MozillaAesExtractor {
+    fn companions(&self) -> &'static [CompanionSpec] {
+        &[sqlite::WAL]
+    }
+
     fn slug(&self) -> &'static str {
         MozillaAes::SLUG
     }
@@ -269,11 +372,52 @@ impl Extractor for MozillaAesExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parse(artifact) {
             Ok(_) => Probe::yes("key4.db SQLite metadata"),
+            Err(ExtractError::Unsupported(reason)) if reason == NO_PASSWORD => {
+                Probe::unsupported(reason)
+            }
             Err(_) => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
         Ok(vec![Box::new(parse(artifact)?) as Box<dyn HashValue>])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bytes<const N: usize>() -> [u8; N] {
+        std::array::from_fn(|index| index as u8)
+    }
+
+    fn decode(text: &str) -> [u8; 16] {
+        hex::decode(text).unwrap().try_into().unwrap()
+    }
+
+    /// Check values that Python's `cryptography` encrypted with the keys that
+    /// mozilla2hashcat.py derives from an empty password.
+    #[test]
+    fn stores_without_a_primary_password_are_told_apart() {
+        let mut iv = [0; 16];
+        iv[..2].copy_from_slice(&[4, 14]);
+        iv[2..].copy_from_slice(&bytes::<14>());
+        let store = |global_salt: Vec<u8>, ciphertext| MozillaAes {
+            global_salt,
+            entry_salt: bytes(),
+            iterations: 3,
+            iv,
+            ciphertext,
+        };
+        let sha1 = decode("7c573a26a641b985bf83ffa9a0ace15c");
+        let sha384 = decode("7f861ea113983d410841279bd632fd02");
+        assert!(is_open(&store(bytes::<20>().to_vec(), sha1)));
+        assert!(is_open(&store(bytes::<48>().to_vec(), sha384)));
+        assert!(!is_open(&store(bytes::<20>().to_vec(), sha384)));
+
+        let old = decode("d45490b8bd047b3f6eb3ce7e4d49b17b");
+        assert!(is_open_3des(&bytes::<20>(), &bytes::<20>(), &old));
+        assert!(!is_open_3des(&bytes::<20>(), &bytes::<20>(), &sha1));
     }
 }

@@ -386,15 +386,29 @@ impl Artifact {
 
     /// Opens a file as an artifact and reports the siblings it considered.
     ///
-    /// `<artifact>.salt`, `<artifact>.keyfile`, and `<artifact>.key` are
-    /// attached only when they are regular files, not symlinks, and no larger
+    /// `<artifact>.salt`, `<artifact>.keyfile`, and `<artifact>.key`, or
+    /// without the first the artifact's name with that extension instead of
+    /// its own, are attached only when they are regular files, not symlinks, and no larger
     /// than [`IMPLICIT_COMPANION_LIMIT`]. Other siblings with those names are
     /// ignored and reported with a reason.
     pub fn open_file(path: &Path) -> io::Result<(Self, Vec<CompanionNotice>)> {
         let mut artifact = Self::new(path.display().to_string(), FileSource::open(path)?);
         let mut notices = Vec::new();
         for (extension, role) in IMPLICIT_COMPANIONS {
-            let companion = path.with_extension(extension);
+            if artifact.member(role).is_some() {
+                continue;
+            }
+            // `db.kdbx.key` names its artifact; `db.key` can belong to another
+            // file, so it counts only without the first.
+            let mut appended = path.as_os_str().to_owned();
+            appended.push(".");
+            appended.push(extension);
+            let appended = PathBuf::from(appended);
+            let companion = if fs::symlink_metadata(&appended).is_ok() {
+                appended
+            } else {
+                path.with_extension(extension)
+            };
             if companion == path {
                 continue;
             }
@@ -1292,39 +1306,51 @@ impl LeftOut {
     }
 }
 
-/// Runs an extractor, leaves out values that no tool loads, and rejects
-/// values whose serialization contains a control character.
+/// Runs an extractor, and leaves out values that no tool loads and values
+/// whose serialization contains a control character.
 ///
 /// Values left out are noted on the artifact; see [`Artifact::take_skipped`].
+/// When nothing else was found, they are the error.
 ///
 /// Usernames, comments, aliases, and similar text come from the artifact and
 /// reach hash files and terminals. A newline there would inject extra hash
-/// lines, and an escape sequence would control the terminal, so such a value
-/// fails extraction instead of being emitted. Streamed values are skipped
-/// because their payload is hex-encoded while it is written.
+/// lines, and an escape sequence would control the terminal. Streamed values
+/// are not checked because their payload is hex-encoded while it is written.
 pub fn run(extractor: &dyn Extractor, artifact: &Artifact) -> Result<Extracted, ExtractError> {
+    let mut left_out = LeftOut::default();
+    let mut control = None;
     let mut values = extractor.extract(artifact)?;
-    let found = values.len();
-    values.retain(|value| !value.modes().is_empty());
-    let unusable = found - values.len();
-    if unusable > 0 {
-        let reason = format!("{unusable} hashes outside the limits of hashcat and John");
-        if values.is_empty() {
-            return Err(ExtractError::Unsupported(format!("found only {reason}")));
+    values.retain(|value| {
+        if value.modes().is_empty() {
+            left_out.add("hashes outside the limits of hashcat and John");
+            return false;
         }
-        artifact.note_skipped(reason);
-    }
-    for value in values.iter().filter(|value| !value.streams()) {
-        for tool in [Tool::Hashcat, Tool::John] {
-            let options = RenderOptions {
-                tool,
-                ..RenderOptions::default()
-            };
-            if let Err(error @ RenderError::ControlCharacter { .. }) = value.render(&options) {
-                return Err(ExtractError::Invalid(error.to_string()));
-            }
+        let failure = [Tool::Hashcat, Tool::John]
+            .into_iter()
+            .filter(|_| !value.streams())
+            .find_map(|tool| {
+                let options = RenderOptions {
+                    tool,
+                    ..RenderOptions::default()
+                };
+                match value.render(&options) {
+                    Err(error @ RenderError::ControlCharacter { .. }) => Some(error.to_string()),
+                    _ => None,
+                }
+            });
+        if let Some(failure) = failure {
+            left_out.add("hashes with a control character in a name or other text");
+            control.get_or_insert(failure);
+            return false;
         }
+        true
+    });
+    if let Some(control) = control
+        && values.is_empty()
+    {
+        return Err(ExtractError::Invalid(control));
     }
+    left_out.report(artifact, !values.is_empty() || left_out.is_empty())?;
     Ok(values)
 }
 

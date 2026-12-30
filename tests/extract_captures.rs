@@ -698,3 +698,17 @@ fn other_tcp_traffic_does_not_slow_the_sip_scan() {
     assert_eq!(sip_count(&artifact(ETHERNET, &frames)), 1);
     assert!(started.elapsed().as_secs() < 10);
 }
+
+#[test]
+fn a_control_character_in_one_name_does_not_hide_others() {
+    let frames = [
+        ethernet(0x0800, &udp((5060, 5060), &sip("al\tice", ""))),
+        sip_frame(),
+    ];
+    let mixed = artifact(ETHERNET, &frames);
+    assert_eq!(john("sip-digest", &mixed).len(), 1);
+    assert!(mixed.take_skipped()[0].contains("control character"));
+    let only = artifact(ETHERNET, &frames[..1]);
+    let error = render("sip-digest", &only, Tool::John).unwrap_err();
+    assert!(error.to_string().contains("control character"), "{error}");
+}

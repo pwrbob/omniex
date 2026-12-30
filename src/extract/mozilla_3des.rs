@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{
+    Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, mozilla_aes, sqlite,
+};
 use crate::types::Mozilla3des;
 use crate::{HashType, HashValue};
 
@@ -103,11 +105,8 @@ fn read_db(data: &[u8]) -> Result<HashMap<Vec<u8>, Vec<u8>>, ExtractError> {
     Ok(db)
 }
 
-fn parse_key3(artifact: &Artifact) -> Result<Mozilla3des, ExtractError> {
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
-    let db = read_db(&data)?;
+fn parse_key3(data: &[u8]) -> Result<Mozilla3des, ExtractError> {
+    let db = read_db(data)?;
     let global_salt = db
         .get(b"global-salt".as_slice())
         .ok_or_else(|| ExtractError::Unsupported("missing key3.db global-salt".to_owned()))?;
@@ -143,29 +142,41 @@ fn parse_key3(artifact: &Artifact) -> Result<Mozilla3des, ExtractError> {
 }
 
 fn parse(artifact: &Artifact) -> Result<Mozilla3des, ExtractError> {
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
-    if super::sqlite::is_sqlite(&data) {
-        return match super::mozilla_aes::parse_key4(&data)? {
-            super::mozilla_aes::Key4::ThreeDes {
+    let data = sqlite::read(artifact)?;
+    let value = if sqlite::is_sqlite(&data) {
+        match mozilla_aes::parse_key4(&data)? {
+            mozilla_aes::Key4::ThreeDes {
                 global_salt,
                 entry_salt,
                 digest,
-            } => Ok(Mozilla3des {
+            } => Mozilla3des {
                 salt: global_salt,
                 entry_salt,
                 digest,
-            }),
-            super::mozilla_aes::Key4::Aes(_) => Err(ExtractError::Unsupported(
-                "key4.db uses AES; use the mozilla-aes extractor".to_owned(),
-            )),
-        };
+            },
+            mozilla_aes::Key4::Aes(_) => {
+                return Err(ExtractError::Unsupported(
+                    "key4.db uses AES; use the mozilla-aes extractor".to_owned(),
+                ));
+            }
+        }
+    } else {
+        parse_key3(&data)?
+    };
+    if mozilla_aes::is_open_3des(&value.salt, &value.entry_salt, &value.digest) {
+        return Err(ExtractError::Unsupported(
+            mozilla_aes::NO_PASSWORD.to_owned(),
+        ));
     }
-    parse_key3(artifact)
+    sqlite::note_log(artifact, &data);
+    Ok(value)
 }
 
 impl Extractor for Mozilla3desExtractor {
+    fn companions(&self) -> &'static [CompanionSpec] {
+        &[sqlite::WAL]
+    }
+
     fn slug(&self) -> &'static str {
         Mozilla3des::SLUG
     }
@@ -173,6 +184,9 @@ impl Extractor for Mozilla3desExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parse(artifact) {
             Ok(_) => Probe::yes("Mozilla 3DES database"),
+            Err(ExtractError::Unsupported(reason)) if reason == mozilla_aes::NO_PASSWORD => {
+                Probe::unsupported(reason)
+            }
             Err(_) => Probe::No,
         }
     }

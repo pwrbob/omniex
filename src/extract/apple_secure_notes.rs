@@ -2,8 +2,8 @@
 
 use std::str;
 
-use super::sqlite::{Database, parse_record};
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::sqlite::{self, Database, parse_record};
+use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, LeftOut, Probe};
 use crate::types::AppleSecureNotes;
 use crate::{HashType, HashValue};
 
@@ -11,7 +11,6 @@ pub struct AppleSecureNotesExtractor;
 
 const NOTES_TABLE: &str = "ZICCLOUDSYNCINGOBJECT";
 const SALT_LENGTH: usize = 16;
-const DIGEST_LENGTH: usize = 24;
 
 fn push_column(segment: &str, columns: &mut Vec<String>) {
     let Some(token) = segment.split_whitespace().next() else {
@@ -111,9 +110,7 @@ fn table_root(db: &Database<'_>, name: &str) -> Result<Option<(u32, Vec<String>)
 }
 
 fn parse(artifact: &Artifact) -> Result<Vec<AppleSecureNotes>, ExtractError> {
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
+    let data = sqlite::read(artifact)?;
     if data.is_empty() {
         return Err(ExtractError::Invalid(
             "Apple Notes database is empty".to_owned(),
@@ -142,6 +139,7 @@ fn parse(artifact: &Artifact) -> Result<Vec<AppleSecureNotes>, ExtractError> {
     })?;
 
     let mut hashes = Vec::new();
+    let mut left_out = LeftOut::default();
     db.walk_table(root, &mut |payload, rowid| {
         let values = parse_record(payload)?;
         let Some(iterations) = values
@@ -166,26 +164,22 @@ fn parse(artifact: &Artifact) -> Result<Vec<AppleSecureNotes>, ExtractError> {
             .get(pk)
             .and_then(|value| value.int())
             .unwrap_or(rowid);
-        let version = u32::try_from(version)
-            .map_err(|_| ExtractError::Invalid("invalid Apple Notes Z_PK".to_owned()))?;
-        if salt.len() != SALT_LENGTH {
-            return Err(ExtractError::Invalid(
-                "Apple Notes salt must be 16 bytes".to_owned(),
-            ));
-        }
-        if digest.len() != DIGEST_LENGTH {
-            return Err(ExtractError::Invalid(
-                "Apple Notes digest must be 24 bytes".to_owned(),
-            ));
-        }
+        let (Ok(version), Ok(digest), SALT_LENGTH) =
+            (u32::try_from(version), digest.try_into(), salt.len())
+        else {
+            left_out.add("locked Apple notes with an id, salt or key of an unusual size");
+            return Ok(());
+        };
         hashes.push(AppleSecureNotes {
             version,
             iterations,
             salt: crate::format::hex(salt),
-            digest: digest.try_into().expect("twenty-four-byte digest"),
+            digest,
         });
         Ok(())
     })?;
+    left_out.report(artifact, !hashes.is_empty())?;
+    sqlite::note_log(artifact, &data);
     if hashes.is_empty() {
         return Err(ExtractError::Unsupported(
             "no protected Apple Notes records".to_owned(),
@@ -195,6 +189,10 @@ fn parse(artifact: &Artifact) -> Result<Vec<AppleSecureNotes>, ExtractError> {
 }
 
 impl Extractor for AppleSecureNotesExtractor {
+    fn companions(&self) -> &'static [CompanionSpec] {
+        &[sqlite::WAL]
+    }
+
     fn slug(&self) -> &'static str {
         AppleSecureNotes::SLUG
     }

@@ -554,6 +554,7 @@ fn hostile_artifact(slug: &str, file: &str, needle: &str, replacement: &str) -> 
 #[test]
 fn extract_rejects_control_characters_from_artifact_text() {
     let cases = [
+        // The export's other user is extracted.
         (
             "clipperz",
             hostile_artifact(
@@ -562,7 +563,8 @@ fn extract_rejects_control_characters_from_artifact_text() {
                 "alice@example.com",
                 "alice\x1b]0;PWNED\x07\x1b[2J\nINJECTED:$dummy$",
             ),
-            "contains control character U+001B",
+            "skipped 1 hashes with a control character",
+            true,
         ),
         (
             "putty",
@@ -573,10 +575,11 @@ fn extract_rejects_control_characters_from_artifact_text() {
                 "Comment: x\x1b]8;;http://evil.example/\x07click\x1b]8;;\x07\x1b[1A\x1b[2K",
             ),
             "contains control character U+001B",
+            false,
         ),
     ];
 
-    for (slug, path, message) in &cases {
+    for (slug, path, message, others) in &cases {
         for detected in [false, true] {
             for format in ["hash", "json", "human"] {
                 let mut command = omniex();
@@ -589,8 +592,14 @@ fn extract_rejects_control_characters_from_artifact_text() {
                     .output()
                     .expect("run omniex");
                 let stderr = String::from_utf8_lossy(&output.stderr);
-                assert_eq!(output.status.code(), Some(1), "{slug} {format}: {stderr}");
-                assert!(output.stdout.is_empty(), "{slug} {format} wrote output");
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                assert_eq!(
+                    output.status.success(),
+                    *others,
+                    "{slug} {format}: {stderr}"
+                );
+                assert_eq!(!stdout.is_empty(), *others, "{slug} {format}: {stdout}");
+                assert!(!stdout.contains("PWNED") && !stdout.contains("INJECTED"));
                 assert!(stderr.contains(message), "{slug} {format}: {stderr}");
                 assert!(!stderr.contains('\x1b'), "{slug} {format}: raw escape");
                 assert_eq!(stderr.lines().count(), 1, "{slug} {format}: {stderr}");
