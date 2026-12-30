@@ -102,10 +102,30 @@ fn hashcat_loads(value: &SipDigest) -> bool {
         && value.username.len() + value.realm.len() + 2 <= 119
 }
 
+/// The fields rendered as they are; both tools split the line at `*`, and John
+/// splits every line at `:` first.
+fn text_fields(value: &SipDigest) -> [&str; 12] {
+    [
+        &value.address1,
+        &value.address2,
+        &value.username,
+        &value.realm,
+        &value.method,
+        &value.uri_prefix,
+        &value.uri_resource,
+        &value.uri_suffix,
+        &value.nonce,
+        &value.nonce_client,
+        &value.nonce_count,
+        &value.qop,
+    ]
+}
+
 fn john_loads(value: &SipDigest) -> bool {
-    [&value.address1, &value.address2, &value.realm]
-        .iter()
-        .all(|host| host.len() <= 256)
+    !text_fields(value).iter().any(|text| text.contains(':'))
+        && [&value.address1, &value.address2, &value.realm]
+            .iter()
+            .all(|host| host.len() <= 256)
         && [
             &value.username,
             &value.nonce,
@@ -121,6 +141,9 @@ fn john_loads(value: &SipDigest) -> bool {
 
 fn sip_digest_modes(value: &SipDigest) -> Vec<Mode> {
     let mut modes = Vec::new();
+    if text_fields(value).iter().any(|text| text.contains('*')) {
+        return modes;
+    }
     if hashcat_loads(value) {
         modes.push(Mode::Hashcat(11400));
     }

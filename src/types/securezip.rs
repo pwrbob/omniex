@@ -48,7 +48,10 @@ fn securezip_modes(value: &Securezip) -> Vec<Mode> {
             _ => Mode::Hashcat(23003),
         });
     }
-    modes.extend(Securezip::DESCRIPTOR.john_modes());
+    // John splits every line at `:`.
+    if !value.file_name.contains(':') {
+        modes.extend(Securezip::DESCRIPTOR.john_modes());
+    }
     modes
 }
 

@@ -6,9 +6,15 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
 
 /// Argon2 hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "Argon2", slug = "argon2", hashcat = [34000, 70000], john = ["Argon2"])]
+#[hash(
+    name = "Argon2",
+    slug = "argon2",
+    hashcat = [34000, 70000],
+    john = ["Argon2"],
+    modes_fn = argon2_modes,
+)]
 pub struct Argon2 {
-    /// Variant name (`argon2id`)
+    /// Variant name (`argon2d`, `argon2i` or `argon2id`)
     #[field(role = other, encoding = ascii)]
     pub variant: String,
 
@@ -35,6 +41,16 @@ pub struct Argon2 {
     /// Digest
     #[field(role = digest, encoding = base64)]
     pub digest: Vec<u8>,
+}
+
+/// hashcat 70000 reads Argon2id only.
+fn argon2_modes(value: &Argon2) -> Vec<crate::Mode> {
+    let mut modes = vec![crate::Mode::Hashcat(34000)];
+    if value.variant == "argon2id" {
+        modes.push(crate::Mode::Hashcat(70000));
+    }
+    modes.extend(Argon2::DESCRIPTOR.john_modes());
+    modes
 }
 
 impl Parse for Argon2 {

@@ -12,6 +12,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     slug = "putty",
     hashcat = [],
     john = ["PuTTY"],
+    modes_fn = putty_modes,
 )]
 pub struct Putty {
     /// Integrity check: 1 (HMAC-SHA1) or 0 (SHA1)
@@ -51,6 +52,18 @@ pub(crate) const MAX_KEY: usize = 4096;
 const MAX_ALGORITHM: usize = 31;
 const MAX_ENCRYPTION: usize = 32;
 const MAX_COMMENT: usize = 512;
+
+/// John splits every line at `:`.
+fn putty_modes(value: &Putty) -> Vec<crate::Mode> {
+    let split = [&value.algorithm, &value.encryption, &value.comment]
+        .into_iter()
+        .flatten()
+        .any(|text| text.contains(':'));
+    if split {
+        return Vec::new();
+    }
+    Putty::DESCRIPTOR.john_modes().collect()
+}
 
 fn text(fields: &mut FieldReader, name: &str, max: usize) -> Result<Option<String>, ParseError> {
     let value = fields.text(name)?;

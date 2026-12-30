@@ -34,7 +34,7 @@ fn tokens(artifact: &Artifact) -> Result<Vec<String>, ExtractError> {
 
 fn extract<T>(artifact: &Artifact, prefix: Option<&str>) -> Result<Vec<T>, ExtractError>
 where
-    T: Parse + HashValue + 'static,
+    T: Parse + HashType + HashValue + 'static,
 {
     let opts = ParseOptions::default();
     let mut hashes = Vec::new();
@@ -42,6 +42,10 @@ where
         let candidate = prefix
             .and_then(|prefix| token.strip_prefix(prefix))
             .unwrap_or(&token);
+        // hashcat's form without the star is any SHA-1 digest.
+        if T::SLUG == MysqlSha1::SLUG && !candidate.starts_with('*') {
+            continue;
+        }
         if let Ok(hash) = T::parse(candidate, &opts) {
             hashes.push(hash);
         }
@@ -56,7 +60,7 @@ where
 
 fn probe<T>(artifact: &Artifact, prefix: Option<&str>) -> Probe
 where
-    T: Parse + HashValue + 'static,
+    T: Parse + HashType + HashValue + 'static,
 {
     match extract::<T>(artifact, prefix) {
         Ok(_) => Probe::yes("SQL password hash value"),

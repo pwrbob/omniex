@@ -1,7 +1,7 @@
 //! RACF DES passphrase hashes, rendered as `<user>*<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
 /// RACF DES passphrase hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -11,11 +11,11 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
     hashcat = [37400]
 )]
 pub struct RacfPassphrase {
-    /// RACF user name
+    /// RACF user name (1 to 8 characters)
     #[field(role = username, encoding = ascii)]
     pub user: String,
 
-    /// Digest bytes
+    /// Digest, one byte for each of the 9 to 100 characters
     #[field(role = digest, encoding = hex)]
     pub digest: Vec<u8>,
 }
@@ -26,9 +26,24 @@ impl Parse for RacfPassphrase {
             return Err(parse::empty());
         }
         let (user, digest, digest_offset) = parse::split_once(input, '*', 0)?;
+        if !(1..=8).contains(&user.len()) {
+            return Err(parse::error(
+                ParseErrorKind::InvalidLength,
+                0,
+                "the RACF user must be 1 to 8 characters",
+            ));
+        }
+        let digest = parse::decode_hex(digest, digest_offset)?;
+        if !(9..=100).contains(&digest.len()) {
+            return Err(parse::error(
+                ParseErrorKind::InvalidLength,
+                digest_offset,
+                "the RACF passphrase digest must be 9 to 100 bytes",
+            ));
+        }
         Ok(Self {
             user: user.to_owned(),
-            digest: parse::decode_hex(digest, digest_offset)?,
+            digest,
         })
     }
 }

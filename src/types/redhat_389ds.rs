@@ -1,8 +1,8 @@
 //! RedHat 389-DS LDAP PBKDF2-SHA256 hashes, rendered as
-//! `{PBKDF2_SHA256}<base64>`.
+//! `{PBKDF2_SHA256}<base64>` over the iteration count, salt and digest.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
 /// RedHat 389-DS LDAP PBKDF2-SHA256 hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -12,25 +12,58 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
     hashcat = [40025]
 )]
 pub struct Redhat389ds {
-    /// Salt and digest payload
-    #[field(role = salt, encoding = base64)]
-    pub payload: Vec<u8>,
+    /// Iteration count
+    #[field(role = iterations, encoding = decimal)]
+    pub iterations: u32,
+
+    /// 64-byte salt
+    #[field(role = salt, encoding = hex)]
+    pub salt: [u8; 64],
+
+    /// 256-byte PBKDF2-SHA256 output
+    #[field(role = digest, encoding = hex)]
+    pub digest: [u8; 256],
 }
+
+const TAG: &str = "{PBKDF2_SHA256}";
 
 impl Parse for Redhat389ds {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        let rest = parse::strip_prefix(input, "{PBKDF2_SHA256}", 0)?;
+        let rest = parse::strip_prefix(input, TAG, 0)?;
+        let bytes = parse::decode_base64_field::<324>(rest, TAG.len(), "389-DS payload")?;
+        let length = || {
+            parse::error(
+                ParseErrorKind::InvalidLength,
+                TAG.len(),
+                "the payload must be 324 bytes",
+            )
+        };
+        let (iterations, rest) = bytes.split_first_chunk::<4>().ok_or_else(length)?;
+        let (salt, digest) = rest.split_first_chunk::<64>().ok_or_else(length)?;
+        let iterations = u32::from_be_bytes(*iterations);
+        if iterations == 0 {
+            return Err(parse::error(
+                ParseErrorKind::InvalidLength,
+                TAG.len(),
+                "the iteration count must be at least 1",
+            ));
+        }
         Ok(Self {
-            payload: parse::decode_base64(rest, 14)?,
+            iterations,
+            salt: *salt,
+            digest: digest.try_into().map_err(|_| length())?,
         })
     }
 }
 
 impl Render for Redhat389ds {
     fn render_value(&self, _opts: &RenderOptions) -> String {
-        format!("{{PBKDF2_SHA256}}{}", crate::format::base64(&self.payload))
+        let mut payload = self.iterations.to_be_bytes().to_vec();
+        payload.extend(self.salt);
+        payload.extend(self.digest);
+        format!("{TAG}{}", crate::format::base64(&payload))
     }
 }

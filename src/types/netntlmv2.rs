@@ -40,17 +40,22 @@ const TAG: &str = "$NETNTLMv2$";
 const LMV2_BLOB: usize = 8;
 /// Blob sizes John's NTLMv2 formats read.
 const JOHN_BLOB: std::ops::RangeInclusive<usize> = 14..=512;
+const HASHCAT_MAX_BLOB: usize = 512;
 const MAX_USERNAME: usize = 60;
 const MAX_DOMAIN: usize = 45;
 
 /// LMv2 responses are John's netlmv2; John's NTLMv2 formats need a longer
-/// blob. hashcat reads both, within its user and domain limits. Both tools end
-/// a field at `:`, and John also ends the identity at `$`, so an identity
+/// blob. hashcat reads both, within its user and domain limits; it widens the
+/// identity to UTF-16 byte by byte, which is right only for ASCII. Both tools
+/// end a field at `:`, and John also ends the identity at `$`, so an identity
 /// holding a separator is not offered to that tool.
 pub fn netntlmv2_modes(value: &NetNtlmV2) -> Vec<crate::Mode> {
     let mut modes = Vec::new();
     if value.username.len() <= MAX_USERNAME
         && value.domain.len() <= MAX_DOMAIN
+        && (1..=HASHCAT_MAX_BLOB).contains(&value.blob.len())
+        && value.username.is_ascii()
+        && value.domain.is_ascii()
         && !value.username.contains(':')
         && !value.domain.contains(':')
     {
@@ -72,7 +77,17 @@ pub fn netntlmv2_modes(value: &NetNtlmV2) -> Vec<crate::Mode> {
 impl NetNtlmV2 {
     /// What both tools hash: the uppercased user name, then the domain.
     fn identity(&self) -> String {
-        format!("{}{}", self.username.to_ascii_uppercase(), self.domain)
+        let username: String = self.username.chars().map(uppercase).collect();
+        format!("{username}{}", self.domain)
+    }
+}
+
+/// Windows upcases each character on its own, so `ß` stays as it is.
+fn uppercase(character: char) -> char {
+    let mut upper = character.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(upper), None) => upper,
+        _ => character,
     }
 }
 
@@ -132,8 +147,12 @@ impl Parse for NetNtlmV2 {
         }
 
         let fields = parse::split_fields(input, ':', 6)?;
-        let username = fields[0].0;
-        let domain = fields[2].0;
+        let (mut username, mut domain) = (fields[0].0, fields[2].0);
+        if domain.is_empty()
+            && let Some((prefix, name)) = username.split_once('\\')
+        {
+            (username, domain) = (name, prefix);
+        }
         let challenge = fields[3];
         let proof = fields[4];
         let blob = fields[5];
@@ -172,7 +191,11 @@ impl Parse for NetNtlmV2 {
 impl Render for NetNtlmV2 {
     fn render_value(&self, opts: &RenderOptions) -> String {
         let lmv2 = self.blob.len() == LMV2_BLOB;
-        if opts.tool == crate::Tool::John && (lmv2 || self.username.is_empty()) {
+        // John splits a plain line at a backslash in the user name, but a
+        // client that sent one there hashed it as part of the name.
+        if opts.tool == crate::Tool::John
+            && (lmv2 || self.username.is_empty() || self.username.contains('\\'))
+        {
             let tag = if lmv2 { LMV2_TAG } else { TAG };
             return format!(
                 "{tag}{}${}${}${}",

@@ -474,6 +474,29 @@ version is zero, a minor release may change the CLI or a serialization.
   `aes256-ecb-nokdf`; the line does not state the key size.
 - LastPass vault extraction accepts an encrypted username of more than one AES
   block, which is any of 16 characters or more.
+- `extract --tool` prints every hash the tool reads and warns about the rest,
+  instead of failing at the first one it does not read. `--format human`
+  follows `--tool` too, and `--opt full-data --tool hashcat` no longer prints a
+  line over hashcat's limit. An unknown `--companion` name is a usage error.
+  `--full` no longer takes minutes for values of several kilobytes.
+- PDF extraction reads V 1, 2 and 4 with R 2 to 4, takes the key length from
+  the version and crypt filter as readers do, and gives each of several joined
+  or attached documents its own ID. PDFs without a document ID, with escaped
+  names, or with permissions as a real or 64-bit number are read, files up to
+  2 MiB are detected wherever the dictionary lies, and larger ones are no
+  longer read into memory. Crafted files no longer stall or crash it.
+- Lines are offered only to the tools that load them: NetNTLM names and blobs,
+  POP3 APOP challenges, sheet protection spin counts, SAP CODVN H salts,
+  DPAPI contents, Argon2 variants, IKE payloads, Snefru and Telegram formats,
+  and text with a `:`, at which John splits a line. An LMv2 or NTLMv2 line of
+  the form `DOMAIN\user:::` is split as John splits it.
+- Parsers refuse what no tool loads: `mssql-2025`, `redhat-389ds`,
+  `sap-codvn-h`, `pkzip`, `blockchain-second`, `windows-hello`, `dpapi`,
+  `racf-passphrase` and `lotus85` check their lengths, and `hmac` leaves
+  `$DCC2$` and `M$` lines to their own types. The first three have real salt
+  and digest fields in place of a payload.
+- `mysql-sha1` holds hashcat mode 300, without the `*`, and macOS PBKDF2 lines
+  are offered to John and may hold the full 128-byte entropy.
 
 ## [0.2.4] - 2026-12-14
 

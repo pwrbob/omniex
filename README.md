@@ -556,7 +556,7 @@ checked against that command in CI.
 | `md4` | MD4 | 900 | `Raw-MD4` |
 | `md5` | MD5 | 0, 70, 2600, 3500, 4300, 4400, 20900, 32800 | `Raw-MD5, Raw-MD5u` |
 | `salted-md5` | Salted MD5 | 10, 11, 12, 20, 21, 23, 24, 30, 40, 2611, 2630, 2711, 2811, 3610, 3710, 3800, 3910, 4010, 4110, 4410, 4420, 4430, 21200, 30500, 40048, 40051, 40071 | - |
-| `sha1` | SHA1 | 100, 170, 300, 4500, 4700, 40039 | `Raw-SHA1, Raw-SHA1-Linkedin` |
+| `sha1` | SHA1 | 100, 170, 4500, 4700, 40039 | `Raw-SHA1, Raw-SHA1-Linkedin` |
 | `salted-sha1` | Salted SHA1 | 110, 120, 121, 130, 140, 4510, 4520, 4521, 4522, 4710, 4711, 4900, 5000, 21100, 24300 | - |
 | `oracle-sha1` | Oracle 11g SHA1 | 112 | `oracle11` |
 | `ldap-sha1` | LDAP SHA1 (Base64) | 101 | - |
@@ -752,7 +752,7 @@ checked against that command in CI.
 | `vnc` | VNC | - | `VNC` |
 | `zed` | Zed | - | `zed` |
 | `zipmonster` | ZipMonster | - | `ZipMonster` |
-| `mysql-sha1` | MySQL 4.1+ | - | `mysql-sha1` |
+| `mysql-sha1` | MySQL 4.1+ | 300 | `mysql-sha1` |
 | `nk` | nk | - | `nk` |
 | `o3logon` | Oracle O3LOGON | - | `o3logon` |
 | `o5logon` | Oracle O5LOGON | - | `o5logon` |
@@ -910,7 +910,7 @@ checked against that command in CI.
 | `sha1crypt` | Juniper/NetBSD sha1crypt | 40038 | `sha1crypt` |
 | `drupal7` | Drupal7 | 40020 | `Drupal7` |
 | `cisco-ios8` | Cisco-IOS $8$ (PBKDF2-SHA256) | 40021 | - |
-| `macos-pbkdf2-sha512` | macOS v10.8+ (PBKDF2-SHA512) | 40018 | - |
+| `macos-pbkdf2-sha512` | macOS v10.8+ (PBKDF2-SHA512) | 40018 | `PBKDF2-HMAC-SHA512` |
 | `pbkdf1-sha1` | PBKDF1-SHA1 | 40070 | - |
 | `web2py-pbkdf2-sha512` | Web2py pbkdf2-sha512 | 40050 | - |
 | `crc32` | CRC32 | 11500 | `CRC32` |

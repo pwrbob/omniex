@@ -5,7 +5,13 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// RADIUS hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "RADIUS", slug = "radius", hashcat = [], john = ["radius"])]
+#[hash(
+    name = "RADIUS",
+    slug = "radius",
+    hashcat = [],
+    john = ["radius"],
+    modes_fn = radius_modes,
+)]
 pub struct Radius {
     /// Format version
     #[field(role = other, encoding = decimal)]
@@ -26,6 +32,14 @@ pub struct Radius {
     /// 16-byte authenticator data
     #[field(role = ciphertext, encoding = hex)]
     pub data: [u8; 16],
+}
+
+/// John splits every line at `:`, and this one at `*`.
+fn radius_modes(value: &Radius) -> Vec<crate::Mode> {
+    if value.secret.contains([':', '*']) {
+        return Vec::new();
+    }
+    Radius::DESCRIPTOR.john_modes().collect()
 }
 
 impl Parse for Radius {

@@ -106,7 +106,13 @@ pub fn ike_psk_modes(value: &IkePsk) -> Vec<crate::Mode> {
             5400
         }));
     }
-    modes.push(crate::Mode::John("IKE"));
+    if value
+        .fields()
+        .iter()
+        .all(|field| field.len() <= JOHN_MAX_FIELD)
+    {
+        modes.push(crate::Mode::John("IKE"));
+    }
     modes
 }
 

@@ -106,6 +106,9 @@ fn digest(input: &str, base: usize, john: bool) -> Result<Vec<u8>, ParseError> {
     Ok(digest)
 }
 
+/// Tags of John's cached-logon lines, which end in `#<digest>` as well.
+const OTHER_TAGS: [&str; 2] = ["$DCC2$", "M$"];
+
 impl Parse for Hmac {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
@@ -132,6 +135,13 @@ impl Parse for Hmac {
                 "expected `<digest>:<salt>` or `<salt>#<digest>`",
             ));
         };
+        if OTHER_TAGS.iter().any(|tag| input.starts_with(tag)) {
+            return Err(parse::error(
+                ParseErrorKind::InvalidCharacter,
+                0,
+                "the tag of a cached domain logon, not of an HMAC message",
+            ));
+        }
         Ok(Self {
             digest: digest(text, salt.len() + 1, true)?,
             salt: salt.to_owned(),

@@ -214,7 +214,6 @@ pub const VECTORS: &[Vector] = &[
         hashcat: &[
             hc!(100, "b89eaac7e61417341b710b727768294d0e6a277b"),
             hc!(170, "b9798556b741befdbddcbf640d1dd59d19b1e193"),
-            hc!(300, "fcf7c1b8749cf99d88e5f34271d636178fb5d130"),
             hc!(4500, "3db9184f5da4e463832b086211af8d2314919951"),
             hc!(4700, "92d85978d884eb1d99a51652b1139c8279fa8663"),
             hc_ambiguous!(40039, "888a2ffcb3854fba0321110c5d0d434ad1aa2880"),
@@ -1348,7 +1347,10 @@ pub const VECTORS: &[Vector] = &[
             40018,
             "$ml$1024$2484380731132131624506271467162123576077004878124365203837706482$89a3a979ee186c0c837ca4551f32e951e6564c7ac6798aa35baf4427fbf6bd1d630642c12cfd5c236c7b0104782237db95e895f7c0e372cd81d58f0448daf958"
         )],
-        john: &[],
+        john: &[john!(
+            "PBKDF2-HMAC-SHA512",
+            "$ml$37313$189dce2ede21e297a8884d0a33e4431107e3e40866f3c493e5f9506c2bd2fe44$948010870e110a6d185494799552d8cf30b0203c6706ab06e6270bf0ac17d496d820c5a75c12caf9070051f34acd2a2911bb38b202eebd4413e571e4fbff883e75f35c36c88a2b42a4fb521a97953438c72b2182fd9c5bba902395766e703b52b9aaa3895770d3cebffbee05076d9110ebb9f0342692a238174655b1acdce1c0"
+        )],
     },
     Vector {
         slug: "pbkdf1-sha1",
@@ -4776,7 +4778,7 @@ pub const VECTORS: &[Vector] = &[
     },
     Vector {
         slug: "mysql-sha1",
-        hashcat: &[],
+        hashcat: &[hc!(300, "fcf7c1b8749cf99d88e5f34271d636178fb5d130")],
         john: &[john!(
             "mysql-sha1",
             "*5AD8F88516BD021DD43F171E2C785C69F8E54ADB"
