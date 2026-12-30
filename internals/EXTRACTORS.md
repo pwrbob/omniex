@@ -23,8 +23,7 @@ This file documents the extractors currently registered in
   length are structurally valid. Non-HMAC JWTs are reported as possible
   candidates and require `--type`.
 - `known-hosts` - Hashed SSH `known_hosts` entries (John only).
-- `pwsafe` - Password Safe v3 databases in the John serialization.
-- `pwsafe-v3` - Password Safe v3 database headers for hashcat `40011`.
+- `pwsafe` - Password Safe v3 databases. hashcat `40011` needs the first 360 bytes, which a small database does not have.
 - `encfs` - EncFS `.encfs6.xml` configurations (John only).
 - `onepassword-agile` - 1Password agilekeychain `encryptionKeys.js` files, one hash per key.
 - `monero` - Monero `.keys` wallet files (John only).

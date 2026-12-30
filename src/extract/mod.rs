@@ -1134,7 +1134,6 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &pgpsda::PgpsdaExtractor,
     &pgpwde::PgpwdeExtractor,
     &pwsafe::PwsafeExtractor,
-    &pwsafe::PwsafeV3Extractor,
     &racf::RacfExtractor,
     &shadow::Apr1Extractor,
     &shadow::BcryptExtractor,
@@ -1324,6 +1323,50 @@ pub(crate) fn none_found(artifact: &Artifact, none: &str) -> ExtractError {
         Some(reason) => format!("{none}: {reason}"),
         None => none.to_owned(),
     })
+}
+
+/// Decodes a text artifact: UTF-8, or UTF-16 with a byte order mark, as Windows
+/// programs save it.
+pub(crate) fn decode_text(data: &[u8], what: &str) -> Result<String, ExtractError> {
+    let wide = |data: &[u8], unit: fn([u8; 2]) -> u16| {
+        let units = data.chunks_exact(2).map(|pair| unit([pair[0], pair[1]]));
+        char::decode_utf16(units)
+            .collect::<Result<String, _>>()
+            .ok()
+    };
+    let text = match data {
+        [0xff, 0xfe, rest @ ..] => wide(rest, u16::from_le_bytes),
+        [0xfe, 0xff, rest @ ..] => wide(rest, u16::from_be_bytes),
+        [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8(rest.to_vec()).ok(),
+        _ => String::from_utf8(data.to_vec()).ok(),
+    };
+    text.ok_or_else(|| ExtractError::Invalid(format!("{what} is not UTF-8 or UTF-16")))
+}
+
+/// Reads a whole text artifact; see [`decode_text`].
+pub(crate) fn read_text(artifact: &Artifact, what: &str) -> Result<String, ExtractError> {
+    let data = artifact.primary().read_all().map_err(|error| {
+        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
+    })?;
+    decode_text(&data, what)
+}
+
+/// Probes the first part of a text artifact, so that its size does not matter.
+pub(crate) fn probe_text<T>(
+    artifact: &Artifact,
+    evidence: &str,
+    extract: impl Fn(&Artifact) -> Result<Vec<T>, ExtractError>,
+) -> Probe {
+    let mut start = [0; 4096];
+    let read = artifact.primary().read_at(0, &mut start).unwrap_or(0);
+    let wide = start.starts_with(&[0xff, 0xfe]) || start.starts_with(&[0xfe, 0xff]);
+    if read == 0 || (!wide && start[..read].contains(&0)) {
+        return Probe::No;
+    }
+    match artifact.text_prefix(TEXT_PROBE_PREFIX) {
+        Ok(prefix) if extract(&prefix).is_ok_and(|found| !found.is_empty()) => Probe::yes(evidence),
+        _ => Probe::No,
+    }
 }
 
 /// Parses XML that may carry a document type declaration, as Boost and old

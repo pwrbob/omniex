@@ -511,6 +511,22 @@ version is zero, a minor release may change the CLI or a serialization.
   reads vaults inside YAML files, and `openbsd-softraid` returns every volume.
 - KeePass databases with the AES-KDF id of KeePassXC, or with another
   end-of-header content, are read.
+- `pwsafe-v3` is merged into `pwsafe`, which writes the same database for
+  either tool, so it is detected without `--type`. Databases under 360 bytes
+  are read for John.
+- Lists, logs and dumps:
+  - Text files may have a byte order mark or be UTF-16, and only their start is
+    read to detect them, so large dumps are named too.
+  - `ldap-*` joins folded lines and takes any case of `userPassword`, `ntlm` and
+    `lm` read pwdump lines, `mysql-a` the values that MySQL 8 stores, `jwt` and
+    `fernet` every token in a text, `dcc2` user names with spaces, quotes and
+    letters outside ASCII, and database hashes may follow a `user:`.
+  - `krb5db-*` no longer puts keys under the previous user when a name has a
+    space, and keeps the salt of renamed accounts.
+- Unrelated files are no longer taken for `racf-passphrase` and `lotus5`, and
+  a Word document with an embedded workbook is read as a Word document.
+- PKCS#8 keys that no tool reads and damaged GNOME keyrings give their reason,
+  and `ecryptfs` version 1 files are named as candidates.
 
 ## [0.2.4] - 2026-12-14
 
