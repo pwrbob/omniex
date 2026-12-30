@@ -2,13 +2,14 @@
 
 use byteorder::{BigEndian, ByteOrder};
 
+use super::apple_dmg_v2_3des::password_header;
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::AppleDmgV2Aes;
 use crate::{HashType, HashValue};
 
 pub struct AppleDmgV2AesExtractor;
 
-const HEADER_SIZE: usize = 264;
+const HEADER_SIZE: usize = 76;
 const MAGIC: &[u8] = b"encrcdsa";
 const AES_ALGORITHM: u32 = 0x8000_0001;
 
@@ -35,24 +36,22 @@ fn parse(artifact: &Artifact) -> Result<AppleDmgV2Aes, ExtractError> {
     }
     let datasize = BigEndian::read_u64(&number::<8>(&header, 56)?);
     let dataoffset = BigEndian::read_u64(&number::<8>(&header, 64)?);
-    let iterations = BigEndian::read_u32(&number::<4>(&header, 104)?);
-    let salt_len = BigEndian::read_u32(&number::<4>(&header, 108)?);
-    let salt = &header[112..132];
-    let key_bits = BigEndian::read_u32(&number::<4>(&header, 180)?);
-    let algorithm = BigEndian::read_u32(&number::<4>(&header, 184)?);
-    let blob_size = BigEndian::read_u32(&number::<4>(&header, 196)?);
-    let key_blob = &header[200..264];
-
-    if salt_len != 20 {
-        return Err(ExtractError::Unsupported(format!(
-            "unsupported DMG salt length {salt_len}"
-        )));
-    }
-    if key_bits != 192 || algorithm != AES_ALGORITHM || blob_size != 64 {
-        return Err(ExtractError::Unsupported(
-            "DMG key blob is not an AES-192 blob".to_owned(),
-        ));
-    }
+    let password = password_header(source, BigEndian::read_u32(&number::<4>(&header, 72)?))?;
+    let iterations = password.iterations;
+    let unsupported = |reason: String| ExtractError::Unsupported(reason);
+    let salt = password.salt.as_slice().try_into().map_err(|_| {
+        unsupported(format!(
+            "unsupported DMG salt length {}",
+            password.salt.len()
+        ))
+    })?;
+    let key_blob = password
+        .keyblob
+        .as_slice()
+        .try_into()
+        .ok()
+        .filter(|_| password.key_bits == 192 && password.algorithm == AES_ALGORITHM)
+        .ok_or_else(|| unsupported("DMG key blob is not an AES-192 blob".to_owned()))?;
     if iterations == 0 {
         return Err(ExtractError::Invalid(
             "DMG iteration count is zero".to_owned(),
@@ -67,8 +66,8 @@ fn parse(artifact: &Artifact) -> Result<AppleDmgV2Aes, ExtractError> {
         ));
     }
     Ok(AppleDmgV2Aes {
-        salt: salt.try_into().expect("twenty-byte DMG salt"),
-        key_blob: key_blob.try_into().expect("sixty-four-byte DMG key blob"),
+        salt,
+        key_blob,
         iterations,
     })
 }

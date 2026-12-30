@@ -461,7 +461,10 @@ fn apple_keychain_probe_and_negative_inputs() {
     );
     assert!(
         extractor
-            .extract(&Artifact::from_bytes("truncated", data[..300].to_vec()))
+            .extract(&Artifact::from_bytes(
+                "truncated",
+                data[..data.len() - 60].to_vec()
+            ))
             .is_err()
     );
 }
@@ -698,4 +701,89 @@ fn sevenzip_encodes_filters_and_each_folders_own_first_file() {
         .extract(&artifact("sevenzip", "multi.7z"))
         .unwrap();
     assert!(values[0].modes().contains(&omniex::Mode::Hashcat(11600)));
+}
+
+fn workbook(parts: &[(&str, String)]) -> Artifact {
+    use std::io::Write;
+    let mut data = std::io::Cursor::new(Vec::new());
+    {
+        let mut zip = zip::ZipWriter::new(&mut data);
+        for (name, xml) in parts {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(xml.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    Artifact::from_bytes("book.xlsx", data.into_inner())
+}
+
+fn protected(element: &str, prefix: &str, algorithm: &str, salt: &str) -> String {
+    let name = |name: &str| {
+        if prefix.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{prefix}{}{}", name[..1].to_uppercase(), &name[1..])
+        }
+    };
+    format!(
+        "<root><{element} {}=\"{algorithm}\" {}=\"{}==\" {}=\"{salt}\" {}=\"100000\"/></root>",
+        name("algorithmName"),
+        name("hashValue"),
+        "A".repeat(86),
+        name("saltValue"),
+        name("spinCount"),
+    )
+}
+
+const SHEET_SALT: &str = "AAAAAAAAAAAAAAAAAAAAAA==";
+
+#[test]
+fn every_excel_protection_password_is_read() {
+    let extractor = extract::by_slug("office2016-sheetprotection").unwrap();
+    for (part, element, prefix) in [
+        ("xl/worksheets/sheet1.xml", "sheetProtection", ""),
+        ("xl/worksheets/sheet1.xml", "protectedRange", ""),
+        ("xl/chartsheets/sheet1.xml", "sheetProtection", ""),
+        ("xl/macrosheets/sheet1.xml", "xm:sheetProtection", ""),
+        ("xl/dialogsheets/sheet1.xml", "sheetProtection", ""),
+        ("xl/workbook.xml", "workbookProtection", "workbook"),
+        ("xl/workbook.xml", "workbookProtection", "revisions"),
+        ("xl/workbook.xml", "fileSharing", ""),
+    ] {
+        let book = workbook(&[(part, protected(element, prefix, "SHA-512", SHEET_SALT))]);
+        assert!(
+            matches!(extractor.probe(&book), Probe::Yes(_)),
+            "{part} {element} {prefix}"
+        );
+        assert_eq!(extractor.extract(&book).unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn unreadable_protection_does_not_hide_other_sheets() {
+    let extractor = extract::by_slug("office2016-sheetprotection").unwrap();
+    let sheet = |algorithm, salt| protected("sheetProtection", "", algorithm, salt);
+    let book = workbook(&[
+        ("xl/worksheets/sheet1.xml", sheet("SHA-512", "AAAAAAAAAAA=")),
+        ("xl/worksheets/sheet2.xml", sheet("SHA-256", SHEET_SALT)),
+        ("xl/worksheets/sheet3.xml", sheet("SHA-512", SHEET_SALT)),
+    ]);
+    assert_eq!(extractor.extract(&book).unwrap().len(), 1);
+    assert_eq!(
+        book.take_skipped(),
+        [
+            "a protection password in xl/worksheets/sheet1.xml: Office protection salt must be 16 bytes",
+            "a protection password in xl/worksheets/sheet2.xml, which uses SHA-256 instead of SHA-512",
+        ]
+    );
+
+    let other = workbook(&[("xl/worksheets/sheet1.xml", sheet("SHA-256", SHEET_SALT))]);
+    assert!(matches!(
+        extractor.probe(&other),
+        Probe::Unsupported(reason) if reason.contains("SHA-256")
+    ));
+    let binary = workbook(&[("xl/worksheets/sheet1.bin", String::new())]);
+    let error = extractor.extract(&binary).err().unwrap().to_string();
+    assert!(error.contains(".xlsb"), "{error}");
 }

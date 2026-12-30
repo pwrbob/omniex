@@ -1,21 +1,13 @@
 //! macOS local account SHA512 password plist extraction.
 
-use super::macos_sha1::plist;
+use super::macos_sha1::shadow;
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::MacosSha512;
 use crate::{HashType, HashValue};
 
 const SHADOW_HASH_LENGTH: usize = 68;
 
-fn parse(artifact: &Artifact) -> Result<MacosSha512, ExtractError> {
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
-    let shadow = plist::shadow_hash_dictionary(&data)?;
-    let blob = shadow
-        .get("SALTED-SHA512")
-        .and_then(plist::Value::as_data)
-        .ok_or_else(|| ExtractError::Unsupported("no SALTED-SHA512 shadow hash".to_owned()))?;
+fn hash(blob: &[u8]) -> Result<MacosSha512, ExtractError> {
     if blob.len() != SHADOW_HASH_LENGTH {
         return Err(ExtractError::Invalid(
             "macOS SHA512 shadow hash has the wrong length".to_owned(),
@@ -27,6 +19,13 @@ fn parse(artifact: &Artifact) -> Result<MacosSha512, ExtractError> {
     })
 }
 
+fn parse(artifact: &Artifact) -> Result<Vec<MacosSha512>, ExtractError> {
+    let data = shadow::read(artifact, super::plist::is_plist)?;
+    shadow::hashes(artifact, &data, "SALTED-SHA512", |value| {
+        hash(value.as_data().unwrap_or_default())
+    })
+}
+
 pub struct MacosSha512Extractor;
 
 impl Extractor for MacosSha512Extractor {
@@ -35,13 +34,13 @@ impl Extractor for MacosSha512Extractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match parse(artifact) {
-            Ok(_) => Probe::yes("macOS SHA512 shadow hash"),
-            Err(_) => Probe::No,
-        }
+        shadow::probe(parse(artifact), "macOS SHA512 shadow hash")
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(vec![Box::new(parse(artifact)?) as Box<dyn HashValue>])
+        Ok(parse(artifact)?
+            .into_iter()
+            .map(|hash| Box::new(hash) as Box<dyn HashValue>)
+            .collect())
     }
 }
