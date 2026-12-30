@@ -87,7 +87,7 @@ fn macos_password_plists_hold_128_bytes_of_entropy() {
         ));
         assert_eq!(
             run("macos-pbkdf2-sha512", &artifact).unwrap(),
-            [line.clone()]
+            std::slice::from_ref(&line)
         );
         assert_eq!(probe("macos-sha1", &artifact), Probe::No);
     }

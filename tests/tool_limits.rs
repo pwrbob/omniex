@@ -421,3 +421,38 @@ fn apple_types_check_their_fields_and_hashcats_iterations() {
     assert_eq!(hashcat("iphone-passcode", &iphone(9_999_999)), [26500]);
     assert!(hashcat("iphone-passcode", &iphone(10_000_000)).is_empty());
 }
+
+#[test]
+fn office_parameters_select_the_tools() {
+    let line = |year: u32, spins: u32, key: u32, salt: usize| {
+        format!(
+            "$office$*{year}*{spins}*{key}*{salt}*{}*{}*{}",
+            "1".repeat(salt * 2),
+            "2".repeat(32),
+            "3".repeat(if year == 2007 { 40 } else { 64 })
+        )
+    };
+    assert_eq!(hashcat("office", &line(2007, 20, 128, 16)), [9400]);
+    assert_eq!(hashcat("office", &line(2010, 100_000, 128, 16)), [9500]);
+    assert_eq!(hashcat("office", &line(2013, 100_000, 256, 16)), [9600]);
+    for line in [
+        line(2013, 50_000, 256, 16),
+        line(2013, 100_000, 128, 16),
+        line(2010, 100_000, 256, 16),
+    ] {
+        assert!(hashcat("office", &line).is_empty(), "{line}");
+        assert_eq!(john("office", &line), ["Office"], "{line}");
+    }
+    assert!(parse("office", &line(2013, 100_000, 192, 16)).is_err());
+    assert!(parse("office", &line(2013, 100_000, 256, 20)).is_err());
+    let aes_192 = omniex::types::Office {
+        year: 2013,
+        spin_count: 100_000,
+        key_size: 192,
+        salt_size: 16,
+        salt: vec![1; 16],
+        verifier: vec![2; 16],
+        verifier_hash: vec![3; 32],
+    };
+    assert!(omniex::ModeCompat::modes(&aes_192).is_empty());
+}
