@@ -1,7 +1,7 @@
 //! RACF DES passphrase hashes, rendered as `<user>*<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
 /// RACF DES passphrase hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -20,12 +20,30 @@ pub struct RacfPassphrase {
     pub digest: Vec<u8>,
 }
 
+/// The lengths that hashcat 37400 reads.
+const MAX_USER: usize = 8;
+const DIGEST_DIGITS: std::ops::RangeInclusive<usize> = 18..=200;
+
 impl Parse for RacfPassphrase {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
             return Err(parse::empty());
         }
         let (user, digest, digest_offset) = parse::split_once(input, '*', 0)?;
+        if !(1..=MAX_USER).contains(&user.len()) {
+            return Err(parse::error(
+                ParseErrorKind::InvalidLength,
+                0,
+                "RACF user names are 1 to 8 characters",
+            ));
+        }
+        if !DIGEST_DIGITS.contains(&digest.len()) {
+            return Err(parse::error(
+                ParseErrorKind::InvalidLength,
+                digest_offset,
+                "RACF passphrase digests are 18 to 200 hexadecimal digits",
+            ));
+        }
         Ok(Self {
             user: user.to_owned(),
             digest: parse::decode_hex(digest, digest_offset)?,

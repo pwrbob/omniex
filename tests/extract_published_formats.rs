@@ -845,3 +845,278 @@ fn a_sparse_image_gives_its_first_chunks() {
     assert!(found("disk.sparseimage").contains(&format!("*8192*{}", "ab".repeat(8192))));
     assert!(!found("disk.dmg").contains("*8192*abab"));
 }
+
+#[test]
+fn folded_ldif_lines_and_any_attribute_case_are_read() {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+
+    let value = format!("{{SSHA512}}{}", STANDARD.encode([0x5a; 72]));
+    let line = format!("userpassword:: {}", STANDARD.encode(&value));
+    let folded: String = line
+        .as_bytes()
+        .chunks(75)
+        .map(|part| String::from_utf8(part.to_vec()).unwrap())
+        .collect::<Vec<_>>()
+        .join("\r\n ");
+    let input = artifact(format!(
+        "dn: uid=alice,dc=example\r\n{folded}\r\ncn: alice\r\n"
+    ));
+    assert_eq!(run("ldap-ssha512", &input, Tool::Hashcat).unwrap(), [value]);
+}
+
+#[test]
+fn racf_passphrases_have_the_lengths_hashcat_reads() {
+    assert_eq!(
+        probe("racf-passphrase", &artifact(" * milk\n * eggs\n")),
+        Probe::No
+    );
+    let digest = "AB".repeat(9);
+    let line = format!("USER*{digest}");
+    assert_eq!(
+        run("racf-passphrase", &artifact(line.clone()), Tool::Hashcat).unwrap(),
+        [line]
+    );
+    for bad in [
+        format!("*{digest}"),
+        format!("NINECHARS*{digest}"),
+        format!("USER*{}", "AB".repeat(8)),
+        format!("USER*{}", "AB".repeat(101)),
+    ] {
+        failure("racf-passphrase", &artifact(bad));
+    }
+}
+
+#[test]
+fn a_racf_line_that_is_no_hash_does_not_stop_the_others() {
+    let input = artifact("IBMUSER 0123456789ABCDEF\nUSER2 ABCDEFGHIJKLMNOP\n");
+    assert_eq!(run("racf", &input, Tool::Hashcat).unwrap().len(), 1);
+}
+
+#[test]
+fn lotus_5_needs_the_id_file_header() {
+    let mut data = fixture("lotus5/user.id");
+    data[0] ^= 1;
+    assert_eq!(probe("lotus5", &artifact(data)), Probe::No);
+}
+
+#[test]
+fn pwdump_lines_give_nt_and_lm_hashes() {
+    let nt = "8846f7eaee8fb117ad06bdd830b7586c";
+    let lines = format!(
+        "Administrator:500:e52cac67419a9a22aad3b435b51404ee:{nt}:::\n\
+         Guest:501:aad3b435b51404eeaad3b435b51404ee:31d6cfe0d16ae931b73c59d7e0c089c0:::\n"
+    );
+    let input = || artifact(lines.clone());
+    assert_eq!(
+        run("ntlm", &input(), Tool::Hashcat).unwrap(),
+        [nt, "31d6cfe0d16ae931b73c59d7e0c089c0"]
+    );
+    assert_eq!(
+        run("lm", &input(), Tool::Hashcat).unwrap(),
+        ["e52cac67419a9a22"]
+    );
+    failure("md5", &input());
+}
+
+#[test]
+fn text_lists_may_have_a_byte_order_mark() {
+    let list = format!("{}\r\n{}\r\n", "1".repeat(32), "2".repeat(32));
+    let marked = format!("\u{feff}{list}");
+    let wide = |unit: fn(u16) -> [u8; 2]| marked.encode_utf16().flat_map(unit).collect::<Vec<_>>();
+    for data in [
+        list.clone().into_bytes(),
+        marked.clone().into_bytes(),
+        wide(u16::to_le_bytes),
+        wide(u16::to_be_bytes),
+    ] {
+        assert_eq!(run("md5", &artifact(data), Tool::Hashcat).unwrap().len(), 2);
+    }
+}
+
+#[test]
+fn stored_mysql_8_values_are_read_from_dumps() {
+    let salt = b"\x01\n'\\\t\"abcdefghijklmn";
+    assert_eq!(salt.len(), 20);
+    let digest = "R".repeat(43);
+    let stored = [&b"$A$005$"[..], salt, digest.as_bytes()].concat();
+    let mut quoted = Vec::new();
+    for byte in &stored {
+        match byte {
+            b'\n' => quoted.extend(b"\\n"),
+            b'\'' | b'\\' | b'"' => quoted.extend([b'\\', *byte]),
+            other => quoted.push(*other),
+        }
+    }
+    let expected = format!(
+        "$mysql$A$005*{}*{}",
+        hex::encode_upper(salt),
+        hex::encode_upper(&digest)
+    );
+    let row = |value: &[u8]| {
+        [
+            b"INSERT INTO `user` VALUES ('%','root','caching_sha2_password',",
+            value,
+            b",'N');\n",
+        ]
+        .concat()
+    };
+    for value in [
+        [b"'", &quoted[..], b"'"].concat(),
+        format!("0x{}", hex::encode_upper(&stored)).into_bytes(),
+    ] {
+        let input = artifact(row(&value));
+        assert!(matches!(probe("mysql-a", &input), Probe::Yes(_)));
+        assert_eq!(
+            run("mysql-a", &input, Tool::Hashcat).unwrap(),
+            [&expected[..]]
+        );
+    }
+}
+
+#[test]
+fn hashes_after_a_user_name_are_read() {
+    let found = |slug: &str, hash: &str, tool: Tool| {
+        let named = run(slug, &artifact(format!("root:{hash}\n")), tool);
+        let alone = run(slug, &artifact(format!("{hash}\n")), tool);
+        assert_eq!(named.as_ref().ok(), alone.as_ref().ok(), "{slug}");
+        alone.is_ok()
+    };
+    assert!(found(
+        "mysql-sha1",
+        "*81F5E21E35407D884A6CD4A731AEBFB6AF209E1B",
+        Tool::John
+    ));
+    assert!(found("mysql323", "92dc3db8feaf1676", Tool::Hashcat));
+    assert!(found(
+        "racf-passphrase",
+        &format!("USER*{}", "AB".repeat(9)),
+        Tool::Hashcat
+    ));
+}
+
+#[test]
+fn large_text_dumps_are_detected_by_their_start() {
+    let mut dump =
+        b"INSERT INTO user VALUES ('root','*81F5E21E35407D884A6CD4A731AEBFB6AF209E1B');\n".to_vec();
+    while dump.len() < 3 << 20 {
+        dump.extend(b"INSERT INTO notes VALUES (1,'some text');\n");
+    }
+    assert!(matches!(
+        extract::select(extract::EXTRACTORS, &artifact(dump)),
+        extract::Selection::Unique(found) if found.slug() == "mysql-sha1"
+    ));
+}
+
+#[test]
+fn tokens_are_found_in_a_list_and_in_other_text() {
+    let jwt = lines("jwt/token.txt").remove(0);
+    let (head, tail) = jwt.split_at(12);
+    for text in [
+        format!("Authorization: Bearer {jwt}\r\n"),
+        format!("{{\"token\":\"{jwt}\"}}"),
+        format!("GET /?token={jwt}&x=1"),
+    ] {
+        let input = artifact(text);
+        assert!(matches!(probe("jwt", &input), Probe::Yes(_)));
+        assert_eq!(run("jwt", &input, Tool::Hashcat).unwrap(), [&jwt[..]]);
+    }
+    failure("jwt", &artifact(format!("{head} {tail}")));
+
+    let fernet = lines("fernet/token.txt").remove(0);
+    let input = artifact(format!("KEY=x\nTOKEN={fernet}\n# {fernet}\n"));
+    assert_eq!(run("fernet", &input, Tool::Hashcat).unwrap(), [&fernet[..]]);
+}
+
+#[test]
+fn aix_des_passwords_are_reported() {
+    let other = String::from_utf8(fixture("aix/passwd")).unwrap();
+    let input = artifact(format!("old:\n\tpassword = 24leDr0hHfb3A\n\n{other}"));
+    run("ssha256-aix", &input, Tool::Hashcat).unwrap();
+    assert!(input.take_skipped()[0].contains("descrypt"));
+}
+
+#[test]
+fn cached_logons_keep_unusual_user_names() {
+    let digest = "0123456789abcdef0123456789abcdef";
+    let names = ["o'brien", "john doe", "müller", "a#b", "bob"];
+    let text: String = names
+        .iter()
+        .map(|name| format!("CORP/{name}:$DCC2$10240#{name}#{digest}: (2026-01-01)\n"))
+        .collect();
+    let expected: Vec<_> = names
+        .iter()
+        .map(|name| format!("$DCC2$10240#{name}#{digest}"))
+        .collect();
+    assert_eq!(
+        run("dcc2", &artifact(text.clone()), Tool::Hashcat).unwrap(),
+        expected
+    );
+    let wide: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    assert_eq!(
+        run("dcc2", &artifact(wide), Tool::Hashcat).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn kerberos_exports_keep_names_and_salts_apart() {
+    let account = |name: &str, salt: &str, key: &str| {
+        format!(
+            "SAM Username         : {name}\n* Primary:Kerberos-Newer-Keys *\n    \
+             Default Salt : {salt}\n    Credentials\n      \
+             aes256_hmac       (4096) : {}\n\n",
+            key.repeat(32)
+        )
+    };
+    let text = [
+        account("alice", "EXAMPLE.COMalice", "aa"),
+        account("john doe", "EXAMPLE.COMjohn doe", "bb"),
+        account("newname", "EXAMPLE.COMoldname", "cc"),
+    ]
+    .concat();
+    let john = run("krb5db-aes", &artifact(text.clone()), Tool::John).unwrap();
+    assert_eq!(
+        john,
+        [("alice", "aa"), ("john doe", "bb"), ("oldname", "cc")]
+            .map(|(name, key)| format!("$krb18$EXAMPLE.COM{name}${}", key.repeat(32)))
+    );
+}
+
+#[test]
+fn an_ecryptfs_version_1_file_is_a_candidate() {
+    let input = artifact(fixture("ecryptfs/wrapped-passphrase-v1"));
+    assert!(matches!(probe("ecryptfs", &input), Probe::Maybe(_)));
+}
+
+#[test]
+fn a_cut_keyring_and_an_unreadable_pem_key_tell_why() {
+    let data = fixture("keyring/Default.keyring");
+    let cut = artifact(data[..data.len() - 8].to_vec());
+    let reason = failure("keyring", &cut);
+    assert!(!reason.contains("not a GNOME"), "{reason}");
+
+    let key = fixture("pem-private-key/key-sha256.pem");
+    let der = {
+        use base64::Engine;
+        let text = String::from_utf8(key).unwrap();
+        let body: String = text.lines().filter(|line| !line.starts_with('-')).collect();
+        base64::engine::general_purpose::STANDARD
+            .decode(body)
+            .unwrap()
+    };
+    let sha256 = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x09];
+    let sha512 = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x0b];
+    let der = replaced(&der, &sha256, &sha512);
+    let pem = {
+        use base64::Engine;
+        let body = base64::engine::general_purpose::STANDARD.encode(der);
+        format!(
+            "-----BEGIN ENCRYPTED PRIVATE KEY-----\n{body}\n-----END ENCRYPTED PRIVATE KEY-----\n"
+        )
+    };
+    assert!(matches!(
+        extract::select(extract::EXTRACTORS, &artifact(pem)),
+        extract::Selection::Unsupported(found) if found.reason.contains("HMAC-SHA")
+    ));
+}

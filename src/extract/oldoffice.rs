@@ -1,6 +1,7 @@
 //! MS Office 97-2003 document encryption extraction.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 
 use byteorder::{ByteOrder, LittleEndian};
 
@@ -42,6 +43,27 @@ pub(crate) struct Cfb<'a> {
 
 fn truncated(what: &str) -> ExtractError {
     ExtractError::Invalid(format!("truncated OLE {what}"))
+}
+
+/// The entries directly in the root storage, whose tree starts at the child of
+/// the root. Embedded documents have streams of the same names further down.
+fn top_level(directory: &[u8]) -> HashSet<usize> {
+    const LEFT: usize = 68;
+    const RIGHT: usize = 72;
+    const CHILD: usize = 76;
+    let link = |entry: usize, at: usize| {
+        let bytes = directory.get(entry.checked_mul(128)? + at..)?;
+        usize::try_from(LittleEndian::read_u32(bytes.get(..4)?)).ok()
+    };
+    let mut found = HashSet::new();
+    let mut pending: Vec<usize> = link(0, CHILD).into_iter().collect();
+    while let Some(entry) = pending.pop() {
+        if entry < directory.len() / 128 && found.insert(entry) {
+            pending.extend(link(entry, LEFT));
+            pending.extend(link(entry, RIGHT));
+        }
+    }
+    found
 }
 
 impl<'a> Cfb<'a> {
@@ -118,10 +140,8 @@ impl<'a> Cfb<'a> {
             cached: RefCell::new(None),
         };
         let directory = cfb.chain(first_dir, u64::MAX)?;
-        for chunk in directory.chunks(128) {
-            if chunk.len() < 128 {
-                break;
-            }
+        let top = top_level(&directory);
+        for (index, chunk) in directory.chunks_exact(128).enumerate() {
             let name_len = usize::from(LittleEndian::read_u16(&chunk[64..66]));
             let kind = chunk[66];
             if !(2..=64).contains(&name_len) || kind == 0 {
@@ -129,7 +149,16 @@ impl<'a> Cfb<'a> {
             }
             let name = decode_utf16(&chunk[..name_len - 2]);
             let start = LittleEndian::read_u32(&chunk[116..120]);
-            let size = LittleEndian::read_u64(&chunk[120..128]);
+            // Version 3 files, with 512-byte sectors, have a 32-bit size; old
+            // writers left the upper half undefined.
+            let size = if sector_size == 512 {
+                u64::from(LittleEndian::read_u32(&chunk[120..124]))
+            } else {
+                LittleEndian::read_u64(&chunk[120..128])
+            };
+            if kind == 2 && !top.is_empty() && !top.contains(&index) {
+                continue;
+            }
             cfb.entries.push(DirEntry {
                 name,
                 kind,

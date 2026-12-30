@@ -1,6 +1,6 @@
 //! Password hashes embedded in text dumps, exports, and binary profile dumps.
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, decode_text, probe_text};
 use crate::types::{
     As400Des, As400Ssha1, Lotus6, Lotus8, Openvms, OracleOtm, RacfKdfaes, RacfPassphrase,
     SybaseProp,
@@ -34,26 +34,21 @@ fn data(artifact: &Artifact) -> Result<Vec<u8>, ExtractError> {
     })
 }
 
-fn tokens(data: &[u8]) -> Result<Vec<String>, ExtractError> {
-    let text = std::str::from_utf8(data)
-        .map_err(|_| ExtractError::Invalid("hash dump is not UTF-8".to_owned()))?;
-    Ok(text
-        .split_whitespace()
-        .map(|token| token.trim_matches(|character| matches!(character, '\'' | '"' | ',' | ';')))
+fn tokens(text: &str) -> impl Iterator<Item = &str> {
+    text.split_whitespace()
+        .map(|token| token.trim_matches(['\'', '"', ',', ';']))
         .filter(|token| !token.is_empty())
-        .map(str::to_owned)
-        .collect())
 }
 
+/// The hashes among the words of a text, also after a `user:`.
 fn text_hashes<T>(data: &[u8]) -> Vec<T>
 where
-    T: Parse + HashValue,
+    T: Parse,
 {
     let opts = ParseOptions::default();
-    tokens(data)
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|token| T::parse(&token, &opts).ok())
+    let parse = |token: &str| T::parse(token, &opts).ok();
+    tokens(&decode_text(data, "hash dump").unwrap_or_default())
+        .filter_map(|token| parse(token).or_else(|| parse(token.split_once(':')?.1)))
         .collect()
 }
 
@@ -252,13 +247,7 @@ fn extract<T>(artifact: &Artifact) -> Result<Vec<T>, ExtractError>
 where
     T: Parse + HashValue + 'static,
 {
-    let hashes = {
-        let opts = ParseOptions::default();
-        tokens(&data(artifact)?)?
-            .into_iter()
-            .filter_map(|token| T::parse(&token, &opts).ok())
-            .collect::<Vec<T>>()
-    };
+    let hashes = text_hashes::<T>(&data(artifact)?);
     if hashes.is_empty() {
         return Err(ExtractError::Unsupported(
             "no matching password hashes found".to_owned(),
@@ -271,10 +260,7 @@ fn probe<T>(artifact: &Artifact) -> Probe
 where
     T: Parse + HashValue + 'static,
 {
-    match extract::<T>(artifact) {
-        Ok(_) => Probe::yes("password hash token"),
-        Err(_) => Probe::No,
-    }
+    probe_text(artifact, "password hash token", extract::<T>)
 }
 
 macro_rules! dump_extractor {

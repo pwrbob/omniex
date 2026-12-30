@@ -1,6 +1,6 @@
 //! GNOME Keyring file extraction.
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, found_or};
 use crate::types::Keyring;
 use crate::{HashType, HashValue};
 
@@ -136,23 +136,25 @@ fn parse(artifact: &Artifact) -> Result<Vec<Keyring>, ExtractError> {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
     })?;
     let mut hashes = Vec::new();
+    let mut left_out = Vec::new();
     let mut offset = 0;
     while let Some(position) = data[offset..]
         .windows(MAGIC.len())
         .position(|window| window == MAGIC)
     {
         let start = offset + position;
-        if let Ok(hash) = parse_at(&data, start) {
-            hashes.push(hash);
+        match parse_at(&data, start) {
+            Ok(hash) => hashes.push(hash),
+            Err(error) => left_out.push(error.to_string()),
         }
         offset = start + MAGIC.len();
     }
-    if hashes.is_empty() {
-        return Err(ExtractError::Unsupported(
-            "not a GNOME Keyring file".to_owned(),
-        ));
-    }
-    Ok(hashes)
+    let none = if left_out.is_empty() {
+        "not a GNOME Keyring file"
+    } else {
+        "no readable GNOME Keyring"
+    };
+    found_or(artifact, hashes, left_out, none)
 }
 
 impl Extractor for KeyringExtractor {

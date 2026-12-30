@@ -1,11 +1,9 @@
 //! LDAP LDIF password attribute extraction.
 
-use std::str;
-
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, probe_text, read_text};
 use crate::types::{LdapSha1, LdapSsha1, LdapSsha256, LdapSsha512};
 use crate::{HashType, HashValue, Parse, ParseOptions};
 
@@ -14,17 +12,20 @@ pub struct LdapSsha1Extractor;
 pub struct LdapSsha256Extractor;
 pub struct LdapSsha512Extractor;
 
+const ATTRIBUTE: &str = "userPassword:";
+
 fn values(artifact: &Artifact) -> Result<Vec<String>, ExtractError> {
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
-    let text = str::from_utf8(&data)
-        .map_err(|_| ExtractError::Invalid("LDIF file is not UTF-8".to_owned()))?;
+    let text = read_text(artifact, "LDIF file")?;
+    // RFC 2849: a line that starts with a space continues the one before.
+    let text = text.replace("\r\n", "\n").replace("\n ", "");
     let mut values = Vec::new();
     for line in text.lines() {
-        let Some(rest) = line.strip_prefix("userPassword:") else {
+        let Some((name, rest)) = line.split_at_checked(ATTRIBUTE.len()) else {
             continue;
         };
+        if !name.eq_ignore_ascii_case(ATTRIBUTE) {
+            continue;
+        }
         let value = if let Some(encoded) = rest.strip_prefix(':') {
             STANDARD
                 .decode(encoded.trim())
@@ -57,10 +58,7 @@ fn extract<T: Parse>(artifact: &Artifact) -> Result<Vec<T>, ExtractError> {
 }
 
 fn probe<T: Parse>(artifact: &Artifact) -> Probe {
-    match extract::<T>(artifact) {
-        Ok(_) => Probe::yes("LDAP LDIF password attribute"),
-        Err(_) => Probe::No,
-    }
+    probe_text(artifact, "LDAP LDIF password attribute", extract::<T>)
 }
 
 impl Extractor for LdapSha1Extractor {

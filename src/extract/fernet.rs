@@ -1,22 +1,33 @@
 //! Fernet token extraction.
 
-use std::str;
-
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, probe_text, read_text};
 use crate::types::Fernet;
 use crate::{HashType, HashValue, Parse, ParseOptions};
 
 pub struct FernetExtractor;
 
-fn token(artifact: &Artifact) -> Result<Fernet, ExtractError> {
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
-    let text = str::from_utf8(&data)
-        .map_err(|_| ExtractError::Invalid("Fernet token file is not UTF-8".to_owned()))?;
-    let text = text.trim();
-    Fernet::parse(text, &ParseOptions::default())
-        .map_err(|error| ExtractError::Invalid(format!("invalid Fernet token: {error}")))
+/// The tokens in a text, such as a list, a log or a configuration.
+fn tokens(artifact: &Artifact) -> Result<Vec<Fernet>, ExtractError> {
+    let text = read_text(artifact, "Fernet token file")?;
+    let opts = ParseOptions::default();
+    let mut found = Vec::new();
+    for piece in text.split(|character: char| {
+        !(character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '='))
+    }) {
+        // Version 0x80 makes every token start with these characters.
+        let Some(start) = piece.find("gAAAA") else {
+            continue;
+        };
+        if let Ok(token) = Fernet::parse(&piece[start..], &opts)
+            && !found.contains(&token)
+        {
+            found.push(token);
+        }
+    }
+    if found.is_empty() {
+        return Err(ExtractError::Invalid("invalid Fernet token".to_owned()));
+    }
+    Ok(found)
 }
 
 impl Extractor for FernetExtractor {
@@ -25,14 +36,13 @@ impl Extractor for FernetExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match token(artifact) {
-            Ok(_) => Probe::yes("Fernet token structure"),
-            Err(ExtractError::Invalid(_)) => Probe::No,
-            Err(error) => Probe::maybe(error.to_string()),
-        }
+        probe_text(artifact, "Fernet token structure", tokens)
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(vec![Box::new(token(artifact)?) as Box<dyn HashValue>])
+        Ok(tokens(artifact)?
+            .into_iter()
+            .map(|token| Box::new(token) as Box<dyn HashValue>)
+            .collect())
     }
 }

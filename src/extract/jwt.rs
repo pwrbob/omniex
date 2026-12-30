@@ -1,25 +1,47 @@
 //! JSON Web Token extraction.
 
-use std::str;
-
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, TEXT_PROBE_PREFIX, read_text};
 use crate::types::Jwt;
 use crate::{HashType, HashValue, Parse, ParseOptions};
 
 pub struct JwtExtractor;
 
-fn token(artifact: &Artifact) -> Result<Jwt, ExtractError> {
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
-    let text = str::from_utf8(&data)
-        .map_err(|_| ExtractError::Invalid("JWT file is not UTF-8".to_owned()))?;
-    Jwt::parse(text.trim(), &ParseOptions::default())
-        .map_err(|error| ExtractError::Invalid(format!("invalid JWT: {error}")))
+/// The tokens in a text, such as a list, a log or an HTTP header. Tokens with
+/// an HMAC signature are preferred; the tools read no other.
+fn tokens(artifact: &Artifact) -> Result<Vec<Jwt>, ExtractError> {
+    let text = read_text(artifact, "JWT file")?;
+    let opts = ParseOptions::default();
+    let mut hmac = Vec::new();
+    let mut others = Vec::new();
+    for piece in text.split(|character: char| {
+        !(character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.' | '='))
+    }) {
+        // A name such as `token=` may stand before it.
+        let piece = piece.trim_matches(['.', '=']);
+        let piece = piece.rsplit_once('=').map_or(piece, |(_, value)| value);
+        let Ok(jwt) = Jwt::parse(piece, &opts) else {
+            continue;
+        };
+        match classify(&jwt) {
+            Probe::Yes(_) if !hmac.contains(&jwt) => hmac.push(jwt),
+            Probe::Maybe(reason) => others.push((jwt, reason)),
+            _ => {}
+        }
+    }
+    if hmac.is_empty() {
+        if others.is_empty() {
+            return Err(ExtractError::Invalid("invalid JWT".to_owned()));
+        }
+        return Ok(others.into_iter().map(|(jwt, _)| jwt).collect());
+    }
+    for (_, reason) in others {
+        artifact.note_skipped(reason);
+    }
+    Ok(hmac)
 }
 
 fn decode(segment: &str) -> Option<Vec<u8>> {
@@ -65,14 +87,18 @@ impl Extractor for JwtExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match token(artifact) {
-            Ok(jwt) => classify(&jwt),
-            Err(ExtractError::Invalid(_)) => Probe::No,
-            Err(error) => Probe::maybe(error.to_string()),
-        }
+        artifact
+            .text_prefix(TEXT_PROBE_PREFIX)
+            .ok()
+            .and_then(|prefix| tokens(&prefix).ok())
+            .and_then(|tokens| tokens.first().map(classify))
+            .unwrap_or(Probe::No)
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(vec![Box::new(token(artifact)?) as Box<dyn HashValue>])
+        Ok(tokens(artifact)?
+            .into_iter()
+            .map(|jwt| Box::new(jwt) as Box<dyn HashValue>)
+            .collect())
     }
 }

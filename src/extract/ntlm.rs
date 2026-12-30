@@ -2,7 +2,7 @@
 
 use pgp::crypto::hash::HashAlgorithm;
 
-use super::hashlist::{extract_from_data, probe_data};
+use super::hashlist;
 use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe};
 use crate::types::Ntlm;
 use crate::{HashType, HashValue};
@@ -869,10 +869,12 @@ impl Extractor for NtlmExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        let Ok(data) = data(artifact) else {
-            return Probe::No;
-        };
-        if data.starts_with(REGF) {
+        let mut magic = [0; 4];
+        let hive = artifact.primary().read_exact_at(0, &mut magic).is_ok() && magic == REGF;
+        if hive {
+            let Ok(data) = data(artifact) else {
+                return Probe::No;
+            };
             return match sam_hashes(artifact, &data) {
                 Ok(_) => Probe::yes("SAM hive user records"),
                 Err(_) if artifact.member("SYSTEM").is_none() => {
@@ -884,7 +886,7 @@ impl Extractor for NtlmExtractor {
                 Err(_) => Probe::No,
             };
         }
-        probe_data::<Ntlm>(&data)
+        hashlist::probe::<Ntlm>(artifact)
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
@@ -892,7 +894,7 @@ impl Extractor for NtlmExtractor {
         let hashes = if data.starts_with(REGF) {
             sam_hashes(artifact, &data)?
         } else {
-            extract_from_data::<Ntlm>(&data)?
+            hashlist::extract_from_data::<Ntlm>(&data)?
         };
         Ok(hashes
             .into_iter()

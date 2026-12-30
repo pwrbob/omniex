@@ -248,6 +248,14 @@ fn parts_from_artifact(
     Ok((parts, skipped))
 }
 
+/// Whether the armor of an encrypted PKCS#8 key starts the artifact.
+fn is_pem(artifact: &Artifact) -> bool {
+    artifact
+        .primary()
+        .read_vec(0, BEGIN.len() as u64)
+        .is_ok_and(|start| start == BEGIN.as_bytes())
+}
+
 pub struct PemPrivateKeyExtractor;
 
 impl Extractor for PemPrivateKeyExtractor {
@@ -258,6 +266,9 @@ impl Extractor for PemPrivateKeyExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parts_from_artifact(artifact) {
             Ok(_) => Probe::yes("encrypted PKCS#8 private key"),
+            Err(ExtractError::Unsupported(reason)) if is_pem(artifact) => {
+                Probe::unsupported(reason)
+            }
             Err(_) => Probe::No,
         }
     }

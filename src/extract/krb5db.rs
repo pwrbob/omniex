@@ -13,10 +13,20 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[OptionSpec::value(
     "Kerberos realm (upper case) for keys printed without a salt, such as secretsdump and ntdissector output",
 )];
 
+#[derive(PartialEq, Eq)]
+pub(crate) enum KeyAccount {
+    Named {
+        username: String,
+        realm: String,
+    },
+    /// The salt of an account that was renamed: it ends with the old name.
+    Salt(String),
+}
+
+#[derive(PartialEq, Eq)]
 pub(crate) struct KeyRecord {
     pub etype: u8,
-    pub username: String,
-    pub realm: String,
+    pub account: KeyAccount,
     pub key: Vec<u8>,
 }
 
@@ -24,18 +34,16 @@ pub(crate) struct KeyRecord {
 /// realm it is given, so a salt whose realm is not upper case is kept whole
 /// and offered only to John.
 pub(crate) fn account(record: &KeyRecord) -> (Option<String>, Option<String>, Option<String>) {
-    if record.realm == record.realm.to_ascii_uppercase() {
-        (
-            Some(record.username.clone()),
-            Some(record.realm.clone()),
+    match &record.account {
+        KeyAccount::Named { username, realm } if *realm == realm.to_ascii_uppercase() => {
+            (Some(username.clone()), Some(realm.clone()), None)
+        }
+        KeyAccount::Named { username, realm } => (
+            Some(username.clone()),
             None,
-        )
-    } else {
-        (
-            Some(record.username.clone()),
-            None,
-            Some(format!("{}{}", record.realm, record.username)),
-        )
+            Some(format!("{realm}{username}")),
+        ),
+        KeyAccount::Salt(salt) => (None, None, Some(salt.clone())),
     }
 }
 
@@ -103,7 +111,7 @@ fn account_name(line: &str) -> Option<&str> {
         return None;
     }
     let value = value.trim();
-    (!value.is_empty() && !value.contains(char::is_whitespace)).then_some(value)
+    (!value.is_empty()).then_some(value)
 }
 
 fn salt_line(line: &str) -> Option<&str> {
@@ -112,7 +120,7 @@ fn salt_line(line: &str) -> Option<&str> {
         return None;
     }
     let value = value.trim();
-    (!value.is_empty() && !value.contains(char::is_whitespace)).then_some(value)
+    (!value.is_empty()).then_some(value)
 }
 
 fn labeled_key(line: &str) -> Option<(&str, &str)> {
@@ -174,30 +182,23 @@ fn push_key(
     value: &str,
 ) -> Result<(), ExtractError> {
     let key = decode_hex(value, etype)?;
-    let Some((principal, realm)) = split_salt(salt, user) else {
-        scan.unsalted.push(etype);
-        return Ok(());
-    };
-    if principal.contains('$')
-        || realm.contains('$')
-        || principal.contains(char::is_whitespace)
-        || realm.contains(char::is_whitespace)
-    {
+    if user.ends_with('$') || salt.contains('$') {
         scan.unsalted.push(etype);
         return Ok(());
     }
+    let account = match split_salt(salt, user) {
+        Some((username, realm)) => KeyAccount::Named {
+            username: username.to_owned(),
+            realm: realm.to_owned(),
+        },
+        None => KeyAccount::Salt(salt.to_owned()),
+    };
     let record = KeyRecord {
         etype,
-        username: principal.to_owned(),
-        realm: realm.to_owned(),
+        account,
         key,
     };
-    if !scan.keys.iter().any(|existing| {
-        existing.etype == record.etype
-            && existing.username == record.username
-            && existing.realm == record.realm
-            && existing.key == record.key
-    }) {
+    if !scan.keys.contains(&record) {
         scan.keys.push(record);
     }
     Ok(())
@@ -207,11 +208,7 @@ fn secretsdump_key(line: &str) -> Option<(u8, &str, &str)> {
     let (account, rest) = line.split_once(':')?;
     let (label, value) = rest.split_once(':')?;
     let user = account.rsplit_once('\\').map_or(account, |(_, user)| user);
-    if user.is_empty()
-        || user.contains(':')
-        || user.contains(char::is_whitespace)
-        || !is_hex(value.trim())
-    {
+    if user.is_empty() || user.contains(':') || !is_hex(value.trim()) {
         return None;
     }
     Some((etype_of(label)?, user, value.trim()))
