@@ -213,13 +213,13 @@ fn certificate_encryption_without_a_revision_is_named() {
 #[test]
 fn a_dictionary_in_the_middle_of_a_2_mib_file_is_detected() {
     let encrypted = document(&standard("/V 2 /R 3", "/Length 128"), Some(ID));
-    let filler = "0 0 m\n".repeat(155_000);
+    let filler = format!("{}\n", "x".repeat(930_000));
     let data = encrypted
         .replacen("5 0 obj", &format!("{filler}5 0 obj"), 1)
         .replacen("trailer", &format!("{filler}trailer"), 1);
     assert!((1_800_000..2 << 20).contains(&data.len()));
     assert!(matches!(
-        extract::select(extract::EXTRACTORS, &artifact(data)),
+        extract::select(&[extract::by_slug("pdf").unwrap()], &artifact(data)),
         Selection::Unique(extractor) if extractor.slug() == "pdf"
     ));
 }

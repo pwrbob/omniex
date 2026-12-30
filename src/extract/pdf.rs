@@ -64,6 +64,8 @@ struct Parser<'a> {
     data: &'a [u8],
     pos: usize,
     max_string: usize,
+    /// Bytes searched for the end of strings that have none.
+    searched: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -72,13 +74,19 @@ impl<'a> Parser<'a> {
             data,
             pos,
             max_string: MAX_STRING,
+            searched: 0,
         }
     }
 
-    fn within_limit(&self, start: usize) -> Result<(), ExtractError> {
-        if self.pos - start > self.max_string {
+    /// Fails unless `end` occurs within the string limit from here, so that an
+    /// unclosed string costs one fast search.
+    fn expect_end(&mut self, end: u8) -> Result<(), ExtractError> {
+        let rest = &self.data[self.pos..];
+        let window = &rest[..rest.len().min(self.max_string)];
+        if memchr::memchr(end, window).is_none() {
+            self.searched += window.len();
             return Err(ExtractError::Invalid(
-                "PDF string or comment is too long".to_owned(),
+                "PDF string is unterminated or too long".to_owned(),
             ));
         }
         Ok(())
@@ -97,13 +105,9 @@ impl<'a> Parser<'a> {
             if self.peek() != Some(b'%') || self.pos - start > self.max_string {
                 break;
             }
-            while self
-                .peek()
-                .is_some_and(|byte| byte != b'\n' && byte != b'\r')
-                && self.pos - start <= self.max_string
-            {
-                self.pos += 1;
-            }
+            let rest = &self.data[self.pos..];
+            let window = &rest[..rest.len().min(self.max_string)];
+            self.pos += memchr::memchr2(b'\n', b'\r', window).unwrap_or(window.len());
         }
     }
 
@@ -211,10 +215,13 @@ impl<'a> Parser<'a> {
         }
         self.pos += 1;
         let start = self.pos;
+        self.expect_end(b')')?;
         let mut depth = 1;
         let mut out = Vec::new();
         while let Some(byte) = self.peek() {
-            self.within_limit(start)?;
+            if self.pos - start > self.max_string {
+                break;
+            }
             self.pos += 1;
             match byte {
                 b'(' => {
@@ -282,10 +289,9 @@ impl<'a> Parser<'a> {
             ));
         }
         self.pos += 1;
-        let start = self.pos;
+        self.expect_end(b'>')?;
         let mut nibbles = Vec::new();
         while let Some(byte) = self.peek() {
-            self.within_limit(start)?;
             self.pos += 1;
             match byte {
                 b'>' => {
@@ -481,7 +487,7 @@ impl Scan {
         match parser.parse_value(0) {
             Ok(value) => Some((value, parser.pos)),
             Err(_) => {
-                self.wasted = self.wasted.saturating_add(parser.pos - pos);
+                self.wasted += parser.pos - pos + parser.searched;
                 None
             }
         }
