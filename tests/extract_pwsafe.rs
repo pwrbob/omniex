@@ -1,9 +1,10 @@
-//! Password Safe v3 extraction into hashcat and John types.
+//! Password Safe v3 extraction for hashcat and John.
 
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
 use omniex::extract::{self, Artifact, Probe};
+use omniex::{RenderOptions, Tool};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -24,91 +25,74 @@ fn omniex() -> Command {
     command
 }
 
+fn extracted(artifact: &Artifact, tool: Tool) -> Vec<String> {
+    let options = RenderOptions {
+        tool,
+        ..RenderOptions::default()
+    };
+    extract::run(extract::by_slug("pwsafe").unwrap(), artifact)
+        .expect("extract")
+        .iter()
+        .filter_map(|hash| hash.render(&options).ok())
+        .collect()
+}
+
+fn expected(name: &str) -> Vec<String> {
+    vec![
+        std::fs::read_to_string(fixture(name))
+            .unwrap()
+            .trim_end()
+            .to_owned(),
+    ]
+}
+
 #[test]
-fn pwsafe_probes_require_the_magic_and_enough_header() {
-    for slug in ["pwsafe", "pwsafe-v3"] {
-        let extractor = extract::by_slug(slug).expect("pwsafe extractor");
-        assert!(matches!(extractor.probe(&artifact()), Probe::Yes(_)));
+fn pwsafe_probe_requires_the_magic_and_the_verification_hash() {
+    let extractor = extract::by_slug("pwsafe").expect("pwsafe extractor");
+    assert!(matches!(extractor.probe(&artifact()), Probe::Yes(_)));
+    for data in [&b"NOPE"[..], b"PWS3", b""] {
         assert_eq!(
-            extractor.probe(&Artifact::from_bytes("bad", b"NOPE".to_vec())),
-            Probe::No
-        );
-        assert_eq!(
-            extractor.probe(&Artifact::from_bytes("short", b"PWS3".to_vec())),
+            extractor.probe(&Artifact::from_bytes("bad", data.to_vec())),
             Probe::No
         );
     }
 }
 
 #[test]
-fn pwsafe_extracts_both_serializations() {
-    let v3 = extract::by_slug("pwsafe-v3").expect("pwsafe-v3 extractor");
-    let hashes = v3.extract(&artifact()).expect("extract hashcat");
-    assert_eq!(hashes.len(), 1);
+fn pwsafe_renders_one_hash_for_each_tool() {
     assert_eq!(
-        hashes[0].render(&omniex::RenderOptions::default()).unwrap(),
-        std::fs::read_to_string(fixture("sample.v3.hash"))
-            .unwrap()
-            .trim_end()
+        extracted(&artifact(), Tool::Hashcat),
+        expected("sample.v3.hash")
     );
-
-    let john = extract::by_slug("pwsafe").expect("pwsafe extractor");
-    let hashes = john.extract(&artifact()).expect("extract John");
-    assert_eq!(hashes.len(), 1);
     assert_eq!(
-        hashes[0]
-            .render(&omniex::RenderOptions {
-                tool: omniex::Tool::John,
-                ..omniex::RenderOptions::default()
-            })
-            .unwrap(),
-        std::fs::read_to_string(fixture("sample.john.hash"))
-            .unwrap()
-            .trim_end()
+        extracted(&artifact(), Tool::John),
+        expected("sample.john.hash")
     );
 }
 
 #[test]
-fn pwsafe_is_ambiguous_without_type_and_cannot_share_one_format() {
-    let automatic = omniex()
-        .arg("extract")
-        .arg(fixture("sample.psafe3"))
-        .output()
-        .unwrap();
-    assert_eq!(automatic.status.code(), Some(1));
-    let stderr = String::from_utf8_lossy(&automatic.stderr);
-    assert!(stderr.contains("ambiguous artifact"), "{stderr}");
-    assert!(stderr.contains("pwsafe"), "{stderr}");
-    assert!(stderr.contains("pwsafe-v3"), "{stderr}");
-
-    for format in ["hashcat", "john"] {
-        let all = omniex()
+fn pwsafe_is_detected_without_a_type() {
+    for (tool, name) in [("hashcat", "sample.v3.hash"), ("john", "sample.john.hash")] {
+        let output = omniex()
             .arg("extract")
-            .arg("--all")
-            .args(["--format", "json"])
-            .args(["--tool", format])
+            .args(["--tool", tool])
             .arg(fixture("sample.psafe3"))
             .output()
             .unwrap();
-        assert_eq!(all.status.code(), Some(1));
-        assert!(all.stdout.is_empty());
-        assert!(
-            String::from_utf8_lossy(&all.stderr).contains("cannot render extracted"),
-            "{}",
-            String::from_utf8_lossy(&all.stderr)
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim_end(),
+            expected(name)[0]
         );
     }
 }
 
 #[test]
-fn pwsafe_rejects_truncated_headers() {
+fn a_small_pwsafe_database_is_only_for_john() {
     let data = std::fs::read(fixture("sample.psafe3")).unwrap();
-    for (slug, shortest) in [("pwsafe", 72), ("pwsafe-v3", 360)] {
-        let extractor = extract::by_slug(slug).expect("pwsafe extractor");
-        let cut = |length: usize| Artifact::from_bytes("cut.psafe3", data[..length].to_vec());
-        assert!(extractor.extract(&cut(shortest - 1)).is_err(), "{slug}");
-        let whole = extractor.extract(&cut(shortest)).expect("extract");
-        assert_eq!(whole.len(), 1);
-        assert!(!whole[0].modes().is_empty());
-    }
+    let small = Artifact::from_bytes("small.psafe3", data[..280].to_vec());
+    assert_eq!(extracted(&small, Tool::John), expected("sample.john.hash"));
+    assert!(extracted(&small, Tool::Hashcat).is_empty());
+    let cut = Artifact::from_bytes("cut.psafe3", data[..71].to_vec());
+    assert!(extract::by_slug("pwsafe").unwrap().extract(&cut).is_err());
 }

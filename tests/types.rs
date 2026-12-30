@@ -2662,7 +2662,6 @@ fn fixed_offset_types_reject_a_multibyte_character_at_a_field_boundary() {
         "phpass",
         "phpass-md5",
         "pwsafe-v2",
-        "pwsafe-v3",
         "ssha1-aix",
         "ssha256-aix",
         "ssha512-aix",
