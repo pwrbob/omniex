@@ -511,9 +511,9 @@ version is zero, a minor release may change the CLI or a serialization.
 - `office2016-sheetprotection` also reads the passwords of chart, macro and
   dialog sheets, of editable ranges, of the workbook structure and to modify
   the file, and a sheet it cannot read no longer hides the others.
-- `office` reads password-protected Access databases and OneNote sections of
-  Office 2010 and later, and offers each tool only the key sizes, salts and
-  spin counts it reads.
+- `office` reads password-protected Access databases of Office 2010 and later
+  and every encrypted page of OneNote sections, and offers each tool only the
+  key sizes, salts and spin counts it reads.
 - Outlook files with the default compressible encryption give their password
   checksum; the method was read at the wrong offset.
 - John gets lines for `yescrypt` (`crypt`), `jwt` (HMAC-SHA256 to 512, within

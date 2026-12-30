@@ -112,11 +112,15 @@ pub(crate) mod shadow {
 
 const SHADOW_HASH_LENGTH: usize = 24;
 
-/// Layout of `/var/db/shadow/hash/<UUID>`: 1240 hexadecimal digits with the NT
-/// and LM hashes at the start and the salted SHA-1 behind them.
+/// Layout of `/var/db/shadow/hash/<UUID>`, in hexadecimal digits, by
+/// `CDSAuthDefs.h` of Apple's DirectoryService: the NT, LM, SHA-1 and CRAM-MD5
+/// values, the salted SHA-1 and a recoverable password. `AuthHelperUtils.cpp`
+/// also reads files whose CRAM-MD5 value is 16 bytes shorter.
 const TEXT_LENGTH: usize = 1240;
+const SHORT_TEXT_LENGTH: usize = 1208;
 const TEXT_NT_LM: std::ops::Range<usize> = 0..64;
 const TEXT_SHA1: std::ops::Range<usize> = 168..216;
+const SHORT_TEXT_SHA1: std::ops::Range<usize> = 136..184;
 
 fn hash(blob: &[u8]) -> Result<MacosSha1, ExtractError> {
     if blob.len() != SHADOW_HASH_LENGTH {
@@ -136,18 +140,23 @@ fn is_text(start: &[u8]) -> bool {
 
 fn parse_text(artifact: &Artifact, data: &[u8]) -> Result<Vec<MacosSha1>, ExtractError> {
     let digits = data.trim_ascii_end();
-    if digits.len() != TEXT_LENGTH || !digits.iter().all(u8::is_ascii_hexdigit) {
-        return Err(ExtractError::Unsupported(
-            "not a macOS shadow hash file".to_owned(),
-        ));
+    let unsupported = |reason: &str| ExtractError::Unsupported(reason.to_owned());
+    let range = match digits.len() {
+        TEXT_LENGTH => TEXT_SHA1,
+        SHORT_TEXT_LENGTH => SHORT_TEXT_SHA1,
+        _ => return Err(unsupported("not a macOS shadow hash file")),
+    };
+    if !digits.iter().all(u8::is_ascii_hexdigit) {
+        return Err(unsupported("not a macOS shadow hash file"));
     }
+    let sha1 = &digits[range];
     let empty = |digits: &[u8]| digits.iter().all(|digit| *digit == b'0');
-    if empty(&digits[TEXT_SHA1]) {
-        return Err(ExtractError::Unsupported(
-            "the macOS shadow hash file holds no salted SHA-1".to_owned(),
+    if empty(sha1) {
+        return Err(unsupported(
+            "the macOS shadow hash file holds no salted SHA-1",
         ));
     }
-    let blob = hex::decode(&digits[TEXT_SHA1])
+    let blob = hex::decode(sha1)
         .map_err(|_| ExtractError::Invalid("invalid macOS shadow hash".to_owned()))?;
     let value = hash(&blob)?;
     if !empty(&digits[TEXT_NT_LM]) {
