@@ -2,11 +2,13 @@
 //! iTunes write them, beyond the canonical fixtures.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use omniex::extract::{self, Artifact, ExtractError, Probe};
+use omniex::extract::{self, Artifact, ExtractError, Probe, ReadAt};
 use omniex::{RenderOptions, Tool};
 
 fn fixture(slug: &str, name: &str) -> Vec<u8> {
@@ -130,6 +132,9 @@ fn macos_10_4_shadow_files_are_read() {
     assert_eq!(run("macos-sha1", &windows).unwrap(), [sha1]);
     assert!(windows.take_skipped()[0].contains("NT and LM"));
 
+    // A file whose CRAM-MD5 value is 16 bytes shorter.
+    let short = format!("{}{sha1}{}", "0".repeat(136), "0".repeat(1208 - 184));
+    assert_eq!(run("macos-sha1", &artifact(short)).unwrap(), [sha1]);
     assert_eq!(probe("macos-sha1", &artifact("0".repeat(1240))), Probe::No);
 }
 
@@ -267,19 +272,20 @@ fn a_damaged_keybag_does_not_hide_the_next() {
 
 #[test]
 fn keybags_in_large_files_are_detected() {
+    let selected = |slug: &str, data: Vec<u8>| {
+        // Detection, unlike a direct probe, applies the read budget.
+        matches!(
+            extract::select(&[extract::by_slug(slug).unwrap()], &artifact(data)),
+            extract::Selection::Unique(_)
+        )
+    };
     for size in [1_048_513, 1_900_000, 4_000_000] {
         let mut list = [b"bplist00".to_vec(), keybag(1, 3)].concat();
         list.resize(size, 0);
-        assert!(
-            matches!(probe("itunes-backup", &artifact(list)), Probe::Yes(_)),
-            "{size}"
-        );
+        assert!(selected("itunes-backup", list), "{size}");
         let mut system = keybag(0, 3);
         system.resize(size, 0);
-        assert!(
-            matches!(probe("iphone-passcode", &artifact(system)), Probe::Yes(_)),
-            "{size}"
-        );
+        assert!(selected("iphone-passcode", system), "{size}");
     }
 }
 
@@ -290,12 +296,37 @@ fn ordinary_words_are_not_keybags() {
     assert_eq!(probe("itunes-backup", &text), Probe::No);
 }
 
+/// Counts the reads, which do not depend on the speed of the machine.
+struct Counted {
+    data: Vec<u8>,
+    reads: Arc<AtomicUsize>,
+}
+
+impl ReadAt for Counted {
+    fn len(&self) -> u64 {
+        self.data.len() as u64
+    }
+
+    fn read_at(&self, offset: u64, out: &mut [u8]) -> std::io::Result<usize> {
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        let rest = &self.data[(offset as usize).min(self.data.len())..];
+        let count = rest.len().min(out.len());
+        out[..count].copy_from_slice(&rest[..count]);
+        Ok(count)
+    }
+}
+
 #[test]
 fn repeated_keybag_headers_do_not_stall_the_scan() {
-    let headers = record(b"VERS", &3_u32.to_be_bytes()).repeat(8_000);
-    let start = Instant::now();
-    assert!(run("iphone-passcode", &artifact(headers)).is_err());
-    assert!(start.elapsed() < Duration::from_secs(20));
+    const HEADERS: usize = 8_000;
+    let reads = Arc::new(AtomicUsize::new(0));
+    let headers = Counted {
+        data: record(b"VERS", &3_u32.to_be_bytes()).repeat(HEADERS),
+        reads: Arc::clone(&reads),
+    };
+    assert!(run("iphone-passcode", &Artifact::new("input", headers)).is_err());
+    let reads = reads.load(Ordering::Relaxed);
+    assert!(reads < 10 * HEADERS, "{reads} reads");
 }
 
 #[test]

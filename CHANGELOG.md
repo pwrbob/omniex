@@ -650,9 +650,9 @@ version is zero, a minor release may change the CLI or a serialization.
   names, or with permissions as a real or 64-bit number are read, files up to
   2 MiB are detected wherever the dictionary lies, and larger ones are no
   longer read into memory. Crafted files no longer stall or crash it.
-- `office` reads password-protected Access databases and OneNote sections of
-  Office 2010 and later, and offers each tool only the key sizes, salts and
-  spin counts it reads.
+- `office` reads password-protected Access databases of Office 2010 and later
+  and every encrypted page of OneNote sections, and offers each tool only the
+  key sizes, salts and spin counts it reads.
 - `office2016-sheetprotection` also reads the passwords of chart, macro and
   dialog sheets, of editable ranges, of the workbook structure and to modify
   the file, and a sheet it cannot read no longer hides the others.
