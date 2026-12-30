@@ -1,12 +1,15 @@
 //! Mozilla AES extraction.
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use pgp::crypto::hash::HashAlgorithm;
+use pgp::crypto::sym::SymmetricKeyAlgorithm;
+use sha2::{Digest, Sha256, Sha384};
+
+use super::sqlite::{self, Database, parse_record};
+use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe};
 use crate::types::MozillaAes;
 use crate::{HashType, HashValue};
 
 pub struct MozillaAesExtractor;
-
-pub(super) const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
 
 const OID_3DES: &[u8] = &[
     0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x05, 0x01, 0x03,
@@ -16,268 +19,10 @@ const OID_PBKDF2: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0c
 const OID_HMAC_SHA256: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x09];
 const OID_AES256_CBC: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x2a];
 
-fn be_u16(data: &[u8], offset: usize) -> Option<u16> {
-    let bytes = data.get(offset..offset + 2)?;
-    Some(u16::from_be_bytes(bytes.try_into().ok()?))
-}
-
-fn be_u32(data: &[u8], offset: usize) -> Option<u32> {
-    let bytes = data.get(offset..offset + 4)?;
-    Some(u32::from_be_bytes(bytes.try_into().ok()?))
-}
-
-fn varint(data: &[u8], offset: &mut usize) -> Option<u64> {
-    let mut value = 0u64;
-    for _ in 0..9 {
-        let byte = *data.get(*offset)?;
-        *offset += 1;
-        value = (value << 7) | u64::from(byte & 0x7f);
-        if byte & 0x80 == 0 {
-            return Some(value);
-        }
-    }
-    None
-}
-
-struct Sqlite<'a> {
-    data: &'a [u8],
-    page_size: usize,
-    usable: usize,
-}
-
-#[derive(Clone, Copy)]
-enum Value<'a> {
-    Null,
-    Int(i64),
-    Text(&'a [u8]),
-    Blob(&'a [u8]),
-}
-
-impl<'a> Value<'a> {
-    fn text(self) -> Option<&'a [u8]> {
-        match self {
-            Self::Text(value) => Some(value),
-            _ => None,
-        }
-    }
-
-    fn blob(self) -> Option<&'a [u8]> {
-        match self {
-            Self::Blob(value) => Some(value),
-            _ => None,
-        }
-    }
-
-    fn int(self) -> Option<i64> {
-        match self {
-            Self::Int(value) => Some(value),
-            _ => None,
-        }
-    }
-}
-
-impl<'a> Sqlite<'a> {
-    fn new(data: &'a [u8]) -> Result<Self, ExtractError> {
-        if data.get(..SQLITE_MAGIC.len()) != Some(SQLITE_MAGIC) {
-            return Err(ExtractError::Unsupported(
-                "not a SQLite database".to_owned(),
-            ));
-        }
-        let page_size = match be_u16(data, 16) {
-            Some(1) => 65536,
-            Some(size) if size >= 512 && size.is_power_of_two() => usize::from(size),
-            _ => {
-                return Err(ExtractError::Invalid("invalid SQLite page size".to_owned()));
-            }
-        };
-        let reserved = usize::from(*data.get(20).unwrap_or(&0));
-        let usable = page_size
-            .checked_sub(reserved)
-            .filter(|usable| *usable >= 480)
-            .ok_or_else(|| ExtractError::Invalid("invalid SQLite reserved size".to_owned()))?;
-        Ok(Self {
-            data,
-            page_size,
-            usable,
-        })
-    }
-
-    fn page_start(&self, page: u32) -> Result<usize, ExtractError> {
-        let page = usize::try_from(page)
-            .map_err(|_| ExtractError::Invalid("SQLite page number is too large".to_owned()))?;
-        page.checked_sub(1)
-            .and_then(|page| page.checked_mul(self.page_size))
-            .filter(|start| *start < self.data.len())
-            .ok_or_else(|| ExtractError::Invalid("SQLite page is out of bounds".to_owned()))
-    }
-
-    fn read_payload(&self, start: usize, length: usize) -> Result<Vec<u8>, ExtractError> {
-        let max_local = self.usable.saturating_sub(35);
-        if length <= max_local {
-            return self
-                .data
-                .get(start..start + length)
-                .map(<[u8]>::to_vec)
-                .ok_or_else(|| ExtractError::Invalid("truncated SQLite payload".to_owned()));
-        }
-        let mut payload = self
-            .data
-            .get(start..start + max_local)
-            .ok_or_else(|| ExtractError::Invalid("truncated SQLite payload".to_owned()))?
-            .to_vec();
-        let mut next = be_u32(self.data, start + max_local)
-            .ok_or_else(|| ExtractError::Invalid("missing SQLite overflow page".to_owned()))?;
-        let mut remaining = length - max_local;
-        while remaining > 0 {
-            let page_start = self.page_start(next)?;
-            next = be_u32(self.data, page_start).ok_or_else(|| {
-                ExtractError::Invalid("truncated SQLite overflow page".to_owned())
-            })?;
-            let chunk = remaining.min(self.usable.saturating_sub(4));
-            let bytes = self
-                .data
-                .get(page_start + 4..page_start + 4 + chunk)
-                .ok_or_else(|| {
-                    ExtractError::Invalid("truncated SQLite overflow data".to_owned())
-                })?;
-            payload.extend_from_slice(bytes);
-            remaining -= chunk;
-        }
-        Ok(payload)
-    }
-
-    fn walk_table(
-        &self,
-        page: u32,
-        callback: &mut impl FnMut(&[u8]) -> Result<(), ExtractError>,
-    ) -> Result<(), ExtractError> {
-        let page_start = self.page_start(page)?;
-        let header = if page == 1 { 100 } else { 0 };
-        let kind = *self
-            .data
-            .get(page_start + header)
-            .ok_or_else(|| ExtractError::Invalid("truncated SQLite page header".to_owned()))?;
-        let cells = usize::from(
-            be_u16(self.data, page_start + header + 3)
-                .ok_or_else(|| ExtractError::Invalid("truncated SQLite cell count".to_owned()))?,
-        );
-        let header_size = match kind {
-            0x0d => 8,
-            0x05 => 12,
-            _ => {
-                return Err(ExtractError::Invalid(
-                    "unsupported SQLite b-tree page".to_owned(),
-                ));
-            }
-        };
-        let pointers = page_start + header + header_size;
-        for index in 0..cells {
-            let pointer = usize::from(
-                be_u16(self.data, pointers + index * 2)
-                    .ok_or_else(|| ExtractError::Invalid("truncated SQLite cell".to_owned()))?,
-            );
-            let cell = page_start + pointer;
-            if kind == 0x05 {
-                let child = be_u32(self.data, cell)
-                    .ok_or_else(|| ExtractError::Invalid("truncated SQLite child".to_owned()))?;
-                self.walk_table(child, callback)?;
-            } else {
-                let mut offset = cell;
-                let length = varint(self.data, &mut offset).ok_or_else(|| {
-                    ExtractError::Invalid("truncated SQLite payload length".to_owned())
-                })? as usize;
-                varint(self.data, &mut offset)
-                    .ok_or_else(|| ExtractError::Invalid("truncated SQLite rowid".to_owned()))?;
-                let payload = self.read_payload(offset, length)?;
-                callback(&payload)?;
-            }
-        }
-        if kind == 0x05 {
-            let right = be_u32(self.data, page_start + header + 8)
-                .ok_or_else(|| ExtractError::Invalid("truncated SQLite right child".to_owned()))?;
-            self.walk_table(right, callback)?;
-        }
-        Ok(())
-    }
-}
-
-fn parse_record(payload: &[u8]) -> Result<Vec<Value<'_>>, ExtractError> {
-    let mut offset = 0;
-    let header_len = varint(payload, &mut offset)
-        .ok_or_else(|| ExtractError::Invalid("truncated SQLite record header".to_owned()))?
-        as usize;
-    if header_len > payload.len() || header_len < offset {
-        return Err(ExtractError::Invalid(
-            "invalid SQLite record header".to_owned(),
-        ));
-    }
-    let mut serials = Vec::new();
-    while offset < header_len {
-        serials.push(
-            varint(payload, &mut offset)
-                .ok_or_else(|| ExtractError::Invalid("truncated SQLite serial type".to_owned()))?,
-        );
-    }
-    let mut body = header_len;
-    let mut values = Vec::with_capacity(serials.len());
-    for serial in serials {
-        let (size, value) = match serial {
-            0 => (0, Value::Null),
-            1..=6 => {
-                let size = match serial {
-                    1 => 1,
-                    2 => 2,
-                    3 => 3,
-                    4 => 4,
-                    5 => 6,
-                    _ => 8,
-                };
-                let bytes = payload
-                    .get(body..body + size)
-                    .ok_or_else(|| ExtractError::Invalid("truncated SQLite integer".to_owned()))?;
-                let mut value = 0i64;
-                for byte in bytes {
-                    value = (value << 8) | i64::from(*byte);
-                }
-                let shift = 64 - size * 8;
-                (size, Value::Int((value << shift) >> shift))
-            }
-            7 => {
-                let bytes = payload
-                    .get(body..body + 8)
-                    .ok_or_else(|| ExtractError::Invalid("truncated SQLite float".to_owned()))?;
-                (8, Value::Int(i64::from_be_bytes(bytes.try_into().unwrap())))
-            }
-            8 => (0, Value::Int(0)),
-            9 => (0, Value::Int(1)),
-            10 | 11 => (0, Value::Null),
-            _ => {
-                let size = if serial % 2 == 0 {
-                    (serial - 12) / 2
-                } else {
-                    (serial - 13) / 2
-                } as usize;
-                let bytes = payload
-                    .get(body..body + size)
-                    .ok_or_else(|| ExtractError::Invalid("truncated SQLite value".to_owned()))?;
-                let value = if serial % 2 == 0 {
-                    Value::Blob(bytes)
-                } else {
-                    Value::Text(bytes)
-                };
-                (size, value)
-            }
-        };
-        body += size;
-        values.push(value);
-    }
-    Ok(values)
-}
-
 fn metadata_row(data: &[u8]) -> Result<(Vec<u8>, Vec<u8>), ExtractError> {
-    let sqlite = Sqlite::new(data)?;
+    let sqlite = Database::new(data)?;
     let mut root = None;
-    sqlite.walk_table(1, &mut |payload| {
+    sqlite.walk_table(1, &mut |payload, _| {
         let values = parse_record(payload)?;
         if values.len() >= 4
             && values[0].text() == Some(b"table")
@@ -293,7 +38,7 @@ fn metadata_row(data: &[u8]) -> Result<(Vec<u8>, Vec<u8>), ExtractError> {
         root.ok_or_else(|| ExtractError::Unsupported("missing key4.db metadata table".to_owned()))?;
 
     let mut row = None;
-    sqlite.walk_table(root, &mut |payload| {
+    sqlite.walk_table(root, &mut |payload, _| {
         let values = parse_record(payload)?;
         if values.len() >= 3
             && values[0].text() == Some(b"password")
@@ -346,14 +91,23 @@ fn parse_tlv(data: &[u8]) -> Result<(u8, &[u8], &[u8]), ExtractError> {
     Ok((tag, value, rest))
 }
 
+const MAX_DER_DEPTH: usize = 32;
+
 fn parse_der(data: &[u8]) -> Result<Der<'_>, ExtractError> {
+    parse_nested_der(data, 0)
+}
+
+fn parse_nested_der(data: &[u8], depth: usize) -> Result<Der<'_>, ExtractError> {
+    if depth > MAX_DER_DEPTH {
+        return Err(ExtractError::Invalid("DER is nested too deep".to_owned()));
+    }
     let (tag, value, _) = parse_tlv(data)?;
     let children = if tag & 0x20 != 0 {
         let mut children = Vec::new();
         let mut rest = value;
         while !rest.is_empty() {
             let (_, _, next) = parse_tlv(rest)?;
-            children.push(parse_der(rest)?);
+            children.push(parse_nested_der(rest, depth + 1)?);
             rest = next;
         }
         children
@@ -499,12 +253,107 @@ pub(super) fn parse_key4(data: &[u8]) -> Result<Key4, ExtractError> {
     }))
 }
 
+/// The value whose encryption shows that a password is right.
+const CHECK: &[u8; 16] = b"password-check\x02\x02";
+
+/// Whether CBC encryption of the check value gives `ciphertext`.
+fn encrypts_check(
+    cipher: SymmetricKeyAlgorithm,
+    key: &[u8],
+    iv: &[u8],
+    ciphertext: &[u8; 16],
+) -> bool {
+    let mut previous = iv.to_vec();
+    for (plain, expected) in CHECK.chunks(iv.len()).zip(ciphertext.chunks(iv.len())) {
+        let input: Vec<u8> = plain.iter().zip(&previous).map(|(a, b)| a ^ b).collect();
+        // Encrypting zeros in CFB mode encrypts the IV as one block.
+        let mut block = vec![0; iv.len()];
+        if cipher
+            .encrypt_with_iv_regular(key, &input, &mut block)
+            .is_err()
+            || block != expected
+        {
+            return false;
+        }
+        previous = block;
+    }
+    true
+}
+
+fn hmac(hash: impl Fn(&[u8]) -> Vec<u8>, key: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut block = [0; 64];
+    block[..key.len()].copy_from_slice(key);
+    let inner = hash(&[&block.map(|byte| byte ^ 0x36), data].concat());
+    hash(&[&block.map(|byte| byte ^ 0x5c), &inner[..]].concat())
+}
+
+/// Whether the store has no primary password, as mozilla2hashcat.py finds out:
+/// the check value then decrypts with an empty one.
+fn is_open(value: &MozillaAes) -> bool {
+    // Firefox uses 10,000. Far more would only slow a probe down.
+    const MAX_ITERATIONS: u32 = 100_000;
+    if value.iterations > MAX_ITERATIONS {
+        return false;
+    }
+    let hash = |data: &[u8]| Sha256::digest(data).to_vec();
+    let password = if value.global_salt.len() == 48 {
+        Sha384::digest(&value.global_salt).to_vec()
+    } else {
+        let Ok(password) = HashAlgorithm::SHA1.digest(&value.global_salt) else {
+            return false;
+        };
+        password
+    };
+    let mut round = hmac(
+        hash,
+        &password,
+        &[&value.entry_salt[..], &[0, 0, 0, 1]].concat(),
+    );
+    let mut key = round.clone();
+    for _ in 1..value.iterations {
+        round = hmac(hash, &password, &round);
+        key.iter_mut()
+            .zip(&round)
+            .for_each(|(key, round)| *key ^= round);
+    }
+    encrypts_check(
+        SymmetricKeyAlgorithm::AES256,
+        &key,
+        &value.iv,
+        &value.ciphertext,
+    )
+}
+
+/// The same for the older 3DES scheme.
+pub(super) fn is_open_3des(global_salt: &[u8], entry_salt: &[u8], ciphertext: &[u8; 16]) -> bool {
+    let sha1 = |data: &[u8]| HashAlgorithm::SHA1.digest(data).unwrap_or_default();
+    let mut padded = entry_salt.to_vec();
+    padded.resize(padded.len().max(20), 0);
+    let secret = sha1(&[&sha1(global_salt), entry_salt].concat());
+    let mac = |data: &[u8]| hmac(sha1, &secret, data);
+    let mut key = mac(&[&padded, entry_salt].concat());
+    key.extend(mac(&[&mac(&padded), entry_salt].concat()));
+    key.len() == 40
+        && encrypts_check(
+            SymmetricKeyAlgorithm::TripleDES,
+            &key[..24],
+            &key[32..],
+            ciphertext,
+        )
+}
+
+pub(super) const NO_PASSWORD: &str = "no primary password is set, so there is nothing to attack";
+
 fn parse(artifact: &Artifact) -> Result<MozillaAes, ExtractError> {
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
+    let data = sqlite::read(artifact)?;
     match parse_key4(&data)? {
-        Key4::Aes(value) => Ok(value),
+        Key4::Aes(value) if is_open(&value) => {
+            Err(ExtractError::Unsupported(NO_PASSWORD.to_owned()))
+        }
+        Key4::Aes(value) => {
+            sqlite::note_log(artifact, &data);
+            Ok(value)
+        }
         Key4::ThreeDes { .. } => Err(ExtractError::Unsupported(
             "key4.db uses 3DES; use the mozilla-3des extractor".to_owned(),
         )),
@@ -512,6 +361,10 @@ fn parse(artifact: &Artifact) -> Result<MozillaAes, ExtractError> {
 }
 
 impl Extractor for MozillaAesExtractor {
+    fn companions(&self) -> &'static [CompanionSpec] {
+        &[sqlite::WAL]
+    }
+
     fn slug(&self) -> &'static str {
         MozillaAes::SLUG
     }
@@ -519,11 +372,52 @@ impl Extractor for MozillaAesExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parse(artifact) {
             Ok(_) => Probe::yes("key4.db SQLite metadata"),
-            Err(_) => Probe::No,
+            Err(ExtractError::Unsupported(reason)) if reason == NO_PASSWORD => {
+                Probe::unsupported(reason)
+            }
+            Err(error) => sqlite::probe_failure(artifact, &error),
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
         Ok(vec![Box::new(parse(artifact)?) as Box<dyn HashValue>])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bytes<const N: usize>() -> [u8; N] {
+        std::array::from_fn(|index| index as u8)
+    }
+
+    fn decode(text: &str) -> [u8; 16] {
+        hex::decode(text).unwrap().try_into().unwrap()
+    }
+
+    /// Check values that Python's `cryptography` encrypted with the keys that
+    /// mozilla2hashcat.py derives from an empty password.
+    #[test]
+    fn stores_without_a_primary_password_are_told_apart() {
+        let mut iv = [0; 16];
+        iv[..2].copy_from_slice(&[4, 14]);
+        iv[2..].copy_from_slice(&bytes::<14>());
+        let store = |global_salt: Vec<u8>, ciphertext| MozillaAes {
+            global_salt,
+            entry_salt: bytes(),
+            iterations: 3,
+            iv,
+            ciphertext,
+        };
+        let sha1 = decode("7c573a26a641b985bf83ffa9a0ace15c");
+        let sha384 = decode("7f861ea113983d410841279bd632fd02");
+        assert!(is_open(&store(bytes::<20>().to_vec(), sha1)));
+        assert!(is_open(&store(bytes::<48>().to_vec(), sha384)));
+        assert!(!is_open(&store(bytes::<20>().to_vec(), sha384)));
+
+        let old = decode("d45490b8bd047b3f6eb3ce7e4d49b17b");
+        assert!(is_open_3des(&bytes::<20>(), &bytes::<20>(), &old));
+        assert!(!is_open_3des(&bytes::<20>(), &bytes::<20>(), &sha1));
     }
 }

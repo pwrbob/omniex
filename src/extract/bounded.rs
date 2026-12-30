@@ -79,7 +79,8 @@ pub(crate) fn lzma(
         return Err(exceeds(what, limit));
     }
     let limit = limit_usize(limit);
-    let params = LzmaParams::new(properties, dict_size, Some(unpacked_size));
+    // Decoders treat a smaller dictionary as one of 4 KiB.
+    let params = LzmaParams::new(properties, dict_size.max(1 << 12), Some(unpacked_size));
     let mut decoder = LzmaDecoder::new(params, Some(limit))
         .map_err(|error| ExtractError::Invalid(format!("{what}: {error}")))?;
     let mut output = LimitedWriter {
@@ -377,6 +378,34 @@ impl super::ReadAt for Prefix<'_> {
     }
 }
 
+/// Offset of the first occurrence of `needle` at or after `from`, read in small
+/// chunks so that a probe can go on after each match.
+pub(crate) fn find_next(
+    source: &dyn super::ReadAt,
+    from: u64,
+    needle: &[u8],
+    what: &str,
+) -> Result<Option<u64>, ExtractError> {
+    const CHUNK: usize = 64 << 10;
+    let overlap = needle.len().saturating_sub(1);
+    let mut chunk = vec![0; CHUNK];
+    let mut offset = from;
+    while offset < source.len() {
+        let wanted = usize::try_from(source.len() - offset).map_or(CHUNK, |left| left.min(CHUNK));
+        let read = source
+            .read_at(offset, &mut chunk[..wanted])
+            .map_err(|error| ExtractError::Invalid(format!("cannot read {what}: {error}")))?;
+        if let Some(position) = memchr::memmem::find(&chunk[..read], needle) {
+            return Ok(Some(offset + position as u64));
+        }
+        if read <= overlap {
+            break;
+        }
+        offset += (read - overlap) as u64;
+    }
+    Ok(None)
+}
+
 /// Offsets of every occurrence of `needle` in `source`, read in fixed-size
 /// chunks so a whole disk image is never held in memory.
 pub(crate) fn find_all(
@@ -414,8 +443,25 @@ pub(crate) fn find_all(
 
 #[cfg(test)]
 mod find_all_tests {
-    use super::find_all;
+    use super::{find_all, find_next};
     use crate::extract::MemorySource;
+
+    #[test]
+    fn finds_the_next_match_across_chunk_boundaries() {
+        let mut data = vec![0u8; 200 << 10];
+        let places = [0, (64 << 10) - 2, data.len() - 4];
+        for place in places {
+            data[place..place + 4].copy_from_slice(b"mark");
+        }
+        let source = MemorySource::new(data);
+        let mut found = Vec::new();
+        let mut from = 0;
+        while let Some(at) = find_next(&source, from, b"mark", "data").unwrap() {
+            found.push(usize::try_from(at).unwrap());
+            from = at + 1;
+        }
+        assert_eq!(found, places);
+    }
 
     #[test]
     fn finds_matches_across_chunk_boundaries_and_overlaps() {

@@ -1,7 +1,7 @@
 //! Ethereum scrypt wallets, rendered as `$ethereum$s*<n>*<r>*<p>*<salt>*<ciphertext>*<mac>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Mode, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Ethereum scrypt wallets.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -9,6 +9,8 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
     name = "Ethereum Wallet, SCRYPT",
     slug = "ethereum-scrypt",
     hashcat = [15700],
+    john = ["ethereum"],
+    modes_fn = ethereum_scrypt_modes,
 )]
 pub struct EthereumScrypt {
     /// CPU/memory cost parameter
@@ -34,6 +36,31 @@ pub struct EthereumScrypt {
     /// MAC
     #[field(role = digest, encoding = hex)]
     pub mac: Vec<u8>,
+}
+
+fn ethereum_scrypt_modes(value: &EthereumScrypt) -> Vec<Mode> {
+    let mut modes = Vec::new();
+    if value.n < 2
+        || !value.n.is_power_of_two()
+        || value.r == 0
+        || value.p == 0
+        || value.salt.len() != 32
+        || value.mac.len() != 32
+    {
+        return modes;
+    }
+    if value.n.is_multiple_of(1024)
+        && [value.n, value.r, value.p]
+            .iter()
+            .all(|number| *number <= 999_999)
+        && value.ciphertext.len() == 32
+    {
+        modes.push(Mode::Hashcat(15700));
+    }
+    if value.ciphertext.len() <= 64 {
+        modes.push(Mode::John("ethereum"));
+    }
+    modes
 }
 
 impl Parse for EthereumScrypt {

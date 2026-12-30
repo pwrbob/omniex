@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 
-use super::iscsi_chap::capture::{self, Protocol};
+use super::net::{self, Protocol};
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::TacacsPlus;
 use crate::{HashType, HashValue};
@@ -30,9 +30,9 @@ struct Direction {
     buffer: Vec<u8>,
 }
 
-fn scan(artifact: &Artifact) -> Result<(Vec<HashRecord>, bool), ExtractError> {
+fn scan(artifact: &Artifact) -> Result<(Vec<HashRecord>, bool, net::End), ExtractError> {
     let source = artifact.primary();
-    if !capture::is_capture(source) {
+    if !net::is_capture(source) {
         return Err(ExtractError::Unsupported(
             "not a TACACS+ capture".to_owned(),
         ));
@@ -40,13 +40,16 @@ fn scan(artifact: &Artifact) -> Result<(Vec<HashRecord>, bool), ExtractError> {
     let mut directions: BTreeMap<(SocketAddr, SocketAddr), Direction> = BTreeMap::new();
     let mut records = Vec::new();
     let mut seen = false;
-    capture::scan_datagrams(source, |datagram| {
+    let end = net::scan_datagrams(source, |datagram| {
         if datagram.protocol != Protocol::Tcp || datagram.source.port() != TACACS_PORT {
             return;
         }
         let direction = directions
             .entry((datagram.source, datagram.destination))
             .or_default();
+        if datagram.restart {
+            direction.buffer.clear();
+        }
         direction.buffer.extend_from_slice(datagram.payload);
         while direction.buffer.len() >= 12 {
             let length = u32::from_be_bytes([
@@ -83,7 +86,7 @@ fn scan(artifact: &Artifact) -> Result<(Vec<HashRecord>, bool), ExtractError> {
             direction.buffer.clear();
         }
     })?;
-    Ok((records, seen))
+    Ok((records, seen, end))
 }
 
 impl Extractor for TacacsPlusExtractor {
@@ -93,24 +96,22 @@ impl Extractor for TacacsPlusExtractor {
 
     fn probe(&self, artifact: &Artifact) -> Probe {
         match scan(artifact) {
-            Ok((records, _)) if !records.is_empty() => {
+            Ok((records, ..)) if !records.is_empty() => {
                 Probe::yes("TACACS+ encrypted authentication response")
             }
-            Ok((_, true)) => Probe::Maybe(
+            Ok((_, true, _)) => Probe::Maybe(
                 "TACACS+ capture without an encrypted authentication response".to_owned(),
             ),
-            Ok((_, false)) => Probe::No,
+            Ok((_, false, end)) => end.probe(),
             Err(ExtractError::Unsupported(_)) => Probe::No,
             Err(ExtractError::Invalid(reason)) => Probe::maybe(reason),
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let (records, _) = scan(artifact)?;
+        let (records, _, end) = scan(artifact)?;
         if records.is_empty() {
-            return Err(ExtractError::Unsupported(
-                "no TACACS+ encrypted authentication responses".to_owned(),
-            ));
+            return Err(end.error("no TACACS+ encrypted authentication responses"));
         }
         let unique: BTreeSet<_> = records.into_iter().collect();
         Ok(unique

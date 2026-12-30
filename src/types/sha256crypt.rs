@@ -82,7 +82,7 @@ impl Render for Sha256Crypt {
         if self.rounds == 0 {
             format!("$5${}${}", self.salt, self.digest)
         } else {
-            format!("$5$rounds=${}${}${}", self.rounds, self.salt, self.digest)
+            format!("$5$rounds={}${}${}", self.rounds, self.salt, self.digest)
         }
     }
 }

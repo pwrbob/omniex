@@ -7,12 +7,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::str;
 
-use super::iscsi_chap::capture::{self, Protocol};
+use super::net::{self, Protocol};
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::Pop3Apop;
 use crate::{HashType, HashValue};
 
 const POP3_PORT: u16 = 110;
+const MAX_LINE: usize = 512;
 const MAX_STREAM: usize = 1024 * 1024;
 
 /// Extracts POP3 APOP exchanges from a packet capture.
@@ -28,6 +29,8 @@ struct Record {
 struct Connection {
     client: Vec<u8>,
     server: Vec<u8>,
+    /// Whether the greeting, the only line with the challenge, was read.
+    greeted: bool,
     challenge: Option<String>,
     records: Vec<Record>,
     apop_seen: bool,
@@ -37,6 +40,7 @@ struct Connection {
 #[derive(Default)]
 struct Parsed {
     connections: BTreeMap<(SocketAddr, SocketAddr), Connection>,
+    end: net::End,
 }
 
 fn hex_value(byte: u8) -> Option<u8> {
@@ -62,7 +66,9 @@ fn decode_digest(text: &str) -> Option<[u8; 16]> {
 fn challenge(text: &str) -> Option<String> {
     let start = text.find('<')?;
     let end = text[start..].find('>')? + start;
-    Some(text[start..=end].to_owned())
+    // A reply line has at most 512 bytes (RFC 1939, section 3), and a copy of
+    // the challenge goes into each login.
+    (end - start < MAX_LINE).then(|| text[start..=end].to_owned())
 }
 
 fn server_line(connection: &mut Connection, line: &[u8]) {
@@ -76,8 +82,9 @@ fn server_line(connection: &mut Connection, line: &[u8]) {
         return;
     }
     connection.pop3_seen = true;
-    if let Some(challenge) = challenge(line) {
-        connection.challenge = Some(challenge);
+    if !connection.greeted {
+        connection.greeted = true;
+        connection.challenge = challenge(line);
     }
 }
 
@@ -125,13 +132,13 @@ fn drain_lines(buffer: &mut Vec<u8>) -> Vec<Vec<u8>> {
 
 fn scan(artifact: &Artifact) -> Result<Parsed, ExtractError> {
     let source = artifact.primary();
-    if !capture::is_capture(source) {
+    if !net::is_capture(source) {
         return Err(ExtractError::Unsupported(
             "not a POP3 packet capture".to_owned(),
         ));
     }
     let mut parsed = Parsed::default();
-    capture::scan_datagrams(source, |datagram| {
+    let end = net::scan_datagrams(source, |datagram| {
         if datagram.protocol != Protocol::Tcp {
             return;
         }
@@ -144,6 +151,15 @@ fn scan(artifact: &Artifact) -> Result<Parsed, ExtractError> {
             return;
         };
         let connection = parsed.connections.entry((client, server)).or_default();
+        if datagram.restart {
+            if from_server {
+                connection.server.clear();
+                connection.greeted = false;
+                connection.challenge = None;
+            } else {
+                connection.client.clear();
+            }
+        }
         if from_server {
             connection.server.extend_from_slice(datagram.payload);
             for line in drain_lines(&mut connection.server) {
@@ -156,6 +172,7 @@ fn scan(artifact: &Artifact) -> Result<Parsed, ExtractError> {
             }
         }
     })?;
+    parsed.end = end;
     Ok(parsed)
 }
 
@@ -190,7 +207,7 @@ impl Extractor for Pop3ApopExtractor {
             {
                 Probe::maybe("POP3 traffic without an APOP exchange")
             }
-            Ok(_) => Probe::No,
+            Ok(parsed) => parsed.end.probe(),
             Err(ExtractError::Unsupported(_)) => Probe::No,
             Err(ExtractError::Invalid(reason)) => Probe::maybe(reason),
         }
@@ -199,9 +216,7 @@ impl Extractor for Pop3ApopExtractor {
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
         let parsed = scan(artifact)?;
         if is_empty(&parsed) {
-            return Err(ExtractError::Unsupported(
-                "no POP3 APOP challenge-response exchange".to_owned(),
-            ));
+            return Err(parsed.end.error("no POP3 APOP challenge-response exchange"));
         }
         let records: BTreeSet<Record> = parsed
             .connections

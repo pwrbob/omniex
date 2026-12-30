@@ -6,7 +6,7 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// MultiBit HD wallet hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "MultiBit HD (scrypt)", slug = "multibit-hd", hashcat = [22700])]
+#[hash(name = "MultiBit HD (scrypt)", slug = "multibit-hd", hashcat = [22700], john = ["multibit"])]
 pub struct MultibitHd {
     /// Format version, always `2`
     #[field(role = other, encoding = decimal)]

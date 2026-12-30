@@ -29,13 +29,45 @@ pub struct Blockchain {
     pub data: Vec<u8>,
 }
 
+impl Blockchain {
+    /// Shortest data hashcat loads, in bytes.
+    pub(crate) const HASHCAT_MIN_DATA: usize = 72;
+    /// Longest version 1 data hashcat loads, in bytes.
+    pub(crate) const HASHCAT_V1_MAX_DATA: usize = 32_768;
+    const HASHCAT_V2_MAX_DATA: usize = 499_999;
+    /// Longest data John loads, in bytes.
+    pub(crate) const JOHN_MAX_DATA: usize = 262_144;
+    /// Bytes of the data the tools use at most; whatever follows is ignored.
+    pub(crate) const READ_DATA: usize = 160;
+}
+
 pub fn blockchain_modes(value: &Blockchain) -> Vec<crate::Mode> {
-    let mut modes = if value.version == "v2" {
-        vec![crate::Mode::Hashcat(15200)]
-    } else {
-        vec![crate::Mode::Hashcat(12700), crate::Mode::Hashcat(34700)]
-    };
-    modes.extend(Blockchain::DESCRIPTOR.john_modes());
+    let length = value.data.len();
+    // Data that is not whole blocks was encrypted in OFB mode, which only
+    // hashcat 34700 tries.
+    let blocks = length.is_multiple_of(16);
+    let mut modes = Vec::new();
+    let v2 = value.version == "v2";
+    if v2 {
+        if blocks
+            && (Blockchain::HASHCAT_MIN_DATA..=Blockchain::HASHCAT_V2_MAX_DATA).contains(&length)
+            && (1..=999_999).contains(&value.iterations)
+            && value.length <= 999_999
+        {
+            modes.push(crate::Mode::Hashcat(15200));
+        }
+    } else if (Blockchain::HASHCAT_MIN_DATA..=Blockchain::HASHCAT_V1_MAX_DATA).contains(&length)
+        && value.iterations <= 999_999
+    {
+        if blocks {
+            modes.push(crate::Mode::Hashcat(12700));
+        }
+        modes.push(crate::Mode::Hashcat(34700));
+    }
+    let stated = if v2 { value.length } else { value.iterations };
+    if blocks && (32..=Blockchain::JOHN_MAX_DATA).contains(&length) && stated as usize == length {
+        modes.push(crate::Mode::John("Blockchain"));
+    }
     modes
 }
 

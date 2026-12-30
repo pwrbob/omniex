@@ -8,12 +8,22 @@ use crate::{HashType, HashValue};
 
 pub struct Lotus5Extractor;
 
+/// Start of every Notes ID file, as lotus85 checks it.
+const ID_HEADER: [u8; 8] = [0x01, 0x00, 0x01, 0x00, 0x2e, 0x01, 0x00, 0x00];
+
 fn parse(artifact: &Artifact) -> Result<Lotus5, ExtractError> {
     let source = artifact.primary();
     if source.len() < 0xD8 {
         return Err(ExtractError::Unsupported(
             "Lotus ID file is too short".to_owned(),
         ));
+    }
+    let mut header = [0; 8];
+    source
+        .read_exact_at(0, &mut header)
+        .map_err(|error| ExtractError::Invalid(format!("cannot read Lotus ID: {error}")))?;
+    if header != ID_HEADER {
+        return Err(ExtractError::Unsupported("not a Lotus ID file".to_owned()));
     }
     let mut size = [0; 2];
     source

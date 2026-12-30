@@ -25,13 +25,15 @@ def vmk_entry(protection, salt, nonce, data):
     return struct.pack("<HHHH", 8 + len(value), 0, 8, 0) + value
 
 
-BITLOCKER_GUID = bytes.fromhex("3b4da89280dd0e4d9e4eb1e3284eaed8")
+BITLOCKER_GUID = bytes.fromhex("3bd66749292ed84a8399f6a339e3d001")
 BLOCKS = (0x400, 0x1000, 0x1C00)
 
 
 def metadata_block(entries):
-    """An FVE metadata block: block header, metadata header, entries."""
-    size = 112 + len(entries)
+    """An FVE metadata block: 64-byte block header, 48-byte metadata header,
+    entries. The size covers the metadata header and the entries, as the
+    libbde documentation and bitlocker2hashcat.py have it."""
+    size = 48 + len(entries)
     block = b"-FVE-FS-" + struct.pack("<HH", 0, 2) + bytes(4)
     block += struct.pack("<QLL", 0x100000, 0, 16)
     block += struct.pack("<QQQQ", *BLOCKS, 0x2000)

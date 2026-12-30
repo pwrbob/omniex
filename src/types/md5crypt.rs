@@ -10,6 +10,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     slug = "md5crypt",
     hashcat = [500],
     john = ["md5crypt", "md5crypt-long"],
+    modes_fn = md5crypt_modes,
 )]
 pub struct Md5Crypt {
     /// Round count (default 0)
@@ -23,6 +24,13 @@ pub struct Md5Crypt {
     /// 22-character digest
     #[field(role = digest, encoding = ascii)]
     pub digest: String,
+}
+
+/// Only hashcat reads a round count.
+pub fn md5crypt_modes(value: &Md5Crypt) -> Vec<crate::Mode> {
+    let mut modes = Md5Crypt::DESCRIPTOR.all_modes.to_vec();
+    modes.retain(|mode| value.rounds == 0 || matches!(mode, crate::Mode::Hashcat(_)));
+    modes
 }
 
 impl Parse for Md5Crypt {
@@ -85,7 +93,7 @@ impl Render for Md5Crypt {
         if self.rounds == 0 {
             format!("$1${}${}", self.salt, self.digest)
         } else {
-            format!("$1$rounds=${}${}${}", self.rounds, self.salt, self.digest)
+            format!("$1$rounds={}${}${}", self.rounds, self.salt, self.digest)
         }
     }
 }

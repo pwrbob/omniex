@@ -1,4 +1,5 @@
-//! Domain Cached Credentials 2 records from SECURITY hive exports and dumps.
+//! `$DCC2$` lines of Domain Cached Credentials 2 in text dumps, such as those
+//! of secretsdump. A SECURITY hive itself is not read.
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::Dcc2;
@@ -6,36 +7,34 @@ use crate::{HashType, HashValue, Parse, ParseOptions};
 
 const PREFIX: &[u8] = b"$DCC2$";
 
-fn terminator(byte: u8) -> bool {
-    !byte.is_ascii_graphic()
-        || matches!(
-            byte,
-            b'"' | b'\'' | b',' | b';' | b':' | b')' | b']' | b'}' | b'>' | b'|'
-        )
+/// Longest record looked at: a round count, a name and the hash.
+const MAX_RECORD: usize = 512;
+const DIGEST: usize = 32;
+
+/// Cuts a record after the first `#` that 32 hex digits follow. The user name
+/// before it can hold spaces, quotes and any letters.
+fn record(text: &str) -> Option<&str> {
+    let line = text.split(['\n', '\r', '\0']).next()?;
+    line.match_indices('#').find_map(|(at, _)| {
+        let end = at + 1 + DIGEST;
+        let digest = line.get(at + 1..end)?;
+        let more = line.as_bytes().get(end).is_some_and(u8::is_ascii_hexdigit);
+        (digest.bytes().all(|byte| byte.is_ascii_hexdigit()) && !more).then(|| &line[..end])
+    })
 }
 
-fn take_ascii(data: &[u8], start: usize) -> Option<&str> {
-    let mut end = start;
-    while end < data.len() && !terminator(data[end]) {
-        end += 1;
-    }
-    std::str::from_utf8(&data[start..end])
-        .ok()
-        .filter(|record| !record.is_empty())
+fn take_ascii(data: &[u8], start: usize) -> Option<String> {
+    let end = data.len().min(start + MAX_RECORD);
+    record(&String::from_utf8_lossy(&data[start..end])).map(str::to_owned)
 }
 
 fn take_utf16(data: &[u8], start: usize) -> Option<String> {
-    let mut text = String::new();
-    let mut index = start;
-    while index + 1 < data.len() {
-        let low = data[index];
-        if data[index + 1] != 0 || terminator(low) {
-            break;
-        }
-        text.push(low as char);
-        index += 2;
-    }
-    (!text.is_empty()).then_some(text)
+    let end = data.len().min(start + 2 * MAX_RECORD);
+    let units: Vec<u16> = data[start..end]
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect();
+    record(&String::from_utf16_lossy(&units)).map(str::to_owned)
 }
 
 fn wide(prefix: &[u8]) -> Vec<u8> {
@@ -63,7 +62,7 @@ fn records(artifact: &Artifact) -> Result<Vec<String>, ExtractError> {
     while let Some(position) = find(&data[index..], PREFIX) {
         let start = index + position;
         if let Some(record) = take_ascii(&data, start) {
-            found.push(record.to_owned());
+            found.push(record);
         }
         index = start + PREFIX.len();
     }

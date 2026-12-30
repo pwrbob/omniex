@@ -97,10 +97,10 @@ fn pdf_probe_and_errors() {
     data.truncate(600);
     assert!(pdf.extract(&Artifact::from_bytes("short", data)).is_err());
 
-    let missing_id = b"%PDF-1.4\ntrailer<</Encrypt 1 0 R>>\n1 0 obj<</Filter /Standard /V 2 /Length 128 /R 3 /P -4 /O (a) /U (b)>>endobj\n%%EOF"
+    let truncated = b"%PDF-1.4\ntrailer<</Encrypt 1 0 R>>\n1 0 obj<</Filter /Standard /V 2 /Length 128 /R 3 /P -4 /O (a) /U (b)>>endobj\n%%EOF"
         .to_vec();
     assert!(matches!(
-        pdf.probe(&Artifact::from_bytes("missing-id", missing_id)),
+        pdf.probe(&Artifact::from_bytes("truncated", truncated)),
         Probe::Maybe(_)
     ));
 }
@@ -138,6 +138,30 @@ fn pst_extracts_every_checksum() {
 }
 
 #[test]
+fn pst_encryption_method_is_read_where_each_header_holds_it() {
+    let ansi = std::fs::read(fixture("pst", "checksum-compressible.pst")).unwrap();
+    let mut newer = ansi.clone();
+    newer[10] = 15;
+    let mut unicode = ansi.clone();
+    unicode[0x1cd] = 0;
+    unicode[0x201] = 1;
+    let versions = [23, 36].map(|version| {
+        let mut data = unicode.clone();
+        data[10] = version;
+        data
+    });
+    for data in [newer].into_iter().chain(versions) {
+        let hashes = extractor("pst")
+            .extract(&Artifact::from_bytes("mail.pst", data))
+            .unwrap();
+        assert_eq!(
+            rendered(hashes[0].as_ref(), Tool::John),
+            expected("pst", "checksum-compressible.hash")[0]
+        );
+    }
+}
+
+#[test]
 fn pst_probe_and_errors() {
     let pst = extractor("pst");
     assert!(matches!(
@@ -159,10 +183,10 @@ fn pst_probe_and_errors() {
     assert!(pst.extract(&artifact("pst", "no-password.pst")).is_err());
 
     let mut header = std::fs::read(fixture("pst", "no-password.pst")).unwrap();
-    header[200] = 2;
+    header[0x1cd] = 2;
     assert!(matches!(
         pst.probe(&Artifact::from_bytes("high", header)),
-        Probe::Maybe(_)
+        Probe::Unsupported(_)
     ));
 }
 
@@ -237,8 +261,12 @@ fn openssl_enc_detects_the_envelope_and_validates_parameters() {
     let openssl = extractor("openssl-enc");
     assert!(openssl.exact());
     assert!(matches!(
-        openssl.probe(&artifact("openssl-enc", "secret.enc")),
+        openssl.probe(&with_options(artifact("openssl-enc", "secret.enc"), OPENSSL_FIXTURE)),
         Probe::Yes(reason) if reason == "OpenSSL enc salted envelope"
+    ));
+    assert!(matches!(
+        openssl.probe(&artifact("openssl-enc", "secret.enc")),
+        Probe::Maybe(reason) if reason.contains("--opt cipher=")
     ));
     assert_eq!(
         openssl.probe(&Artifact::from_bytes("junk", b"not encrypted".to_vec())),
@@ -330,13 +358,13 @@ fn openssl_enc_detects_large_payloads_without_buffering() {
     file.set_len(8 * 1024 * 1024).unwrap();
     drop(file);
 
-    let artifact = Artifact::from_file(&path).unwrap();
+    let artifact = with_options(Artifact::from_file(&path).unwrap(), OPENSSL_FIXTURE);
     assert!(matches!(
         extract::select(extract::EXTRACTORS, &artifact),
         Selection::Unique(extractor) if extractor.slug() == "openssl-enc"
     ));
     let hashes = extractor("openssl-enc")
-        .extract(&with_options(artifact, OPENSSL_FIXTURE))
+        .extract(&artifact)
         .expect("extract");
     assert!(rendered(hashes[0].as_ref(), Tool::John).starts_with("$openssl$0$2$8$"));
 }
@@ -347,13 +375,13 @@ fn openssl_enc_refuses_non_aes_block_sizes() {
     let mut blob = b"Salted__".to_vec();
     blob.extend_from_slice(&[1; 8]);
     blob.extend_from_slice(&[2; 24]);
-    let artifact = Artifact::from_bytes("des.enc", blob);
+    let artifact = with_options(Artifact::from_bytes("des.enc", blob), OPENSSL_FIXTURE);
     assert!(matches!(
         openssl.probe(&artifact),
         Probe::Yes(reason) if reason == "OpenSSL enc salted envelope"
     ));
     let error = openssl
-        .extract(&with_options(artifact, OPENSSL_FIXTURE))
+        .extract(&artifact)
         .err()
         .expect("non-AES block size is refused");
     assert!(error.to_string().contains("AES block size"), "{error}");
@@ -421,7 +449,7 @@ fn auto_detection_and_all_respect_probe_confidence() {
         Selection::Unique(extractor) if extractor.slug() == "pdf"
     ));
 
-    let openssl = artifact("openssl-enc", "secret.enc");
+    let openssl = with_options(artifact("openssl-enc", "secret.enc"), OPENSSL_FIXTURE);
     assert!(matches!(
         extract::select(extract::EXTRACTORS, &openssl),
         Selection::Unique(extractor) if extractor.slug() == "openssl-enc"
@@ -459,7 +487,7 @@ fn auto_detection_and_all_respect_probe_confidence() {
     );
     assert!(matches!(
         extract::select(extract::EXTRACTORS, &artifact("pst", "no-password.pst")),
-        Selection::Unique(extractor) if extractor.slug() == "pst"
+        Selection::Unsupported(found) if found.reason.contains("without a password")
     ));
 }
 
@@ -518,7 +546,7 @@ fn android_backup_probe_and_errors() {
     unsupported[position + 4..position + 7].copy_from_slice(b"128");
     assert!(matches!(
         android.probe(&Artifact::from_bytes("unsupported", unsupported)),
-        Probe::Maybe(_)
+        Probe::Unsupported(reason) if reason.contains("AES-128")
     ));
     assert!(matches!(
         extract::select(extract::EXTRACTORS, &artifact("android-backup", "sample.ab")),

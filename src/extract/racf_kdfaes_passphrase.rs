@@ -9,6 +9,9 @@ use crate::{HashType, HashValue, Parse, ParseOptions};
 pub struct RacfKdfaesPassphraseExtractor;
 
 const PREFIX: &str = "$racf-kdfaes$*";
+/// Longer than any valid record, so that repeated prefixes without an end are
+/// not read to the end of the file each time.
+const MAX_RECORD: usize = 160;
 
 fn header(value: &str) -> Option<&str> {
     value.strip_prefix(PREFIX)?.split('*').nth(1)
@@ -27,31 +30,35 @@ fn parse(artifact: &Artifact) -> Result<Vec<RacfKdfaesPassphrase>, ExtractError>
 
     let opts = ParseOptions::default();
     let mut hashes = Vec::new();
-    let mut malformed = None;
+    let mut malformed = Vec::new();
     for (index, _) in text.match_indices(PREFIX) {
         let rest = &text[index..];
         let end = rest
-            .find(|character: char| {
-                character.is_whitespace() || matches!(character, '"' | '\'' | ',' | ';' | '<' | '>')
+            .char_indices()
+            .find(|(index, character)| {
+                *index >= MAX_RECORD
+                    || character.is_whitespace()
+                    || matches!(character, '"' | '\'' | ',' | ';' | '<' | '>')
             })
-            .unwrap_or(rest.len());
+            .map_or(rest.len(), |(index, _)| index);
         let candidate = &rest[..end];
         if let Ok(hash) = RacfKdfaesPassphrase::parse(candidate, &opts) {
             hashes.push(hash);
         } else if header(candidate).is_some_and(passphrase_header_shape) {
-            malformed = Some(candidate.to_owned());
+            malformed.push(format!(
+                "invalid RACF KDFAES passphrase record `{candidate}`"
+            ));
         }
     }
 
-    if let Some(record) = malformed {
-        return Err(ExtractError::Invalid(format!(
-            "invalid RACF KDFAES passphrase record `{record}`"
-        )));
-    }
     if hashes.is_empty() {
-        return Err(ExtractError::Unsupported(
-            "no RACF KDFAES passphrase record found".to_owned(),
-        ));
+        return Err(match malformed.into_iter().next() {
+            Some(reason) => ExtractError::Invalid(reason),
+            None => ExtractError::Unsupported("no RACF KDFAES passphrase record found".to_owned()),
+        });
+    }
+    for reason in malformed {
+        artifact.note_skipped(reason);
     }
     Ok(hashes)
 }

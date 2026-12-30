@@ -3,6 +3,8 @@
 //! A WIF key is decoded, its secp256k1 public key is derived, and the matching
 //! P2PKH address is emitted as the Bitcoin WIF hash value.
 
+use std::collections::HashSet;
+
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::BitcoinWif;
 use crate::{HashType, HashValue};
@@ -97,15 +99,29 @@ fn sub_mod(a: &U256, b: &U256) -> U256 {
 }
 
 fn mul_mod(a: &U256, b: &U256) -> U256 {
-    let mut result = [0; 4];
-    let mut addend = *a;
-    for index in 0..256 {
-        if (b[index / 64] >> (index % 64)) & 1 == 1 {
-            result = add_mod(&result, &addend);
+    let mut wide = [0u64; 8];
+    for (index, limb) in a.iter().enumerate() {
+        let mut carry = 0u128;
+        for (offset, other) in b.iter().enumerate() {
+            let sum =
+                u128::from(*limb) * u128::from(*other) + u128::from(wide[index + offset]) + carry;
+            wide[index + offset] = sum as u64;
+            carry = sum >> 64;
         }
-        addend = add_mod(&addend, &addend);
+        wide[index + 4] = carry as u64;
     }
-    result
+    let (low, high) = wide.split_at(4);
+    let mut result = [0; 4];
+    result.copy_from_slice(low);
+    // 2^256 is 0x1000003d1 modulo the prime, so the high half folds in twice.
+    let mut carry = 0u128;
+    for (limb, high) in result.iter_mut().zip(high) {
+        let sum = u128::from(*high) * u128::from(TWO_256_MOD_P[0]) + u128::from(*limb) + carry;
+        *limb = sum as u64;
+        carry = sum >> 64;
+    }
+    let fold = carry * u128::from(TWO_256_MOD_P[0]);
+    add_mod(&result, &[fold as u64, (fold >> 64) as u64, 0, 0])
 }
 
 fn inv_mod(value: &U256) -> U256 {
@@ -520,52 +536,38 @@ fn address(private: &[u8; 32], compressed: bool) -> String {
     base58_encode(&payload)
 }
 
-fn wif_key(text: &str) -> Option<(String, [u8; 32])> {
+/// The private key of a WIF text, and whether its public key is compressed.
+fn wif_key(text: &str) -> Option<([u8; 32], bool)> {
     let decoded = base58_decode(text)?;
-    if !matches!(decoded.len(), 37 | 38) {
-        return None;
-    }
-    let payload_len = decoded.len() - 4;
-    let (payload, checksum) = decoded.split_at(payload_len);
-    let expected = sha256(&sha256(payload));
-    if checksum != &expected[..4] || payload.first() != Some(&0x80) {
-        return None;
-    }
-    let compressed = match (payload.len(), payload.get(33)) {
-        (33, _) => false,
-        (34, Some(1)) => true,
+    let (payload, checksum) = decoded.split_last_chunk::<4>()?;
+    let (compressed, private) = match payload {
+        [0x80, private @ .., 1] if private.len() == 32 => (true, private),
+        [0x80, private @ ..] if private.len() == 32 => (false, private),
         _ => return None,
     };
-    let mut private = [0; 32];
-    private.copy_from_slice(payload.get(1..33)?);
-    Some((address(&private, compressed), private))
+    if *checksum != sha256(&sha256(payload))[..4] {
+        return None;
+    }
+    Some((private.try_into().ok()?, compressed))
 }
 
-fn candidates(data: &[u8]) -> Vec<String> {
-    let alphabet = base58_alphabet();
-    let mut values = Vec::new();
-    let mut index = 0;
-    while index < data.len() {
-        if alphabet.contains(&data[index]) {
-            let start = index;
-            while index < data.len() && alphabet.contains(&data[index]) {
-                index += 1;
-            }
-            if (51..=53).contains(&(index - start))
-                && let Ok(text) = std::str::from_utf8(&data[start..index])
-                && wif_key(text).is_some()
-                && !values.iter().any(|value| value == text)
-            {
-                values.push(text.to_owned());
-            }
-        } else {
-            index += 1;
+/// Every key of a text once, in the order in which they first appear.
+fn keys(data: &[u8]) -> Vec<([u8; 32], bool)> {
+    let mut seen = HashSet::new();
+    let mut keys = Vec::new();
+    for word in data.split(|byte| !base58_alphabet().contains(byte)) {
+        if (51..=53).contains(&word.len())
+            && let Ok(text) = str::from_utf8(word)
+            && let Some(key) = wif_key(text)
+            && seen.insert(key)
+        {
+            keys.push(key);
         }
     }
-    values
+    keys
 }
 
-fn parse(artifact: &Artifact) -> Result<Vec<BitcoinWif>, ExtractError> {
+fn read(artifact: &Artifact) -> Result<Vec<([u8; 32], bool)>, ExtractError> {
     let data = artifact.primary().read_all().map_err(|error| {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
     })?;
@@ -574,19 +576,13 @@ fn parse(artifact: &Artifact) -> Result<Vec<BitcoinWif>, ExtractError> {
             "WIF private key file is empty".to_owned(),
         ));
     }
-    let values = candidates(&data);
-    if values.is_empty() {
+    let keys = keys(&data);
+    if keys.is_empty() {
         return Err(ExtractError::Unsupported(
             "no valid WIF private key found".to_owned(),
         ));
     }
-    Ok(values
-        .into_iter()
-        .filter_map(|text| {
-            let (address, _) = wif_key(&text)?;
-            Some(BitcoinWif { address })
-        })
-        .collect())
+    Ok(keys)
 }
 
 impl Extractor for BitcoinWifExtractor {
@@ -595,16 +591,24 @@ impl Extractor for BitcoinWifExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match parse(artifact) {
-            Ok(values) if !values.is_empty() => Probe::yes("Base58Check WIF private key"),
+        match artifact
+            .text_prefix(super::TEXT_PROBE_PREFIX)
+            .map(|prefix| read(&prefix))
+        {
+            Ok(Ok(_)) => Probe::yes("Base58Check WIF private key"),
             _ => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(parse(artifact)?
+        Ok(read(artifact)?
             .into_iter()
-            .map(|value| Box::new(value) as Box<dyn HashValue>)
+            .map(|(private, compressed)| {
+                Box::new(BitcoinWif {
+                    address: address(&private, compressed),
+                    compressed: Some(compressed),
+                }) as Box<dyn HashValue>
+            })
             .collect())
     }
 }
@@ -671,9 +675,31 @@ mod tests {
             crate::format::hex(&decoded[1..33]),
             "2c2d44500325a1234252c608ce4b547d3f794ec6db134d900927d0a700d1728d"
         );
+        let (private, compressed) = wif_key(text).unwrap();
+        assert!(compressed);
         assert_eq!(
-            wif_key(text).unwrap().0,
+            address(&private, compressed),
             "1Jv6EonXm9x4Dw4QjEPAhGfmzFxTL7b3Zj"
         );
+    }
+
+    #[test]
+    fn many_keys_are_read_once_and_quickly() {
+        let mut words = Vec::new();
+        for number in 1..=100u8 {
+            let mut payload = vec![0x80];
+            payload.extend_from_slice(&[number; 32]);
+            payload.push(1);
+            let checksum = sha256(&sha256(&payload));
+            payload.extend_from_slice(&checksum[..4]);
+            words.push(base58_encode(&payload));
+        }
+        let text = [words.join("\n"), words.join(" ")].concat();
+        let start = std::time::Instant::now();
+        let artifact = Artifact::from_bytes("keys.txt", text.into_bytes());
+        let hashes = BitcoinWifExtractor.extract(&artifact).unwrap();
+        assert_eq!(hashes.len(), 100);
+        // Bit-by-bit multiplication took a debug build over 15 seconds.
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
     }
 }

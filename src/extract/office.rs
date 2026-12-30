@@ -3,6 +3,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use byteorder::{ByteOrder, LittleEndian};
+use memchr::memmem;
 use roxmltree::Node;
 
 use super::oldoffice::Cfb;
@@ -43,7 +44,7 @@ fn decode_base64(value: &str, name: &str) -> Result<Vec<u8>, ExtractError> {
 const PASSWORD_ENCRYPTOR: &str = "http://schemas.microsoft.com/office/2006/keyEncryptor/password";
 
 fn agile_hashes(xml: &str) -> Result<Vec<Office>, ExtractError> {
-    let document = roxmltree::Document::parse(xml)
+    let document = super::parse_xml(xml)
         .map_err(|error| ExtractError::Invalid(format!("invalid Office XML: {error}")))?;
     let mut hashes = Vec::new();
     for node in document.descendants().filter(|node| {
@@ -190,6 +191,86 @@ fn standard_hash(data: &[u8]) -> Result<Office, ExtractError> {
     })
 }
 
+/// Access databases and OneNote sections are no OLE files; from Office 2010 on
+/// they hold the same encryption XML.
+pub(super) const ACCESS_MAGIC: &[u8] = b"Standard ACE DB";
+/// `guidFileType` of a section, by [MS-ONESTORE] 2.3.1.
+const ONENOTE_MAGIC: &[u8] = &[
+    0xe4, 0x52, 0x5c, 0x7b, 0x8c, 0xd8, 0xa7, 0x4d, 0xae, 0xb1, 0x53, 0x78, 0xd0, 0x29, 0x96, 0xd3,
+];
+const XML_START: &[u8] = b"<?xml version=\"1.0\"";
+const XML_END: &[u8] = b"</encryption>";
+/// The XML is in the header of a database.
+const ACCESS_WINDOW: u64 = 80 * 1024;
+/// How far a scan step advances, and the longest XML it reads across a step.
+const SCAN_STEP: u64 = 1024 * 1024;
+const MAX_XML: u64 = 64 * 1024;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Application {
+    Access,
+    OneNote,
+}
+
+fn read(source: &dyn ReadAt, offset: u64, length: u64) -> Result<Vec<u8>, ExtractError> {
+    source
+        .read_vec(offset, length)
+        .map_err(|error| ExtractError::Invalid(format!("cannot read Office file: {error}")))
+}
+
+fn application(source: &dyn ReadAt) -> Result<Option<Application>, ExtractError> {
+    let data = read(source, 0, source.len().min(32))?;
+    Ok(
+        if data.get(4..4 + ACCESS_MAGIC.len()) == Some(ACCESS_MAGIC) {
+            Some(Application::Access)
+        } else if data.starts_with(ONENOTE_MAGIC) {
+            Some(Application::OneNote)
+        } else {
+            None
+        },
+    )
+}
+
+/// Reads every encryption XML that starts in the first `limit` bytes. A OneNote
+/// section refers to one from each encrypted object space, anywhere in the
+/// file ([MS-ONESTORE] 2.5.19).
+fn embedded(
+    source: &dyn ReadAt,
+    limit: u64,
+) -> Result<(Vec<Office>, Vec<ExtractError>), ExtractError> {
+    let limit = limit.min(source.len());
+    let mut hashes = Vec::new();
+    let mut errors = Vec::new();
+    let mut offset = 0;
+    while offset < limit {
+        let next = limit.min(offset + SCAN_STEP);
+        let end = (next + MAX_XML).min(source.len());
+        let data = read(source, offset, end - offset)?;
+        for start in memmem::find_iter(&data, XML_START) {
+            if offset + start as u64 >= next {
+                break;
+            }
+            let rest = &data[start..data.len().min(start + MAX_XML as usize)];
+            let Some(end) = memmem::find(rest, XML_END) else {
+                continue;
+            };
+            match agile_hashes(&String::from_utf8_lossy(&rest[..end + XML_END.len()])) {
+                Ok(found) => {
+                    for hash in found {
+                        if !hashes.contains(&hash) {
+                            hashes.push(hash);
+                        }
+                    }
+                }
+                Err(error) if errors.contains(&error) => {}
+                Err(error) => errors.push(error),
+            }
+        }
+        offset = next;
+    }
+    Ok((hashes, errors))
+}
+
 fn hashes(source: &dyn ReadAt) -> Result<Vec<Office>, ExtractError> {
     let mut magic = [0u8; 4];
     if source.read_exact_at(0, &mut magic).is_ok() && magic == *b"PK\x03\x04" {
@@ -238,6 +319,23 @@ impl Extractor for OfficeExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
+        let source = artifact.primary();
+        if let Ok(Some(application)) = application(source) {
+            let limit = match application {
+                Application::Access => ACCESS_WINDOW,
+                Application::OneNote => SCAN_STEP,
+            };
+            return match embedded(source, limit) {
+                Ok((hashes, _)) if !hashes.is_empty() => {
+                    Probe::yes("Access or OneNote file with agile encryption")
+                }
+                Ok((_, errors)) if !errors.is_empty() => Probe::maybe(errors[0].to_string()),
+                Ok(_) if application == Application::OneNote && source.len() > limit => {
+                    Probe::maybe("OneNote section larger than the part the probe reads")
+                }
+                _ => Probe::No,
+            };
+        }
         match Cfb::parse(artifact.primary()) {
             Ok(cfb) if cfb.has_stream("EncryptionInfo") => {
                 Probe::yes("OLE compound file with an EncryptionInfo stream")
@@ -248,7 +346,31 @@ impl Extractor for OfficeExtractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let hashes = hashes(artifact.primary())?;
+        let source = artifact.primary();
+        let hashes = match application(source)? {
+            Some(application) => {
+                let (limit, none) = match application {
+                    Application::Access => (
+                        ACCESS_WINDOW,
+                        "Access database without agile encryption; `oldoffice` reads the RC4 \
+                         encryption of Access 2007",
+                    ),
+                    Application::OneNote => (u64::MAX, "OneNote section without agile encryption"),
+                };
+                let (hashes, errors) = embedded(source, limit)?;
+                if hashes.is_empty() {
+                    return Err(errors
+                        .into_iter()
+                        .next()
+                        .unwrap_or_else(|| ExtractError::Unsupported(none.to_owned())));
+                }
+                for error in errors {
+                    artifact.note_skipped(format!("an encryption header: {error}"));
+                }
+                hashes
+            }
+            None => hashes(source)?,
+        };
         Ok(hashes
             .into_iter()
             .map(|hash| Box::new(hash) as Box<dyn HashValue>)
@@ -258,7 +380,7 @@ impl Extractor for OfficeExtractor {
 
 #[cfg(test)]
 mod tests {
-    use super::agile_hashes;
+    use super::*;
 
     #[test]
     fn certificate_encryptors_beside_a_password_are_skipped() {
@@ -284,6 +406,52 @@ mod tests {
         assert_eq!(hashes.len(), 1);
         assert_eq!(hashes[0].year, 2013);
         assert_eq!(hashes[0].spin_count, 100_000);
+
+        let office = |file: Vec<u8>| {
+            let artifact = Artifact::from_bytes("file", file);
+            let probe = OfficeExtractor.probe(&artifact);
+            (OfficeExtractor.extract(&artifact), probe, artifact)
+        };
+        let access = [
+            b"\0\x01\0\0Standard ACE DB\0",
+            &[0; 600][..],
+            xml.as_bytes(),
+        ]
+        .concat();
+        let (found, probe, _) = office(access);
+        assert_eq!(found.ok().unwrap().len(), 1);
+        assert!(matches!(probe, Probe::Yes(_)));
+
+        // Two object spaces with their own passwords and one repeated header.
+        let second = xml.replace("AAECAwQF", "BBECAwQF");
+        let far = vec![0; 3 << 20];
+        let section = [
+            ONENOTE_MAGIC,
+            &[0; 2000],
+            xml.as_bytes(),
+            &far,
+            second.as_bytes(),
+            xml.as_bytes(),
+        ]
+        .concat();
+        let (found, probe, _) = office(section);
+        assert_eq!(found.ok().unwrap().len(), 2);
+        assert!(matches!(probe, Probe::Yes(_)));
+
+        let late = [ONENOTE_MAGIC, &far, xml.as_bytes()].concat();
+        let (found, probe, _) = office(late);
+        assert_eq!(found.ok().unwrap().len(), 1);
+        assert!(matches!(probe, Probe::Maybe(_)));
+
+        let sha256 = xml.replace("SHA512", "SHA256");
+        let mixed = [ONENOTE_MAGIC, sha256.as_bytes(), xml.as_bytes()].concat();
+        let (found, _, artifact) = office(mixed);
+        assert_eq!(found.ok().unwrap().len(), 1);
+        assert_eq!(artifact.take_skipped().len(), 1);
+
+        let (found, probe, _) = office(b"\0\x01\0\0Standard ACE DB\0".to_vec());
+        assert!(found.is_err());
+        assert_eq!(probe, Probe::No);
 
         let certificate_only = xml.replace(
             r#"<keyEncryptor uri="http://schemas.microsoft.com/office/2006/keyEncryptor/password">"#,

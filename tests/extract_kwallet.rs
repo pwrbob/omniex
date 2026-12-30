@@ -36,10 +36,10 @@ fn kwallet_probe_requires_the_magic_and_legacy_layout() {
 
     let mut modern = std::fs::read(fixture("legacy.kwl")).unwrap();
     modern[13] = 1;
-    assert_eq!(
+    assert!(matches!(
         extractor.probe(&Artifact::from_bytes("modern", modern)),
-        Probe::No
-    );
+        Probe::Maybe(reason) if reason.contains(".salt")
+    ));
 }
 
 #[test]

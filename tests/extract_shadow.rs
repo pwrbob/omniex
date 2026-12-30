@@ -85,3 +85,43 @@ fn shadow_extractors_ignore_locked_and_unrelated_entries() {
         assert!(extractor.extract(&input).is_err(), "{slug}");
     }
 }
+
+const CRYPT: &str = "$1$salt$aaaaaaaaaaaaaaaaaaaaaa";
+
+fn count(slug: &str, data: &[u8]) -> usize {
+    let artifact = Artifact::from_bytes("passwd", data.to_vec());
+    extract::by_slug(slug)
+        .unwrap()
+        .extract(&artifact)
+        .map_or(0, |values| values.len())
+}
+
+#[test]
+fn hashes_of_locked_accounts_are_extracted() {
+    let lines = format!(
+        "a:!{CRYPT}:1:0:99999:7:::\nb:!!{CRYPT}:1:0:99999:7:::\nc:*LOCKED*{CRYPT}:1:0::0:0::/:\n"
+    );
+    assert_eq!(count("md5crypt", lines.as_bytes()), 3);
+}
+
+#[test]
+fn only_the_hash_field_must_be_text() {
+    let line = [b"bob:", CRYPT.as_bytes(), b":1:1:Bob M\xfcller:/:/bin/sh\n"].concat();
+    assert_eq!(count("md5crypt", &line), 1);
+}
+
+#[test]
+fn a_word_is_no_certain_password_hash() {
+    let probe = |text: &str| {
+        let artifact = Artifact::from_bytes("text", text.as_bytes().to_vec());
+        extract::by_slug("descrypt").unwrap().probe(&artifact)
+    };
+    assert!(matches!(probe("understanding\n"), Probe::Maybe(_)));
+    assert!(matches!(probe("note: understanding\n"), Probe::Maybe(_)));
+    for entry in [
+        "user:XXGGkY0.abcde:1000:1000:Name:/home/user:/bin/sh\n",
+        "user:XXGGkY0.abcde:18000:0:99999:7:::\n",
+    ] {
+        assert!(matches!(probe(entry), Probe::Yes(_)), "{entry}");
+    }
+}

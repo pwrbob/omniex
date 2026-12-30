@@ -226,10 +226,13 @@ fn parts_from_artifact(
     let mut rest = text.as_ref();
     while let Some(offset) = rest.find(BEGIN) {
         let block = &rest[offset..];
-        let end = block
-            .find(END)
-            .map(|end| end + END.len())
-            .ok_or_else(|| ExtractError::Invalid("unterminated PEM armor".to_owned()))?;
+        let Some(end) = block.find(END).map(|end| end + END.len()) else {
+            if parts.is_empty() {
+                return Err(ExtractError::Invalid("unterminated PEM armor".to_owned()));
+            }
+            skipped.push("unterminated PEM armor".to_owned());
+            break;
+        };
         match parse_encrypted_private_key(&decode_armor(&block[..end])?) {
             Ok(key) => parts.push(key),
             Err(ExtractError::Unsupported(reason)) => skipped.push(reason),
@@ -248,6 +251,14 @@ fn parts_from_artifact(
     Ok((parts, skipped))
 }
 
+/// Whether the armor of an encrypted PKCS#8 key starts the artifact.
+fn is_pem(artifact: &Artifact) -> bool {
+    artifact
+        .primary()
+        .read_vec(0, BEGIN.len() as u64)
+        .is_ok_and(|start| start == BEGIN.as_bytes())
+}
+
 pub struct PemPrivateKeyExtractor;
 
 impl Extractor for PemPrivateKeyExtractor {
@@ -258,6 +269,9 @@ impl Extractor for PemPrivateKeyExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parts_from_artifact(artifact) {
             Ok(_) => Probe::yes("encrypted PKCS#8 private key"),
+            Err(ExtractError::Unsupported(reason)) if is_pem(artifact) => {
+                Probe::unsupported(reason)
+            }
             Err(_) => Probe::No,
         }
     }

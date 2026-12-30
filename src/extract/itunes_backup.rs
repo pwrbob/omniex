@@ -2,7 +2,10 @@
 
 use byteorder::{BigEndian, ByteOrder};
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt};
+use super::plist::{self, Value};
+use super::{
+    Artifact, ExtractError, Extracted, Extractor, MemorySource, Probe, ReadAt, budget_exceeded,
+};
 use crate::types::ItunesBackup;
 use crate::{HashType, HashValue};
 
@@ -12,7 +15,14 @@ const TAG_SALT: &[u8] = b"SALT";
 const TAG_ITER: &[u8] = b"ITER";
 const TAG_WPKY: &[u8] = b"WPKY";
 const TAG_DPIC: &[u8] = b"DPIC";
-const PROBE_WINDOW: u64 = 1 << 20;
+/// Two windows and the records found in them fit the probe budget.
+const PROBE_WINDOW: u64 = 900 * 1024;
+/// Largest property list read whole.
+const MAX_MANIFEST: u64 = 64 * 1024 * 1024;
+/// Bytes before `SALT` that hold the keybag's header records.
+const HEADER_WINDOW: u64 = 256;
+/// `TYPE` of a backup keybag; 0 is a system and 2 an escrow keybag.
+const BACKUP_KEYBAG: u32 = 1;
 const TAG_DPSL: &[u8] = b"DPSL";
 const PLIST_MAGIC: &[u8] = b"bplist00";
 const SCAN_CHUNK: usize = 64 * 1024;
@@ -158,9 +168,133 @@ fn salt_tag(source: &dyn ReadAt, offset: u64) -> Result<bool, ExtractError> {
     Ok(header.len() == 8 && BigEndian::read_u32(&header[4..]) == 20)
 }
 
+/// The keybag's `TYPE`, read from its header records before `SALT`.
+fn keybag_type(source: &dyn ReadAt, salt: u64) -> Result<Option<u32>, ExtractError> {
+    let from = salt.saturating_sub(HEADER_WINDOW);
+    let data = read_prefix(source, from, usize::try_from(salt - from).unwrap_or(0))?;
+    let Some(start) = data.windows(4).rposition(|window| window == b"VERS") else {
+        return Ok(None);
+    };
+    let mut records = &data[start..];
+    while let Some((header, rest)) = records.split_first_chunk::<8>() {
+        let length = usize::try_from(BigEndian::read_u32(&header[4..])).unwrap_or(usize::MAX);
+        let Some(value) = rest.get(..length) else {
+            break;
+        };
+        if &header[..4] == b"TYPE" && length == 4 {
+            return Ok(Some(BigEndian::read_u32(value)));
+        }
+        records = &rest[length..];
+    }
+    Ok(None)
+}
+
+const UNENCRYPTED: &str =
+    "the iOS backup is not encrypted, so its keybag does not depend on a password";
+
+/// Whether the manifest says that the backup has no password.
+fn unencrypted(manifest: &Value) -> bool {
+    manifest.get("IsEncrypted").and_then(Value::as_bool) == Some(false)
+}
+
+/// Reads the keybag whose `SALT` is at `offset`. `None` is a keybag of another
+/// kind, whose keys do not depend on a backup password.
+fn backup_record(source: &dyn ReadAt, offset: u64) -> Result<Option<ItunesBackup>, ExtractError> {
+    if keybag_type(source, offset)?.is_some_and(|kind| kind != BACKUP_KEYBAG) {
+        return Ok(None);
+    }
+    parse_record(source, offset).map(Some)
+}
+
+/// The keybags of a manifest in XML form, which holds them as base64.
+fn xml_records(data: &[u8]) -> Result<Vec<ItunesBackup>, ExtractError> {
+    let manifest = plist::parse(data)?;
+    if unencrypted(&manifest) {
+        return Err(ExtractError::Unsupported(UNENCRYPTED.to_owned()));
+    }
+    let keybag = manifest
+        .get("BackupKeyBag")
+        .and_then(Value::as_data)
+        .ok_or_else(|| ExtractError::Unsupported("not an iTunes backup".to_owned()))?;
+    let source = MemorySource::new(keybag.to_vec());
+    let mut records = Vec::new();
+    for offset in offsets(&source)? {
+        if salt_tag(&source, offset)? {
+            records.extend(backup_record(&source, offset)?);
+        }
+    }
+    if records.is_empty() {
+        return Err(no_record());
+    }
+    Ok(records)
+}
+
+fn no_record() -> ExtractError {
+    ExtractError::Unsupported("no iTunes backup keybag record".to_owned())
+}
+
+/// Reads a manifest small enough to hold, in one of the property list forms.
+fn manifest(source: &dyn ReadAt) -> Option<Vec<u8>> {
+    let start = read_prefix(source, 0, 1024).ok()?;
+    if !plist::is_plist(&start) || source.len() > MAX_MANIFEST {
+        return None;
+    }
+    source.read_all().ok()
+}
+
 fn has_plist_magic(source: &dyn ReadAt) -> bool {
     let mut magic = [0; 8];
     source.read_exact_at(0, &mut magic).is_ok() && magic == PLIST_MAGIC
+}
+
+fn probe_ranges(length: u64) -> Vec<(u64, u64)> {
+    if length <= 2 * PROBE_WINDOW {
+        vec![(0, length)]
+    } else {
+        vec![(0, PROBE_WINDOW), (length - PROBE_WINDOW, length)]
+    }
+}
+
+fn probe(source: &dyn ReadAt) -> Result<Probe, ExtractError> {
+    if plist::is_xml(&read_prefix(source, 0, 1024)?) {
+        let Some(data) = manifest(source) else {
+            return Ok(Probe::No);
+        };
+        return Ok(match xml_records(&data) {
+            Ok(_) => Probe::yes("iTunes backup XML plist keybag"),
+            Err(ExtractError::Unsupported(reason)) if reason == UNENCRYPTED => {
+                Probe::unsupported(reason)
+            }
+            Err(_) => Probe::No,
+        });
+    }
+    let mut found = Vec::new();
+    for (from, end) in probe_ranges(source.len()) {
+        found.append(&mut offsets_range(source, from, end)?);
+    }
+    let mut tagged = false;
+    let mut readable = false;
+    for offset in found {
+        if !salt_tag(source, offset)?
+            || keybag_type(source, offset)?.is_some_and(|kind| kind != BACKUP_KEYBAG)
+        {
+            continue;
+        }
+        tagged = true;
+        if parse_record(source, offset).is_ok() {
+            readable = true;
+            break;
+        }
+    }
+    Ok(if !tagged {
+        Probe::No
+    } else if !has_plist_magic(source) {
+        Probe::maybe("iTunes backup keybag records are present without a bplist header")
+    } else if readable {
+        Probe::yes("iTunes backup binary plist keybag")
+    } else {
+        Probe::No
+    })
 }
 
 impl Extractor for ItunesBackupExtractor {
@@ -170,52 +304,60 @@ impl Extractor for ItunesBackupExtractor {
 
     fn probe(&self, artifact: &Artifact) -> Probe {
         let source = artifact.primary();
-        let mut found = Vec::new();
-        for (from, end) in [
-            (0, source.len().min(PROBE_WINDOW)),
-            (source.len().saturating_sub(PROBE_WINDOW), source.len()),
-        ] {
-            let Ok(mut offsets) = offsets_range(source, from, end) else {
-                return Probe::No;
-            };
-            found.append(&mut offsets);
-        }
-        found.sort_unstable();
-        found.dedup();
-        if found.is_empty() {
-            return Probe::No;
-        }
-        if !has_plist_magic(source) {
-            return Probe::maybe(
-                "iTunes backup keybag records are present without a bplist header",
-            );
-        }
-        for offset in &found {
-            if parse_record(source, *offset).is_ok() {
-                return Probe::yes("iTunes backup binary plist keybag");
+        let result = match probe(source) {
+            Ok(result) => result,
+            Err(error) if budget_exceeded(&error) && has_plist_magic(source) => {
+                Probe::maybe("the iOS keybag lies beyond the part the probe reads")
             }
+            Err(_) => Probe::No,
+        };
+        // The flag needs a second look at the file, so it is checked last and
+        // left to the extraction when the file is too large to read twice.
+        if matches!(result, Probe::Yes(_))
+            && source.len() <= PROBE_WINDOW / 2
+            && manifest(source)
+                .and_then(|data| plist::parse(&data).ok())
+                .is_some_and(|manifest| unencrypted(&manifest))
+        {
+            return Probe::unsupported(UNENCRYPTED);
         }
-        Probe::No
+        result
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
         let source = artifact.primary();
+        if let Some(data) = manifest(source) {
+            if plist::is_xml(&data) {
+                return Ok(xml_records(&data)?
+                    .into_iter()
+                    .map(|value| Box::new(value) as Box<dyn HashValue>)
+                    .collect());
+            }
+            if plist::parse(&data).is_ok_and(|manifest| unencrypted(&manifest)) {
+                return Err(ExtractError::Unsupported(UNENCRYPTED.to_owned()));
+            }
+        }
         let found = offsets(source)?;
         if found.is_empty() {
             return Err(ExtractError::Unsupported("not an iTunes backup".to_owned()));
         }
-        let mut hashes = Vec::with_capacity(found.len());
+        let mut hashes = Vec::new();
+        let mut errors = Vec::new();
         for offset in found {
             if !salt_tag(source, offset)? {
                 continue;
             }
-            let value = parse_record(source, offset)?;
-            hashes.push(Box::new(value) as Box<dyn HashValue>);
+            match backup_record(source, offset) {
+                Ok(Some(value)) => hashes.push(Box::new(value) as Box<dyn HashValue>),
+                Ok(None) => {}
+                Err(error) => errors.push(error),
+            }
         }
         if hashes.is_empty() {
-            return Err(ExtractError::Unsupported(
-                "no iTunes backup keybag record".to_owned(),
-            ));
+            return Err(errors.into_iter().next().unwrap_or_else(no_record));
+        }
+        for error in errors {
+            artifact.note_skipped(format!("an iOS backup keybag: {error}"));
         }
         Ok(hashes)
     }

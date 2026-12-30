@@ -9,6 +9,7 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
     name = "iSCSI CHAP",
     slug = "iscsi-chap",
     hashcat = [4800],
+    modes_fn = iscsi_chap_modes,
 )]
 pub struct IscsiChap {
     /// 16-byte MD5 digest
@@ -22,6 +23,14 @@ pub struct IscsiChap {
     /// CHAP identifier bytes
     #[field(role = other, encoding = hex)]
     pub chap_id: Vec<u8>,
+}
+
+/// hashcat reads a 16-byte challenge and a one-byte identifier.
+pub fn iscsi_chap_modes(value: &IscsiChap) -> Vec<crate::Mode> {
+    if value.challenge.len() != 16 || value.chap_id.len() != 1 {
+        return Vec::new();
+    }
+    IscsiChap::DESCRIPTOR.all_modes.to_vec()
 }
 
 impl Parse for IscsiChap {

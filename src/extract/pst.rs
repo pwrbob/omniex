@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, budget_exceeded};
 use crate::types::Pst;
 use crate::{HashType, HashValue};
 
@@ -11,6 +11,10 @@ pub struct PstExtractor;
 const SIGNATURE: &[u8] = b"!BDN";
 const HEADER_SIZE: usize = 564;
 const PASSWORD_PROPERTY: &[u8] = &[0xff, 0x67, 0x03, 0x00];
+
+/// Offset of `bCryptMethod` in the two header forms, by [MS-PST] 2.2.2.6.
+const ANSI_METHOD: usize = 0x1cd;
+const UNICODE_METHOD: usize = 0x201;
 
 const ENCRYPTION_NONE: u8 = 0;
 const ENCRYPTION_COMPRESSIBLE: u8 = 1;
@@ -57,15 +61,19 @@ fn header(data: &[u8]) -> Result<Header, ExtractError> {
     }
     let version = u16::from_le_bytes([data[10], data[11]]);
     let is_64_bit = match version {
-        0x000e => false,
-        0x0015 | 0x0017 => true,
+        14 | 15 => false,
+        21 | 23.. => true,
         other => {
             return Err(ExtractError::Unsupported(format!(
                 "unsupported PST data version 0x{other:04x}"
             )));
         }
     };
-    let encryption = if is_64_bit { data[538] } else { data[200] };
+    let encryption = data[if is_64_bit {
+        UNICODE_METHOD
+    } else {
+        ANSI_METHOD
+    }];
     if !matches!(
         encryption,
         ENCRYPTION_NONE | ENCRYPTION_COMPRESSIBLE | ENCRYPTION_HIGH
@@ -156,9 +164,15 @@ impl Extractor for PstExtractor {
         }
         match read_header(artifact.primary()) {
             Ok(header) if header.encryption == ENCRYPTION_HIGH => {
-                Probe::maybe("PST high encryption requires a per-block key")
+                Probe::unsupported("PST high encryption requires a per-block key")
             }
             Ok(header) => {
+                match parse(artifact) {
+                    Err(error) if !budget_exceeded(&error) => {
+                        return Probe::unsupported("PST message store without a password");
+                    }
+                    _ => {}
+                }
                 let kind = if header.is_64_bit { "64-bit" } else { "32-bit" };
                 Probe::yes(format!("PST message store header ({kind})"))
             }

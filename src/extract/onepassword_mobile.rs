@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe};
 use crate::types::OnepasswordMobile;
 use crate::{HashType, HashValue};
 
@@ -134,7 +134,18 @@ fn parse(artifact: &Artifact) -> Result<Vec<OnepasswordMobile>, ExtractError> {
             "1Password account list is empty".to_owned(),
         ));
     }
-    list.iter().map(account).collect()
+    let mut values = Vec::new();
+    let mut left_out = LeftOut::default();
+    for entry in list {
+        match account(entry) {
+            Ok(value) => values.push(value),
+            Err(error) => {
+                left_out.add(format!("1Password accounts that cannot be used: {error}"));
+            }
+        }
+    }
+    left_out.report(artifact, !values.is_empty())?;
+    Ok(values)
 }
 
 impl Extractor for OnepasswordMobileExtractor {

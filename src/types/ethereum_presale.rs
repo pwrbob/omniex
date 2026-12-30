@@ -1,7 +1,7 @@
 //! Ethereum pre-sale wallet, rendered as `$ethereum$w*<seed>*<address>*<mac>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Mode, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Ethereum pre-sale wallets.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -9,7 +9,8 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
     name = "Ethereum Pre-Sale Wallet, PBKDF2-HMAC-SHA256",
     slug = "ethereum-presale",
     hashcat = [16300],
-    john = ["ethereum-presale-opencl"],
+    john = ["ethereum", "ethereum-presale-opencl"],
+    modes_fn = ethereum_presale_modes,
 )]
 pub struct EthereumPresale {
     /// Encrypted seed
@@ -23,6 +24,20 @@ pub struct EthereumPresale {
     /// 16-byte MAC
     #[field(role = digest, encoding = hex)]
     pub mac: [u8; 16],
+}
+
+fn ethereum_presale_modes(value: &EthereumPresale) -> Vec<Mode> {
+    let mut modes = Vec::new();
+    if (32..=624).contains(&value.encrypted_seed.len()) {
+        modes.push(Mode::Hashcat(16300));
+    }
+    if (17..2048).contains(&value.encrypted_seed.len()) {
+        modes.push(Mode::John("ethereum"));
+    }
+    if (17..1024).contains(&value.encrypted_seed.len()) {
+        modes.push(Mode::John("ethereum-presale-opencl"));
+    }
+    modes
 }
 
 impl Parse for EthereumPresale {

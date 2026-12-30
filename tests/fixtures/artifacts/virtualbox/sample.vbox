@@ -1,3 +1,17 @@
 <?xml version="1.0"?>
-<VirtualBox><Machine><Property name="CRYPT/KeyId" value="fixture"/>
-<Property name="CRYPT/KeyStore" value="U0NORQABQUVTLVhUUzI1Ni1QTEFJTjY0AAAAAAAAAAAAAAAAAABQQktERjItU0hBMjU2AAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHxAAAAAgISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+PyBOAABAQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eXxAnAABAAAAAAAMGCQwPEhUYGx4hJCcqLTAzNjk8P0JFSEtOUVRXWl1gY2ZpbG9ydXh7foGEh4qNkJOWmZyfoqWoq66xtLe6vQ=="/></Machine></VirtualBox>
+<VirtualBox xmlns="http://www.virtualbox.org/" version="1.16-linux">
+  <Machine uuid="{00000000-0000-4000-8000-000000000001}" name="fixture">
+    <MediaRegistry>
+      <HardDisks>
+        <HardDisk uuid="{00000000-0000-4000-8000-000000000000}" location="disk0.vdi" format="VDI" type="Normal">
+          <Property name="CRYPT/KeyId" value="fixture0"/>
+          <Property name="CRYPT/KeyStore" value="U0NORQABQUVTLVhUUzI1Ni1QTEFJTjY0AAAAAAAAAAAAAAAAAABQQktERjItU0hB&#13;&#10;MjU2AAAAAAAAAAAAAAAAAAAAAAAAAEAAAAB6xfStYoZAboSvMf02iBz1WNN1rikI&#13;&#10;Wwjm9l6/0VN2ykAAAAADQPE3E2rVT1n0sk7wvzUkDhQN/Va7wZznCu5ldfCqv9AH&#13;&#10;AABwn23xI/HMsSbqHz5WW+t405yv3Jjg2qLkLMQ87xH3htAHAABAAAAACifhePR6&#13;&#10;CwWnUtbpF7ie9CBcaudnBcNIWDkPivps8DpF2Y+rU7dtjRxoUH54EGM9tLg1AaJJ&#13;&#10;a35EPsy1PbyEcw=="/>
+        </HardDisk>
+        <HardDisk uuid="{00000001-0000-4000-8000-000000000000}" location="disk1.vdi" format="VDI" type="Normal">
+          <Property name="CRYPT/KeyId" value="fixture1"/>
+          <Property name="CRYPT/KeyStore" value="U0NORQABQUVTLVhUUzEyOC1QTEFJTjY0AAAAAAAAAAAAAAAAAABQQktERjItU0hB&#13;&#10;MjU2AAAAAAAAAAAAAAAAAAAAAAAAACAAAAAwL0xPWMDe6Wdt/a862p49fsS1v8fm&#13;&#10;VlyUH07HM3No1CAAAADvVghYtMBovY2ZTN8Dj1HLG59ZM11yy4dOeaE8W2qoStAH&#13;&#10;AADT/SuydzTyWRiscmcXsZIJElNEHEvHGoFNCmSD5zMl6tAHAAAgAAAAef8AD3Y4&#13;&#10;05sNAq0I387eh0AIfjNOmAIkZaOAvfeP/xMAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&#13;&#10;AAAAAAAAAAAAAA=="/>
+        </HardDisk>
+      </HardDisks>
+    </MediaRegistry>
+  </Machine>
+</VirtualBox>

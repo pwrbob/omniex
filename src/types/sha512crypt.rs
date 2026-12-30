@@ -82,7 +82,7 @@ impl Render for Sha512Crypt {
         if self.rounds == 0 {
             format!("$6${}${}", self.salt, self.digest)
         } else {
-            format!("$6$rounds=${}${}${}", self.rounds, self.salt, self.digest)
+            format!("$6$rounds={}${}${}", self.rounds, self.salt, self.digest)
         }
     }
 }

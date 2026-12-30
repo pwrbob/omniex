@@ -83,6 +83,7 @@ fn ospf(length: usize) -> Vec<u8> {
     data[0] = 2;
     data[2..4].copy_from_slice(&u16::try_from(length).unwrap().to_be_bytes());
     data[14..16].copy_from_slice(&[0, 2]);
+    data[19] = 16;
     send(OSPF, &data)
 }
 
@@ -263,6 +264,14 @@ fn pem_keys_the_tools_cannot_read_do_not_hide_others() {
     assert!(unsupported("pem-private-key", &only).contains("HMAC-SHA256"));
 }
 
+fn crc32(data: &[u8]) -> u32 {
+    !data.iter().fold(!0, |crc, byte| {
+        (0..8).fold(crc ^ u32::from(*byte), |crc, _| {
+            (crc >> 1) ^ (0xedb8_8320 * (crc & 1))
+        })
+    })
+}
+
 /// A 7-Zip archive whose packed stream reads as zeros, without storing it.
 struct SparseArchive {
     start: Vec<u8>,
@@ -294,6 +303,8 @@ impl SparseArchive {
         start.extend(packed.to_le_bytes());
         start.extend((header.len() as u64).to_le_bytes());
         start.extend([0; 4]);
+        let checksum = crc32(&start[12..]).to_le_bytes();
+        start[8..12].copy_from_slice(&checksum);
         Self {
             start,
             packed,
@@ -340,7 +351,7 @@ fn sevenzip_padding_of_folders_over_4_gib_is_exact() {
     }
 
     let artifact = Artifact::new("large.7z", SparseArchive::new(5 * gib, 5 * gib));
-    assert!(unsupported("sevenzip", &artifact).contains("over 4 GiB"));
+    assert!(unsupported("sevenzip", &artifact).contains("too much data"));
 }
 
 #[test]

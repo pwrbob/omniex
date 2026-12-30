@@ -497,7 +497,7 @@ fn show_lists_extractor_options() {
         .iter()
         .map(|option| option["name"].as_str().unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(names, ["checksum-only", "full-data"]);
+    assert_eq!(names, ["checksum-only", "full-data", "entry"]);
 
     let human = omniex().args(["show", "bitlocker"]).output().unwrap();
     assert!(human.status.success());
@@ -583,6 +583,21 @@ fn pkzip_streamed_values_require_hash_output() {
         .unwrap();
     assert!(streamed.status.success());
 
+    let refused = omniex()
+        .arg("extract")
+        .arg(&path)
+        .arg("--type")
+        .arg("pkzip")
+        .args(["--opt", "full-data", "--tool", "hashcat"])
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    assert!(refused.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&refused.stderr)
+            .contains("no compatible hashcat mode for this value")
+    );
+
     let extractor = extract::by_slug("pkzip").expect("PKZIP extractor");
     let hashes = extractor
         .extract(&with_options(
@@ -590,7 +605,12 @@ fn pkzip_streamed_values_require_hash_output() {
             &["full-data"],
         ))
         .expect("extract");
-    let expected = hashes[0].render(&RenderOptions::default()).expect("render");
+    let expected = hashes[0]
+        .render(&RenderOptions {
+            tool: omniex::Tool::John,
+            ..RenderOptions::default()
+        })
+        .expect("render");
     assert_eq!(
         String::from_utf8(streamed.stdout).unwrap().trim_end(),
         expected

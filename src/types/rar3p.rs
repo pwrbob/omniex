@@ -66,8 +66,9 @@ impl Parse for Rar3p {
     }
 }
 
-/// Largest packed and unpacked sizes hashcat 23700 and 23800 take.
-const HASHCAT_PACK_MAX: u32 = 327_680;
+/// Largest packed and unpacked sizes hashcat 23700 and 23800 take. The
+/// modules allow 327,680 packed bytes but read only 655,056 hex digits.
+const HASHCAT_PACK_MAX: u32 = 327_520;
 const HASHCAT_UNPACK_MAX: u32 = 655_360;
 const STORED: u8 = 0x30;
 

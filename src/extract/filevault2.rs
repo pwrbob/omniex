@@ -1,15 +1,16 @@
 //! FileVault 2 CoreStorage volume extraction.
 
+use std::collections::HashSet;
 use std::io;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use byteorder::{ByteOrder, LittleEndian};
-use roxmltree::Document;
 
-use omniex::extract::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt};
-use omniex::types::FileVault2;
-use omniex::{HashType, HashValue};
+use super::partitions::partition_offsets;
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, found_or};
+use crate::types::FileVault2;
+use crate::{HashType, HashValue};
 
 pub struct FileVault2Extractor;
 
@@ -73,7 +74,7 @@ fn inverse_sbox(forward: &[u8; 256]) -> [u8; 256] {
     table
 }
 
-struct Aes {
+pub(super) struct Aes {
     keys: Vec<[u8; 16]>,
     rounds: usize,
     forward: [u8; 256],
@@ -81,7 +82,7 @@ struct Aes {
 }
 
 impl Aes {
-    fn new(key: &[u8]) -> Option<Self> {
+    pub(super) fn new(key: &[u8]) -> Option<Self> {
         if !matches!(key.len(), 16 | 32) {
             return None;
         }
@@ -204,7 +205,7 @@ impl Aes {
         self.add_round_key(block, self.rounds);
     }
 
-    fn decrypt_block(&self, block: &mut [u8; 16]) {
+    pub(super) fn decrypt_block(&self, block: &mut [u8; 16]) {
         self.add_round_key(block, self.rounds);
         for round in (1..self.rounds).rev() {
             Self::inverse_shift_rows(block);
@@ -222,14 +223,30 @@ impl Aes {
     }
 }
 
-fn xts_blocks(key: &[u8], tweak: [u8; 16], data: &mut [u8]) -> Result<(), ExtractError> {
-    let half = key.len() / 2;
-    let data_cipher = Aes::new(&key[..half])
-        .ok_or_else(|| ExtractError::Invalid("invalid AES data key length".to_owned()))?;
-    let tweak_cipher = Aes::new(&key[half..])
-        .ok_or_else(|| ExtractError::Invalid("invalid AES tweak key length".to_owned()))?;
+/// An AES-XTS key, expanded once for all units of a volume.
+struct Xts {
+    data: Aes,
+    tweak: Aes,
+}
+
+impl Xts {
+    fn new(key: &[u8]) -> Result<Self, ExtractError> {
+        let expand = |half: &[u8]| {
+            Aes::new(half).ok_or_else(|| {
+                ExtractError::Unsupported("unsupported AES-XTS key length".to_owned())
+            })
+        };
+        let (data, tweak) = key.split_at(key.len() / 2);
+        Ok(Self {
+            data: expand(data)?,
+            tweak: expand(tweak)?,
+        })
+    }
+}
+
+fn xts_blocks(key: &Xts, tweak: [u8; 16], data: &mut [u8]) -> Result<(), ExtractError> {
     let mut current = tweak;
-    tweak_cipher.encrypt_block(&mut current);
+    key.tweak.encrypt_block(&mut current);
     for chunk in data.chunks_mut(16) {
         let mut block: [u8; 16] = chunk
             .try_into()
@@ -237,7 +254,7 @@ fn xts_blocks(key: &[u8], tweak: [u8; 16], data: &mut [u8]) -> Result<(), Extrac
         for (byte, mask) in block.iter_mut().zip(current) {
             *byte ^= mask;
         }
-        data_cipher.decrypt_block(&mut block);
+        key.data.decrypt_block(&mut block);
         for (byte, mask) in block.iter_mut().zip(current) {
             *byte ^= mask;
         }
@@ -255,20 +272,6 @@ fn xts_blocks(key: &[u8], tweak: [u8; 16], data: &mut [u8]) -> Result<(), Extrac
     Ok(())
 }
 
-pub(super) fn xts_decrypt(key: &[u8], tweak: u128, data: &mut [u8]) -> Result<(), ExtractError> {
-    if !matches!(key.len(), 32 | 64) {
-        return Err(ExtractError::Unsupported(
-            "unsupported AES-XTS key length".to_owned(),
-        ));
-    }
-    if !data.len().is_multiple_of(16) {
-        return Err(ExtractError::Invalid(
-            "AES-XTS data is not block aligned".to_owned(),
-        ));
-    }
-    xts_blocks(key, tweak.to_le_bytes(), data)
-}
-
 pub(super) fn xts_decrypt_sectors(
     key: &[u8],
     first_sector: u64,
@@ -278,9 +281,10 @@ pub(super) fn xts_decrypt_sectors(
     if sector_size == 0 || !sector_size.is_multiple_of(16) {
         return Err(ExtractError::Invalid("invalid XTS sector size".to_owned()));
     }
+    let key = Xts::new(key)?;
     for (index, sector) in data.chunks_mut(sector_size).enumerate() {
         let tweak = u128::from(first_sector) + index as u128;
-        xts_blocks(key, tweak.to_le_bytes(), sector)?;
+        xts_blocks(&key, tweak.to_le_bytes(), sector)?;
     }
     Ok(())
 }
@@ -336,8 +340,10 @@ fn is_power_of_two(value: u64) -> bool {
 }
 
 fn parse_user(xml: &str) -> Result<Vec<FileVault2>, ExtractError> {
+    // CoreStorage ends its plists, which are bare `<dict>` elements, with NUL.
+    let xml = xml.trim_end_matches('\0');
     let xml = xml.find("<plist").map_or(xml, |offset| &xml[offset..]);
-    let document = Document::parse(xml)
+    let document = super::parse_xml(xml)
         .map_err(|error| ExtractError::Invalid(format!("invalid CoreStorage plist: {error}")))?;
     let users = document
         .descendants()
@@ -411,7 +417,11 @@ fn parse_integer(text: &str) -> Option<u32> {
     }
 }
 
-fn volume(source: &dyn ReadAt, offset: u64) -> Result<Vec<FileVault2>, ExtractError> {
+fn volume(
+    source: &dyn ReadAt,
+    offset: u64,
+    left_out: &mut Vec<String>,
+) -> Result<Vec<FileVault2>, ExtractError> {
     let header = read_exact(source, offset, HEADER_SIZE, "CoreStorage header")?;
     if &header[88..90] != b"CS" {
         return Err(ExtractError::Unsupported(
@@ -510,7 +520,10 @@ fn volume(source: &dyn ReadAt, offset: u64) -> Result<Vec<FileVault2>, ExtractEr
     let mut hashes = match parse_user(&xml) {
         Ok(found) => found,
         Err(ExtractError::Unsupported(_)) => Vec::new(),
-        Err(error) => return Err(error),
+        Err(error) => {
+            left_out.push(format!("a CoreStorage plist: {error}"));
+            Vec::new()
+        }
     };
 
     let total = encrypted_blocks
@@ -525,32 +538,35 @@ fn volume(source: &dyn ReadAt, offset: u64) -> Result<Vec<FileVault2>, ExtractEr
         .checked_mul(block_size)
         .and_then(|bytes| offset.checked_add(bytes))
         .ok_or_else(|| ExtractError::Invalid("CoreStorage metadata offset overflow".to_owned()))?;
-    let encrypted = read_exact(
-        source,
-        encrypted_offset,
-        usize::try_from(total)
-            .map_err(|_| ExtractError::Invalid("CoreStorage metadata is too large".to_owned()))?,
-        "CoreStorage encrypted metadata",
-    )?;
-    for (index, unit) in encrypted.chunks(ENCRYPTED_UNIT).enumerate() {
-        if unit.len() != ENCRYPTED_UNIT {
-            return Err(ExtractError::Invalid(
-                "truncated CoreStorage encrypted metadata".to_owned(),
-            ));
-        }
-        let mut plain = unit.to_vec();
-        xts_decrypt(&xts_key, index as u128, &mut plain)?;
-        if LittleEndian::read_u16(&plain[10..12]) != 0x0019 {
+    if !total.is_multiple_of(ENCRYPTED_UNIT as u64) || encrypted_offset + total > source.len() {
+        return Err(ExtractError::Invalid(
+            "truncated CoreStorage encrypted metadata".to_owned(),
+        ));
+    }
+    let xts = Xts::new(&xts_key)?;
+    for index in 0..total / ENCRYPTED_UNIT as u64 {
+        let tweak = u128::from(index).to_le_bytes();
+        let unit = encrypted_offset + index * ENCRYPTED_UNIT as u64;
+        // The type is in the first cipher block.
+        let mut start = read_exact(source, unit, 16, "CoreStorage encrypted metadata")?;
+        xts_blocks(&xts, tweak, &mut start)?;
+        if LittleEndian::read_u16(&start[10..12]) != 0x0019 {
             continue;
         }
+        let mut plain = read_exact(
+            source,
+            unit,
+            ENCRYPTED_UNIT,
+            "CoreStorage encrypted metadata",
+        )?;
+        xts_blocks(&xts, tweak, &mut plain)?;
         let compressed = usize::try_from(integer(&plain, 64 + 40, 4)?)
             .map_err(|_| ExtractError::Invalid("CoreStorage plist is too large".to_owned()))?;
         let uncompressed = usize::try_from(integer(&plain, 64 + 44, 4)?)
             .map_err(|_| ExtractError::Invalid("CoreStorage plist is too large".to_owned()))?;
         if compressed != uncompressed {
-            return Err(ExtractError::Unsupported(
-                "compressed CoreStorage metadata plist is unsupported".to_owned(),
-            ));
+            left_out.push("a compressed CoreStorage plist, which is not read".to_owned());
+            continue;
         }
         let offset_in_block = usize::try_from(integer(&plain, 64 + 48, 4)?).map_err(|_| {
             ExtractError::Invalid("CoreStorage plist offset is too large".to_owned())
@@ -562,7 +578,12 @@ fn volume(source: &dyn ReadAt, offset: u64) -> Result<Vec<FileVault2>, ExtractEr
             .ok_or_else(|| ExtractError::Invalid("truncated CoreStorage plist".to_owned()))?;
         let xml = std::str::from_utf8(xml)
             .map_err(|_| ExtractError::Invalid("CoreStorage plist is not UTF-8".to_owned()))?;
-        hashes.extend(parse_user(xml)?);
+        match parse_user(xml) {
+            Ok(found) => hashes.extend(found),
+            // Only one of these blocks has to hold the users.
+            Err(ExtractError::Unsupported(_)) => {}
+            Err(error) => left_out.push(format!("a CoreStorage plist: {error}")),
+        }
     }
     Ok(hashes)
 }
@@ -573,19 +594,29 @@ fn extract_all(artifact: &Artifact) -> Result<Vec<FileVault2>, ExtractError> {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
     })?;
     let mut hashes = Vec::new();
+    let mut left_out = Vec::new();
+    let mut known = HashSet::new();
     for offset in offsets {
-        match volume(source, offset) {
-            Ok(found) => hashes.extend(found),
+        // The last sector of a volume repeats the header, which names the
+        // volume by its UUID but does not lead to the metadata from there.
+        let uuid = read_exact(source, offset + 304, 16, "CoreStorage header").ok();
+        let repeated = uuid.as_ref().is_some_and(|uuid| known.contains(uuid));
+        match volume(source, offset, &mut left_out) {
+            Ok(found) => {
+                hashes.extend(found);
+                known.extend(uuid);
+            }
             Err(ExtractError::Unsupported(_)) => {}
-            Err(error) => return Err(error),
+            Err(_) if repeated => {}
+            Err(error) => left_out.push(format!("a CoreStorage volume: {error}")),
         }
     }
-    if hashes.is_empty() {
-        return Err(ExtractError::Unsupported(
-            "no FileVault 2 encryption context found".to_owned(),
-        ));
-    }
-    Ok(hashes)
+    found_or(
+        artifact,
+        hashes,
+        left_out,
+        "no FileVault 2 encryption context found",
+    )
 }
 
 impl Extractor for FileVault2Extractor {
@@ -594,10 +625,22 @@ impl Extractor for FileVault2Extractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match volume(artifact.primary(), 0) {
-            Ok(_) => Probe::yes("CoreStorage encryption context"),
-            Err(_) => Probe::No,
+        let source = artifact.primary();
+        let mut unsupported = None;
+        for offset in std::iter::once(0).chain(partition_offsets(source)) {
+            let mut left_out = Vec::new();
+            if let Ok(hashes) = volume(source, offset, &mut left_out) {
+                if !hashes.is_empty() {
+                    return Probe::yes("CoreStorage encryption context");
+                }
+                let reason = left_out.into_iter().next();
+                unsupported =
+                    Some(reason.unwrap_or_else(|| {
+                        "CoreStorage volume without a password user".to_owned()
+                    }));
+            }
         }
+        unsupported.map_or(Probe::No, Probe::unsupported)
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {

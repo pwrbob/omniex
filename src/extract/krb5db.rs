@@ -1,6 +1,8 @@
 //! The shared parser for Kerberos database credential exports.
 
-use omniex::extract::{Artifact, ExtractError, OptionSpec, Probe};
+use std::collections::HashSet;
+
+use super::{Artifact, ExtractError, OptionSpec, Probe, TEXT_PROBE_PREFIX, read_text};
 
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -13,10 +15,20 @@ pub(crate) const OPTIONS: &[OptionSpec] = &[OptionSpec::value(
     "Kerberos realm (upper case) for keys printed without a salt, such as secretsdump and ntdissector output",
 )];
 
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) enum KeyAccount {
+    Named {
+        username: String,
+        realm: String,
+    },
+    /// The salt of an account that was renamed: it ends with the old name.
+    Salt(String),
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct KeyRecord {
     pub etype: u8,
-    pub username: String,
-    pub realm: String,
+    pub account: KeyAccount,
     pub key: Vec<u8>,
 }
 
@@ -24,24 +36,27 @@ pub(crate) struct KeyRecord {
 /// realm it is given, so a salt whose realm is not upper case is kept whole
 /// and offered only to John.
 pub(crate) fn account(record: &KeyRecord) -> (Option<String>, Option<String>, Option<String>) {
-    if record.realm == record.realm.to_ascii_uppercase() {
-        (
-            Some(record.username.clone()),
-            Some(record.realm.clone()),
+    match &record.account {
+        KeyAccount::Named { username, realm } if *realm == realm.to_ascii_uppercase() => {
+            (Some(username.clone()), Some(realm.clone()), None)
+        }
+        KeyAccount::Named { username, realm } => (
+            Some(username.clone()),
             None,
-        )
-    } else {
-        (
-            Some(record.username.clone()),
-            None,
-            Some(format!("{}{}", record.realm, record.username)),
-        )
+            Some(format!("{realm}{username}")),
+        ),
+        KeyAccount::Salt(salt) => (None, None, Some(salt.clone())),
     }
 }
 
+#[derive(Default)]
 pub(crate) struct DbScan {
     pub keys: Vec<KeyRecord>,
+    seen: HashSet<KeyRecord>,
+    /// Encryption types of the keys printed without a salt.
     pub unsalted: Vec<u8>,
+    /// Keys of an unexpected length.
+    damaged: usize,
 }
 
 fn etype_of(label: &str) -> Option<u8> {
@@ -75,17 +90,14 @@ fn is_hex(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-fn decode_hex(value: &str, etype: u8) -> Result<Vec<u8>, ExtractError> {
-    let expected = key_length(etype);
-    let key = omniex::parse::decode_hex(value, 0)
-        .map_err(|_| ExtractError::Invalid("invalid Kerberos key hex".to_owned()))?;
-    if key.len() != expected {
-        return Err(ExtractError::Invalid(format!(
-            "Kerberos etype {etype} key is {} bytes, expected {expected}",
-            key.len()
-        )));
-    }
-    Ok(key)
+/// Whether a label is the bare number of an encryption type. Such a line can
+/// also be a time, so its value must have the length of a key.
+fn bare_number(label: &str) -> bool {
+    label.trim().bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn plausible(label: &str, etype: u8, value: &str) -> bool {
+    is_hex(value) && (!bare_number(label) || value.len() == 2 * key_length(etype))
 }
 
 fn group_name(line: &str) -> Option<&str> {
@@ -103,7 +115,7 @@ fn account_name(line: &str) -> Option<&str> {
         return None;
     }
     let value = value.trim();
-    (!value.is_empty() && !value.contains(char::is_whitespace)).then_some(value)
+    (!value.is_empty()).then_some(value)
 }
 
 fn salt_line(line: &str) -> Option<&str> {
@@ -112,7 +124,7 @@ fn salt_line(line: &str) -> Option<&str> {
         return None;
     }
     let value = value.trim();
-    (!value.is_empty() && !value.contains(char::is_whitespace)).then_some(value)
+    (!value.is_empty()).then_some(value)
 }
 
 fn labeled_key(line: &str) -> Option<(&str, &str)> {
@@ -126,7 +138,8 @@ fn labeled_key(line: &str) -> Option<(&str, &str)> {
         None => label,
     };
     let value = value.trim();
-    (is_hex(value) && etype_of(label).is_some()).then_some((label, value))
+    let etype = etype_of(label)?;
+    plausible(label, etype, value).then_some((label, value))
 }
 
 fn key_value(line: &str) -> Option<&str> {
@@ -166,55 +179,42 @@ fn split_salt<'a>(salt: &'a str, user: &str) -> Option<(&'a str, &'a str)> {
     Some((principal, realm))
 }
 
-fn push_key(
-    scan: &mut DbScan,
-    user: &str,
-    salt: &str,
-    etype: u8,
-    value: &str,
-) -> Result<(), ExtractError> {
-    let key = decode_hex(value, etype)?;
-    let Some((principal, realm)) = split_salt(salt, user) else {
-        scan.unsalted.push(etype);
-        return Ok(());
+fn push_key(scan: &mut DbScan, user: &str, salt: &str, etype: u8, value: &str) {
+    let key = match crate::parse::decode_hex(value, 0) {
+        Ok(key) if key.len() == key_length(etype) => key,
+        _ => {
+            scan.damaged += 1;
+            return;
+        }
     };
-    if principal.contains('$')
-        || realm.contains('$')
-        || principal.contains(char::is_whitespace)
-        || realm.contains(char::is_whitespace)
-    {
+    if user.ends_with('$') || salt.contains('$') {
         scan.unsalted.push(etype);
-        return Ok(());
+        return;
     }
+    let account = match split_salt(salt, user) {
+        Some((username, realm)) => KeyAccount::Named {
+            username: username.to_owned(),
+            realm: realm.to_owned(),
+        },
+        None => KeyAccount::Salt(salt.to_owned()),
+    };
     let record = KeyRecord {
         etype,
-        username: principal.to_owned(),
-        realm: realm.to_owned(),
+        account,
         key,
     };
-    if !scan.keys.iter().any(|existing| {
-        existing.etype == record.etype
-            && existing.username == record.username
-            && existing.realm == record.realm
-            && existing.key == record.key
-    }) {
+    if scan.seen.insert(record.clone()) {
         scan.keys.push(record);
     }
-    Ok(())
 }
 
 fn secretsdump_key(line: &str) -> Option<(u8, &str, &str)> {
     let (account, rest) = line.split_once(':')?;
     let (label, value) = rest.split_once(':')?;
     let user = account.rsplit_once('\\').map_or(account, |(_, user)| user);
-    if user.is_empty()
-        || user.contains(':')
-        || user.contains(char::is_whitespace)
-        || !is_hex(value.trim())
-    {
-        return None;
-    }
-    Some((etype_of(label)?, user, value.trim()))
+    let etype = etype_of(label)?;
+    let value = value.trim();
+    (!user.is_empty() && plausible(label, etype, value)).then_some((etype, user, value))
 }
 
 /// The default salt, the upper-case realm followed by the account name, for
@@ -256,22 +256,21 @@ fn flush_pending(
     salt: Option<&str>,
     realm: Option<&str>,
     scan: &mut DbScan,
-) -> Result<(), ExtractError> {
+) {
     let Some(user) = user else {
         pending.clear();
-        return Ok(());
+        return;
     };
     let fallback = realm_salt(realm, user);
     if let Some(salt) = salt.or(fallback.as_deref()) {
         for (etype, value) in pending.drain(..) {
-            push_key(scan, user, salt, etype, &value)?;
+            push_key(scan, user, salt, etype, &value);
         }
     } else {
         for (etype, _) in pending.drain(..) {
             scan.unsalted.push(etype);
         }
     }
-    Ok(())
 }
 
 pub(crate) fn scan(artifact: &Artifact) -> Result<DbScan, ExtractError> {
@@ -281,21 +280,14 @@ pub(crate) fn scan(artifact: &Artifact) -> Result<DbScan, ExtractError> {
             artifact.label()
         )));
     }
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
-    let text = std::str::from_utf8(&data).map_err(|_| {
-        ExtractError::Unsupported("Kerberos database export is not text".to_owned())
-    })?;
+    let text = read_text(artifact, "Kerberos database export")
+        .map_err(|error| ExtractError::Unsupported(error.to_string()))?;
 
     let realm = artifact
         .option("realm")
         .map(str::trim)
         .filter(|realm| !realm.is_empty());
-    let mut scan = DbScan {
-        keys: Vec::new(),
-        unsalted: Vec::new(),
-    };
+    let mut scan = DbScan::default();
     let mut user: Option<String> = None;
     let mut salt: Option<String> = None;
     let mut group: Option<String> = None;
@@ -310,7 +302,7 @@ pub(crate) fn scan(artifact: &Artifact) -> Result<DbScan, ExtractError> {
                 salt.as_deref(),
                 realm,
                 &mut scan,
-            )?;
+            );
             user = Some(name.to_owned());
             salt = None;
             group = None;
@@ -328,7 +320,7 @@ pub(crate) fn scan(artifact: &Artifact) -> Result<DbScan, ExtractError> {
                 .split_once(':')
                 .is_some_and(|(name, _)| name.trim() == "Salt")
             {
-                flush_pending(&mut pending, user.as_deref(), Some(value), realm, &mut scan)?;
+                flush_pending(&mut pending, user.as_deref(), Some(value), realm, &mut scan);
             } else {
                 salt = Some(value.to_owned());
             }
@@ -350,7 +342,7 @@ pub(crate) fn scan(artifact: &Artifact) -> Result<DbScan, ExtractError> {
                 continue;
             }
             if let Some(salt) = salt.as_deref() {
-                push_key(&mut scan, user, salt, etype, value)?;
+                push_key(&mut scan, user, salt, etype, value);
             } else {
                 pending.push((etype, value.to_owned()));
             }
@@ -383,7 +375,7 @@ pub(crate) fn scan(artifact: &Artifact) -> Result<DbScan, ExtractError> {
         if let Some((etype, user, value)) = secretsdump_key(line) {
             if !user.ends_with('$') {
                 match realm_salt(realm, user) {
-                    Some(salt) => push_key(&mut scan, user, &salt, etype, value)?,
+                    Some(salt) => push_key(&mut scan, user, &salt, etype, value),
                     None => scan.unsalted.push(etype),
                 }
             }
@@ -398,7 +390,7 @@ pub(crate) fn scan(artifact: &Artifact) -> Result<DbScan, ExtractError> {
             match realm_salt(realm, &user) {
                 Some(salt) => {
                     for (etype, value) in keys {
-                        push_key(&mut scan, &user, &salt, etype, &value)?;
+                        push_key(&mut scan, &user, &salt, etype, &value);
                     }
                 }
                 None => scan
@@ -413,13 +405,13 @@ pub(crate) fn scan(artifact: &Artifact) -> Result<DbScan, ExtractError> {
         salt.as_deref(),
         realm,
         &mut scan,
-    )?;
+    );
 
     Ok(scan)
 }
 
 pub(crate) fn probe_for(artifact: &Artifact, etypes: &[u8]) -> Probe {
-    let artifact = match artifact.text_prefix(omniex::extract::TEXT_PROBE_PREFIX) {
+    let artifact = match artifact.text_prefix(TEXT_PROBE_PREFIX) {
         Ok(prefix) => prefix,
         Err(error) => return Probe::maybe(format!("cannot read artifact: {error}")),
     };
@@ -433,6 +425,8 @@ pub(crate) fn probe_for(artifact: &Artifact, etypes: &[u8]) -> Probe {
                 Probe::yes("Kerberos database key")
             } else if scan.unsalted.iter().any(|etype| etypes.contains(etype)) {
                 Probe::maybe("Kerberos database keys without a salt; pass `--opt realm=`")
+            } else if scan.damaged > 0 {
+                Probe::maybe("Kerberos database keys that are cut off")
             } else {
                 Probe::No
             }
@@ -444,6 +438,14 @@ pub(crate) fn probe_for(artifact: &Artifact, etypes: &[u8]) -> Probe {
 
 pub(crate) fn records(artifact: &Artifact, etypes: &[u8]) -> Result<Vec<KeyRecord>, ExtractError> {
     let scan = scan(artifact)?;
+    if scan.damaged > 0 {
+        artifact.note_skipped(format!(
+            "{} Kerberos keys that are cut off or have a wrong length",
+            scan.damaged
+        ));
+    }
+    let unsalted = scan.unsalted.iter().filter(|etype| etypes.contains(etype));
+    let unsalted = unsalted.count();
     let records: Vec<KeyRecord> = scan
         .keys
         .into_iter()
@@ -452,6 +454,11 @@ pub(crate) fn records(artifact: &Artifact, etypes: &[u8]) -> Result<Vec<KeyRecor
     if records.is_empty() {
         return Err(ExtractError::Unsupported(
             "no Kerberos database keys with a derivable realm; keys printed without a salt need `--opt realm=`".to_owned(),
+        ));
+    }
+    if unsalted > 0 {
+        artifact.note_skipped(format!(
+            "{unsalted} Kerberos keys without a usable salt, of machine accounts or printed without one, which needs `--opt realm=`"
         ));
     }
     Ok(records)

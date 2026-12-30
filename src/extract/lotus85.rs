@@ -8,6 +8,9 @@ use crate::{HashType, HashValue};
 
 pub struct Lotus85Extractor;
 
+/// The blob sizes that John's lotus85 format reads. A Notes 5 ID has 16 bytes.
+const BLOB_SIZE: std::ops::RangeInclusive<usize> = 40..=0x64;
+
 fn parse(artifact: &Artifact) -> Result<Lotus85, ExtractError> {
     let source = artifact.primary();
     if source.len() < 0xD8 {
@@ -27,7 +30,7 @@ fn parse(artifact: &Artifact) -> Result<Lotus85, ExtractError> {
         .read_exact_at(0xD6, &mut size)
         .map_err(|error| ExtractError::Invalid(format!("cannot read Lotus ID: {error}")))?;
     let size = LittleEndian::read_u16(&size) as usize;
-    if !(0x10..=0x64).contains(&size) || 0xD8 + size as u64 > source.len() {
+    if !BLOB_SIZE.contains(&size) || 0xD8 + size as u64 > source.len() {
         return Err(ExtractError::Invalid(
             "invalid Lotus ID blob length".to_owned(),
         ));

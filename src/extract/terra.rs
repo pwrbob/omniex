@@ -6,7 +6,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, json};
 use crate::types::Terra;
 use crate::{HashType, HashValue};
 
@@ -40,12 +40,60 @@ fn decode_hex<const N: usize>(text: &str, name: &str) -> Result<[u8; N], Extract
     Ok(out)
 }
 
-fn transit_message(value: &Value) -> Option<&str> {
-    value
-        .get("encrypted_key")
-        .or_else(|| value.get("encryptedKey"))
-        .or_else(|| value.get("key"))
-        .and_then(Value::as_str)
+/// The encrypted keys of a wallet object. Station keeps one key as text, one
+/// for each coin type in an object, or a seed, and exports `encrypted_key`.
+/// `key` alone is too common a name to count when its text is not such a key.
+fn wallet(value: &Value) -> Vec<Result<Terra, ExtractError>> {
+    let mut texts = Vec::new();
+    for name in [
+        "encrypted_key",
+        "encryptedKey",
+        "encrypted",
+        "encryptedSeed",
+    ] {
+        match value.get(name) {
+            Some(Value::String(text)) => texts.push(text),
+            Some(Value::Object(keys)) if name == "encrypted" => {
+                texts.extend(keys.iter().filter_map(|(coin, key)| match key {
+                    Value::String(text) if coin.bytes().all(|byte| byte.is_ascii_digit()) => {
+                        Some(text)
+                    }
+                    _ => None,
+                }));
+            }
+            _ => {}
+        }
+    }
+    let mut found: Vec<_> = texts.into_iter().map(|text| parse_message(text)).collect();
+    if found.is_empty()
+        && let Some(Ok(key)) = value.get("key").and_then(Value::as_str).map(parse_message)
+    {
+        found.push(Ok(key));
+    }
+    found
+}
+
+fn wallets(document: &Value, artifact: &Artifact) -> Result<Vec<Terra>, ExtractError> {
+    let mut hashes = Vec::new();
+    let mut left_out = LeftOut::default();
+    json::walk(document, &mut |value| {
+        for key in wallet(value) {
+            match key {
+                Ok(hash) if !hashes.contains(&hash) => hashes.push(hash),
+                Ok(_) => {}
+                Err(error) => {
+                    left_out.add(format!("Terra wallets that cannot be used: {error}"));
+                }
+            }
+        }
+    });
+    left_out.report(artifact, !hashes.is_empty())?;
+    if hashes.is_empty() {
+        return Err(ExtractError::Unsupported(
+            "Terra wallet has no encrypted key".to_owned(),
+        ));
+    }
+    Ok(hashes)
 }
 
 fn parse_message(text: &str) -> Result<Terra, ExtractError> {
@@ -85,21 +133,18 @@ fn parse(artifact: &Artifact) -> Result<Vec<Terra>, ExtractError> {
             "Terra wallet file is empty".to_owned(),
         ));
     }
-    let text = str::from_utf8(&data)
+    let text = str::from_utf8(json::skip_bom(&data))
         .map_err(|_| ExtractError::Invalid("Terra wallet is not UTF-8".to_owned()))?;
 
-    if let Ok(value) = serde_json::from_str::<Value>(text) {
-        if let Some(message) = transit_message(&value) {
-            return Ok(vec![parse_message(message)?]);
-        }
-        if let Some(Value::String(message)) = value.get("encrypted") {
-            return Ok(vec![parse_message(message)?]);
-        }
-        return Err(ExtractError::Unsupported(
-            "Terra wallet has no encrypted key".to_owned(),
-        ));
+    if let Ok(document) = serde_json::from_str::<Value>(text) {
+        return wallets(&document, artifact);
     }
-
+    // Terra Station exports base64 of the wallet's JSON.
+    if let Ok(decoded) = STANDARD.decode(text.trim())
+        && let Ok(document @ Value::Object(_)) = serde_json::from_slice(&decoded)
+    {
+        return wallets(&document, artifact);
+    }
     Ok(vec![parse_message(text)?])
 }
 

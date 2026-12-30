@@ -8,9 +8,18 @@ use crate::{HashType, HashValue, Parse, ParseOptions};
 
 pub struct KnownHostsExtractor;
 
-fn hashed_entry(line: &str) -> Option<KnownHosts> {
-    let token = line.trim().split_ascii_whitespace().next()?;
+fn hashed_entry(line: &[u8]) -> Option<KnownHosts> {
+    // `@revoked` and `@cert-authority` stand in front of the host.
+    let token = line
+        .split(u8::is_ascii_whitespace)
+        .filter(|word| !word.is_empty())
+        .find(|word| !word.starts_with(b"@"))?;
+    let token = str::from_utf8(token).ok()?;
     KnownHosts::parse(&format!("$known_hosts${token}"), &ParseOptions::default()).ok()
+}
+
+fn entries(data: &[u8]) -> impl Iterator<Item = KnownHosts> {
+    data.split(|byte| *byte == b'\n').filter_map(hashed_entry)
 }
 
 impl Extractor for KnownHostsExtractor {
@@ -28,10 +37,7 @@ impl Extractor for KnownHostsExtractor {
             Ok(data) => data,
             Err(error) => return Probe::maybe(format!("cannot read artifact: {error}")),
         };
-        let Ok(text) = str::from_utf8(&data) else {
-            return Probe::No;
-        };
-        if text.lines().any(|line| hashed_entry(line).is_some()) {
+        if entries(&data).next().is_some() {
             Probe::yes("hashed SSH known_hosts entry")
         } else {
             Probe::No
@@ -42,16 +48,9 @@ impl Extractor for KnownHostsExtractor {
         let data = artifact.primary().read_all().map_err(|error| {
             ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
         })?;
-        let text = str::from_utf8(&data)
-            .map_err(|_| ExtractError::Invalid("known_hosts file is not valid UTF-8".to_owned()))?;
-
-        let mut hashes = Vec::new();
-        for line in text.lines() {
-            if let Some(hash) = hashed_entry(line) {
-                hashes.push(Box::new(hash) as Box<dyn HashValue>);
-            }
-        }
-
+        let hashes: Extracted = entries(&data)
+            .map(|hash| Box::new(hash) as Box<dyn HashValue>)
+            .collect();
         if hashes.is_empty() {
             return Err(ExtractError::Unsupported(
                 "no hashed known_hosts entries found".to_owned(),

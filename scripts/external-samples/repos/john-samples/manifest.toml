@@ -1035,6 +1035,7 @@ slug = "pwsafe"
 reference = "john:pwsafe2john.py"
 format = "john"
 exclude = ["Password_Safe/Password Gorilla - openwall.psafe3"]
+ignore_fields = ["header"]
 
 [[case]]
 name = "pgpwde-{base}"

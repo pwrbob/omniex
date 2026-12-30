@@ -10,8 +10,7 @@ const ALPHABET: &[u8] = b"./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 #[hash(
     name = "bcrypt",
     slug = "bcrypt",
-    hashcat = [3200, 33800, 30600, 75000, 79000],
-    modes_fn = bcrypt_modes,
+    hashcat = [3200, 25600, 25800, 28400, 33800, 30600, 75000, 79000],
     john = ["bcrypt"],
 )]
 pub struct Bcrypt {
@@ -30,17 +29,6 @@ pub struct Bcrypt {
     /// 31-character base64 digest
     #[field(role = digest, encoding = ascii)]
     pub digest: String,
-}
-
-pub fn bcrypt_modes(_value: &Bcrypt) -> Vec<crate::Mode> {
-    vec![
-        crate::Mode::Hashcat(3200),
-        crate::Mode::Hashcat(33800),
-        crate::Mode::Hashcat(30600),
-        crate::Mode::Hashcat(75000),
-        crate::Mode::Hashcat(79000),
-        crate::Mode::John("bcrypt"),
-    ]
 }
 
 impl Parse for Bcrypt {

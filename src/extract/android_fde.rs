@@ -2,7 +2,8 @@
 
 use byteorder::{ByteOrder, LittleEndian};
 
-use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, ReadAt};
+use super::partitions::partition_offsets;
+use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, ReadAt, found_or};
 use crate::types::AndroidFde;
 use crate::{HashType, HashValue};
 
@@ -13,7 +14,7 @@ const PROBE_WINDOW: u64 = 1 << 20;
 const FOOTER_SIZE: usize = 100;
 const DATA_SAMPLE: usize = 512 * 3;
 const SCAN_CHUNK: usize = 64 * 1024;
-const SUPPORTED_CIPHER: &str = "aes256/cbc-essiv:sha256";
+const SUPPORTED_CIPHER: &str = "aes-cbc-essiv:sha256";
 
 fn read(source: &dyn ReadAt, offset: u64, len: usize) -> Result<Vec<u8>, ExtractError> {
     source
@@ -56,16 +57,37 @@ fn footer_offsets(source: &dyn ReadAt, from: u64) -> Result<Vec<u64>, ExtractErr
     Ok(found)
 }
 
-fn data_sample(artifact: &Artifact) -> Result<Vec<u8>, ExtractError> {
-    let source = artifact
-        .member("data")
-        .unwrap_or_else(|| artifact.primary());
+/// Reads the first encrypted sectors, on which the tools check a password.
+///
+/// A footer inside its partition follows the encrypted file system, whose size
+/// it names. A footer in a partition of its own does not tell where the data
+/// is, so the start must be that of the artifact or of a partition.
+fn data_sample(artifact: &Artifact, footer: u64, sectors: u64) -> Result<Vec<u8>, ExtractError> {
+    let (source, start) = match artifact.member("data") {
+        Some(data) => (data, 0),
+        None => {
+            let primary = artifact.primary();
+            let start = sectors
+                .checked_mul(512)
+                .filter(|size| *size > 0)
+                .and_then(|size| footer.checked_sub(size))
+                .filter(|start| *start == 0 || partition_offsets(primary).contains(start))
+                .ok_or_else(|| {
+                    ExtractError::Unsupported(
+                        "the partition that the Android FDE footer describes is not in this file; \
+                         pass it with `--companion data=PATH`"
+                            .to_owned(),
+                    )
+                })?;
+            (primary, start)
+        }
+    };
     if source.len() < u64::try_from(DATA_SAMPLE).unwrap_or(u64::MAX) {
         return Err(ExtractError::Invalid(
             "Android FDE data sample is truncated".to_owned(),
         ));
     }
-    read(source, 0, DATA_SAMPLE)
+    read(source, start, DATA_SAMPLE)
 }
 
 fn parse_footer(artifact: &Artifact, offset: u64) -> Result<AndroidFde, ExtractError> {
@@ -124,7 +146,8 @@ fn parse_footer(artifact: &Artifact, offset: u64) -> Result<AndroidFde, ExtractE
     let salt: [u8; 16] = read(source, salt_offset, 16)?
         .try_into()
         .expect("sixteen-byte Android FDE salt");
-    let data = data_sample(artifact)?;
+    let sectors = LittleEndian::read_u64(&footer[24..32]);
+    let data = data_sample(artifact, offset, sectors)?;
 
     Ok(AndroidFde {
         salt,
@@ -135,7 +158,7 @@ fn parse_footer(artifact: &Artifact, offset: u64) -> Result<AndroidFde, ExtractE
 
 const COMPANIONS: &[CompanionSpec] = &[CompanionSpec::optional(
     "data",
-    "data sample when the header does not carry it",
+    "userdata partition, when the footer is in a partition of its own",
 )];
 
 impl Extractor for AndroidFdeExtractor {
@@ -156,12 +179,19 @@ impl Extractor for AndroidFdeExtractor {
         if found.is_empty() {
             return Probe::No;
         }
+        let mut reason = None;
         for offset in &found {
-            if parse_footer(artifact, *offset).is_ok() {
-                return Probe::yes("Android FDE encryption footer");
+            match parse_footer(artifact, *offset) {
+                Ok(_) => return Probe::yes("Android FDE encryption footer"),
+                Err(error) => {
+                    reason.get_or_insert(error);
+                }
             }
         }
-        Probe::maybe("Android FDE magic is present but the footer is unsupported")
+        match reason {
+            Some(reason) => Probe::maybe(format!("Android FDE magic, but {reason}")),
+            None => Probe::No,
+        }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
@@ -172,9 +202,18 @@ impl Extractor for AndroidFdeExtractor {
             ));
         }
         let mut hashes = Vec::with_capacity(found.len());
+        let mut left_out = Vec::new();
         for offset in found {
-            hashes.push(Box::new(parse_footer(artifact, offset)?) as Box<dyn HashValue>);
+            match parse_footer(artifact, offset) {
+                Ok(hash) => hashes.push(Box::new(hash) as Box<dyn HashValue>),
+                Err(error) => left_out.push(format!("Android FDE magic at {offset:#x}: {error}")),
+            }
         }
-        Ok(hashes)
+        found_or(
+            artifact,
+            hashes,
+            left_out,
+            "no supported Android FDE footer",
+        )
     }
 }

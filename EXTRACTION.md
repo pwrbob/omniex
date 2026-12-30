@@ -16,18 +16,19 @@ README badge counts checked lines in this file.
 ## Windows
 
 - [x] SAM hive local account NT hashes (`ntlm`)
-- [x] SECURITY hive cached domain credentials (`dcc2`)
-- [x] SECURITY hive DPAPI masterkeys (`dpapi`)
+- [x] Cached domain credentials in text dumps (`dcc2`)
+- [ ] SECURITY hive cached domain credentials
+- [ ] SECURITY hive DPAPI masterkeys
 - [x] User DPAPI masterkey files (`dpapi`; the account SID comes from `--opt sid=` or the `Protect\<SID>` folder)
-- [x] Windows Credential Manager vaults (`dpapi`)
-- [x] Windows Hello PIN and container data (`windows-hello`)
+- [ ] Windows Credential Manager vaults
+- [x] Windows Hello PIN records in text dumps (`windows-hello`)
 - [x] BitLocker recovery keys and VMK material (`bitlocker`)
 
 ## Unix and directory credentials
 
 - [x] IBM/Toshiba 4690 ADXCSOUF user database (`adxcrypt`)
 - [x] Linux `/etc/shadow` (`descrypt`, `md5crypt`, `sha256crypt`, `sha512crypt`, `yescrypt`)
-- [x] BSD `/etc/master.passwd` (`bsdicrypt`)
+- [x] BSD `/etc/master.passwd` (`bsdi-crypt`)
 - [x] AIX `/etc/security/passwd` (`aix-smd5`, `ssha1-aix`, `ssha256-aix`, `ssha512-aix`)
 - [x] AS/400 user profiles (`as400-des`, `as400-ssha1`)
 - [x] RACF DES records (`racf`)
@@ -41,11 +42,11 @@ README badge counts checked lines in this file.
 
 - [x] Login keychain (`apple-keychain`)
 - [x] Secure Notes (`apple-secure-notes`)
-- [x] macOS local account password plists (`macos-sha1`, `macos-sha512`, `macos-pbkdf2-sha512`)
-- [x] iCloud keychain records
+- [x] macOS local account password plists and shadow files (`macos-sha1`, `macos-sha512`, `macos-pbkdf2-sha512`)
+- [ ] iCloud keychain records
 - [x] iOS keychain records from a backup (`keyring`, `iphone-passcode`)
 - [x] iTunes and Finder iOS backups (`itunes-backup`)
-- [x] Apple iWork 2013/2014 documents with an iwpv2 verifier (`iwork`)
+- [x] Apple iWork 2013 and later documents and their `.iwpv2` verifier files (`iwork`)
 - [x] Apple iWork 2009 documents (`iwork`)
 - [x] Apple DMG cdsaencr (header v1) images (`apple-dmg-v1`)
 - [x] Apple DMG encrcdsa (header v2) images with a 3DES key blob (`apple-dmg-v2-3des`)
@@ -83,9 +84,9 @@ README badge counts checked lines in this file.
 - [x] RAR3 archives (`rar3p`, `rar3hp`)
 - [x] RAR5 archives (`rar5`)
 - [x] 7-Zip archives (`sevenzip`)
-- [x] MS Office 97-2003 documents (`oldoffice`)
-- [x] MS Office 2007+ documents (`office`)
-- [x] MS Office sheet protection (`office2016-sheetprotection`)
+- [x] MS Office 97-2003 documents and Access 2007 databases (`oldoffice`)
+- [x] MS Office 2007+ documents, Access databases and OneNote sections (`office`)
+- [x] Excel sheet, range, workbook structure and modify passwords (`office2016-sheetprotection`)
 - [x] PDF user and owner passwords (`pdf`)
 - [x] Encrypted OpenDocument packages (`odf`)
 - [x] PST mail stores (`pst`)
@@ -98,8 +99,8 @@ README badge counts checked lines in this file.
 - [x] Hashed SSH known_hosts entries (`known-hosts`)
 - [x] PKCS#12 and PFX bundles (`pkcs12`)
 - [x] PKCS#8 and PEM private keys (`pem-private-key`)
-- [x] PEM private keys in the John serialization (`pem`)
 - [x] JKS and JCEKS private keys (`jks-private-key`)
+- [x] JKS and JCEKS keystore passwords (`keystore`)
 - [x] OpenSSH private keys (`sshng`)
 - [x] PuTTY private keys (`putty`)
 - [x] XCA databases (`xca`)
@@ -119,7 +120,7 @@ README badge counts checked lines in this file.
 - [x] LastPass vault (`lastpass`)
 - [x] LastPass CLI state (`lpcli`)
 - [x] Password Safe v2 (`pwsafe-v2`)
-- [x] Password Safe v3 (`pwsafe-v3`, `pwsafe`)
+- [x] Password Safe v3 (`pwsafe`)
 - [x] Legacy KDE KWallet files (`kwallet`)
 - [x] Salted KDE KWallet 4.13+ files with `.salt` sidecars (`kwallet`)
 - [x] Enpass databases (`enpass`)
@@ -128,12 +129,14 @@ README badge counts checked lines in this file.
 - [x] Clipperz exports (`clipperz`)
 - [x] cryptoSafe vaults (`cryptosafe`)
 - [x] GNOME Keyring files (`keyring`)
+- [x] Oubliette password files (`oubliette-blowfish`, `oubliette-idea`)
+- [x] STRIP databases (`strip`)
 
 ## Browsers
 
 - [x] Firefox `key4.db` master-password verifier (`mozilla-aes`)
 - [x] Firefox `key3.db` and `key4.db` 3DES master-password verifiers (`mozilla-3des`)
-- [x] Safari saved-password records in the login keychain
+- [ ] Safari saved-password records in the login keychain
 
 ## Wallets and cryptocurrency stores
 
@@ -166,9 +169,10 @@ README badge counts checked lines in this file.
 
 - [x] Lotus Notes/Domino 5 user ID files (`lotus5`)
 - [x] Lotus Notes/Domino 6/8 user ID files (`lotus6`, `lotus8`)
+- [x] Lotus Notes/Domino 8.5 user ID files (`lotus85`)
 - [x] FileZilla Server XML configuration (`filezilla-server`)
 - [x] Android backups (`android-backup`)
-- [x] Signal backups (`signal`)
+- [x] Signal `SecureSMS-Preferences.xml` of old Android versions (`signal`)
 - [x] Telegram local data (`telegram`)
 - [x] SQLCipher databases (`sqlcipher`)
 - [x] Fernet-encrypted application secrets (`fernet`)
@@ -228,7 +232,7 @@ README badge counts checked lines in this file.
 
 - [x] WPA/WPA2 EAPOL handshakes (`wpa-pmkid`)
 - [x] WPA PMKID captures (`wpa-pmkid`)
-- [x] Legacy WPA PMKID captures (`wpa-pmkid-legacy`)
+- [x] Legacy WPA PMKID captures, with `--type` only (`wpa-pmkid-legacy`)
 - [x] Kerberos AS-REP, etype 23 (`krb5asrep23`)
 - [x] Kerberos AS-REP, etype 17/18 (`krb5asrep-aes`)
 - [x] Kerberos TGS-REP, etype 23 (`krb5tgs23`)
@@ -244,10 +248,13 @@ README badge counts checked lines in this file.
 - [x] RADIUS shared-secret exchanges (`radius`)
 - [x] TACACS+ exchanges (`tacacs-plus`)
 - [x] SIP digest authentication (`sip-digest`)
+- [x] VNC challenge-response authentication (`vnc`)
+- [x] POP3 APOP logins (`pop3-apop`)
+- [x] Oracle O5LOGON logins (`o5logon`)
 - [x] IKEv1 aggressive-mode pre-shared-key exchanges (`ike-psk`)
 - [x] OSPFv2 and RIPv2 MD5 authentication (`ospf-md5`)
 - [x] TCP MD5 signatures (`tcp-md5`)
-- [x] HSRP authentication (`hsrp`)
+- [x] HSRP and GLBP MD5 authentication (`hsrp`)
 - [x] EIGRP authentication (`eigrp`)
 - [x] MS SNTP authenticated packets (`sntp-ms`)
 

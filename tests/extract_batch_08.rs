@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
-use omniex::extract::{self, Artifact, ExtractError, Probe};
+use omniex::extract::{self, Artifact, Probe};
 use omniex::{Mode, RenderOptions, Tool};
 
 fn fixture(kind: &str, name: &str) -> PathBuf {
@@ -15,7 +15,22 @@ fn fixture(kind: &str, name: &str) -> PathBuf {
 }
 
 fn artifact(kind: &str, name: &str) -> Artifact {
-    Artifact::from_bytes(name, std::fs::read(fixture(kind, name)).unwrap())
+    let artifact = Artifact::from_bytes(name, std::fs::read(fixture(kind, name)).unwrap());
+    if kind != "krb4" {
+        return artifact;
+    }
+    let mut options = extract::ExtractOptions::new();
+    options.set("key", Some("afs".to_owned()));
+    artifact.with_options(options)
+}
+
+/// CLI options for what the artifacts of a type do not record.
+fn cli_options(slug: &str) -> &'static [&'static str] {
+    if slug == "krb4" {
+        &["--opt", "key=afs"]
+    } else {
+        &[]
+    }
 }
 
 fn expected(kind: &str, name: &str) -> String {
@@ -239,6 +254,7 @@ fn all_extracts_recognized_wallets() {
             .arg("--all")
             .arg(fixture(kind, name))
             .args(["--tool", format, "--format", "json"])
+            .args(cli_options(slug))
             .output()
             .unwrap();
         assert!(
@@ -262,9 +278,11 @@ fn all_extracts_recognized_wallets() {
 fn whole_artifacts_are_scanned_for_every_record() {
     let blockchain = std::fs::read_to_string(fixture("blockchain-second", "wallet.json")).unwrap();
     let wallet: serde_json::Value = serde_json::from_str(&blockchain).unwrap();
+    let mut second = wallet.clone();
+    second["dpasswordhash"] = serde_json::json!("11".repeat(32));
     let path = scratch(
         "blockchain-many.json",
-        &serde_json::to_string(&serde_json::json!([wallet, wallet])).unwrap(),
+        &serde_json::to_string(&serde_json::json!([wallet, second])).unwrap(),
     );
     let hashes = extract::by_slug("blockchain-second")
         .unwrap()
@@ -288,9 +306,11 @@ fn whole_artifacts_are_scanned_for_every_record() {
 
     let tezos = std::fs::read_to_string(fixture("tezos", "wallet.json")).unwrap();
     let wallet: serde_json::Value = serde_json::from_str(&tezos).unwrap();
+    let mut second = wallet.clone();
+    second["email"] = serde_json::json!("other@tezos.example.org");
     let path = scratch(
         "tezos-many.json",
-        &serde_json::to_string(&serde_json::json!({"wallets": [wallet, wallet]})).unwrap(),
+        &serde_json::to_string(&serde_json::json!({"wallets": [wallet, second]})).unwrap(),
     );
     let hashes = extract::by_slug("tezos")
         .unwrap()
@@ -300,11 +320,17 @@ fn whole_artifacts_are_scanned_for_every_record() {
 
     let stellar = std::fs::read_to_string(fixture("stellar", "local-storage.json")).unwrap();
     let storage: serde_json::Value = serde_json::from_str(&stellar).unwrap();
+    let first = &storage["key.GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"];
+    let mut second = match first {
+        serde_json::Value::String(text) => serde_json::from_str(text).unwrap(),
+        value => value.clone(),
+    };
+    second[1] = serde_json::json!("AAAAAAAAAAAAAAAAAAAAAA==");
     let path = scratch(
         "stellar-many.json",
         &serde_json::to_string(&serde_json::json!({
-            "one": storage["key.GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"],
-            "two": storage["key.GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"],
+            "one": first,
+            "two": second,
         }))
         .unwrap(),
     );
@@ -663,6 +689,7 @@ fn network_artifacts_auto_detect_and_accept_explicit_types() {
             .arg("extract")
             .arg(fixture(kind, name))
             .args(["--tool", format])
+            .args(cli_options(slug))
             .output()
             .unwrap();
         assert!(
@@ -675,6 +702,7 @@ fn network_artifacts_auto_detect_and_accept_explicit_types() {
             .arg("extract")
             .arg(fixture(kind, name))
             .args(["--type", slug, "--tool", format])
+            .args(cli_options(slug))
             .output()
             .unwrap();
         assert!(explicit.status.success(), "{slug} explicit");
@@ -701,6 +729,7 @@ fn network_all_extracts_recognized_exchanges() {
             .arg("--all")
             .arg(fixture(kind, name))
             .args(["--tool", format, "--format", "json"])
+            .args(cli_options(slug))
             .output()
             .unwrap();
         assert!(
@@ -852,7 +881,7 @@ fn gnome_keyring_hash_carries_the_whole_encrypted_block() {
 }
 
 #[test]
-fn mschapv2_extractor_refuses_names_that_break_the_hash_line() {
+fn mschapv2_names_that_break_the_hash_line_go_into_the_challenge_hash() {
     let original = std::fs::read(fixture("mschapv2", "exchange.pcap")).unwrap();
     let start = original
         .windows(9)
@@ -862,10 +891,10 @@ fn mschapv2_extractor_refuses_names_that_break_the_hash_line() {
     for separator in *b":\n" {
         let mut data = original.clone();
         data[start + 4] = separator;
-        assert!(matches!(
-            extractor.extract(&Artifact::from_bytes("exchange.pcap", data)),
-            Err(ExtractError::Invalid(_))
-        ));
+        let artifact = Artifact::from_bytes("exchange.pcap", data);
+        let lines = rendered(&extractor.extract(&artifact).unwrap(), Tool::John);
+        assert!(lines[0].starts_with("$MSCHAPv2$"), "{}", lines[0]);
+        assert!(lines[0].ends_with("$$"), "{}", lines[0]);
     }
 }
 

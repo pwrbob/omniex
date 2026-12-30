@@ -1,12 +1,10 @@
 //! Stargazer Stellar wallet extraction.
 
-use std::str;
-
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, json};
 use crate::types::Stellar;
 use crate::{HashType, HashValue};
 
@@ -15,7 +13,6 @@ pub struct StellarExtractor;
 const SALT_SIZE: usize = 16;
 const IV_SIZE: usize = 12;
 const CIPHERTEXT_SIZE: usize = 72;
-const MAX_DEPTH: usize = 16;
 
 fn record(value: &Value) -> Result<Option<Stellar>, ExtractError> {
     let Value::Array(fields) = value else {
@@ -76,47 +73,18 @@ fn record(value: &Value) -> Result<Option<Stellar>, ExtractError> {
     }))
 }
 
-fn collect(value: &Value, depth: usize, hashes: &mut Vec<Stellar>) -> Result<(), ExtractError> {
-    if depth > MAX_DEPTH {
-        return Err(ExtractError::Invalid(
-            "Stellar wallet nesting is too deep".to_owned(),
-        ));
-    }
-    if let Some(hash) = record(value)? {
-        hashes.push(hash);
-    }
-    match value {
-        Value::Object(map) => {
-            for value in map.values() {
-                collect(value, depth + 1, hashes)?;
-            }
-        }
-        Value::Array(values) => {
-            for value in values {
-                collect(value, depth + 1, hashes)?;
-            }
-        }
-        Value::String(text) if text.starts_with('{') || text.starts_with('[') => {
-            let nested: Value = serde_json::from_str(text).map_err(|error| {
-                ExtractError::Invalid(format!("invalid nested Stellar JSON: {error}"))
-            })?;
-            collect(&nested, depth + 1, hashes)?;
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
 fn parse(artifact: &Artifact) -> Result<Vec<Stellar>, ExtractError> {
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
-    let text = str::from_utf8(&data)
-        .map_err(|_| ExtractError::Invalid("Stellar wallet is not UTF-8".to_owned()))?;
-    let document: Value = serde_json::from_str(text)
-        .map_err(|error| ExtractError::Invalid(format!("invalid Stellar wallet JSON: {error}")))?;
+    let document = json::document(artifact, "Stellar wallet")?;
     let mut hashes = Vec::new();
-    collect(&document, 0, &mut hashes)?;
+    let mut left_out = LeftOut::default();
+    json::walk(&document, &mut |value| match record(value) {
+        Ok(Some(hash)) if !hashes.contains(&hash) => hashes.push(hash),
+        Ok(_) => {}
+        Err(error) => left_out.add(format!(
+            "Stellar wallet records that cannot be used: {error}"
+        )),
+    });
+    left_out.report(artifact, !hashes.is_empty())?;
     if hashes.is_empty() {
         return Err(ExtractError::Unsupported(
             "no Stargazer Stellar wallet found".to_owned(),

@@ -1,13 +1,15 @@
 type = "krb4"
-generator = "synthetic Kerberos 4 KDC reply in a packet capture"
+generator = "synthetic Kerberos 4 KDC reply from UDP port 750, in the layout that find_tkt in John's tgtsnarf.c reads"
 notes = "Synthetic TGT ciphertext; no real credentials."
 
 [[case]]
 artifact = "asrep.pcap"
+options = { key = "afs" }
 john = "$af$UMICH.EDU$bb46613c503ad92e649d99d038efddb2"
 
 [[case]]
 artifact = "multi.pcap"
+options = { key = "afs" }
 john = [
   "$af$ENGIN.UMICH.EDU$95cd4367d4828d117b745ed63b9229be",
   "$af$UMICH.EDU$bb46613c503ad92e649d99d038efddb2",

@@ -109,15 +109,17 @@ fn apop_probe_requires_a_challenge_and_response() {
 }
 
 #[test]
-fn apop_rejects_a_capture_without_an_exchange() {
+fn apop_reads_a_capture_that_ends_inside_a_packet() {
     let data = std::fs::read(fixture("pop3-apop", "multi.pcap")).unwrap();
-    let truncated = Artifact::from_bytes("truncated.pcap", data[..data.len() - 8].to_vec());
     let extractor = extract::by_slug("pop3-apop").unwrap();
-    assert!(matches!(
-        extractor.probe(&truncated),
-        Probe::Maybe(_) | Probe::No
-    ));
-    assert!(extractor.extract(&truncated).is_err());
+    // A cut in the last packet leaves what came before it.
+    let cut = Artifact::from_bytes("cut.pcap", data[..data.len() - 8].to_vec());
+    assert!(matches!(extractor.probe(&cut), Probe::Yes(_)));
+    assert!(!extractor.extract(&cut).unwrap().is_empty());
+    // One in the first packet leaves nothing.
+    let nothing = Artifact::from_bytes("cut.pcap", data[..60].to_vec());
+    assert!(matches!(extractor.probe(&nothing), Probe::Maybe(_)));
+    assert!(extractor.extract(&nothing).is_err());
 }
 
 #[test]
@@ -174,15 +176,17 @@ fn o5logon_probe_requires_tns_authentication_fields() {
 }
 
 #[test]
-fn o5logon_rejects_a_truncated_capture() {
+fn o5logon_reads_a_capture_that_ends_inside_a_packet() {
     let data = std::fs::read(fixture("o5logon", "oracle-good.pcap")).unwrap();
-    let truncated = Artifact::from_bytes("truncated.pcap", data[..data.len() - 8].to_vec());
     let extractor = extract::by_slug("o5logon").unwrap();
-    assert!(matches!(
-        extractor.probe(&truncated),
-        Probe::Maybe(_) | Probe::No
-    ));
-    assert!(extractor.extract(&truncated).is_err());
+    // A cut in the last packet leaves what came before it.
+    let cut = Artifact::from_bytes("cut.pcap", data[..data.len() - 8].to_vec());
+    assert!(matches!(extractor.probe(&cut), Probe::Yes(_)));
+    assert!(!extractor.extract(&cut).unwrap().is_empty());
+    // One in the first packet leaves nothing.
+    let nothing = Artifact::from_bytes("cut.pcap", data[..60].to_vec());
+    assert!(matches!(extractor.probe(&nothing), Probe::Maybe(_)));
+    assert!(extractor.extract(&nothing).is_err());
 }
 
 #[test]

@@ -17,7 +17,7 @@ use crate::{
     modes_fn = sshng_modes,
 )]
 pub struct Sshng {
-    /// Cipher: 0 (3DES), 1, 3 or 5 (AES-128, 192 or 256), 2 or 6 (AES-256 with bcrypt-pbkdf)
+    /// Cipher: 0 (3DES), 1 (AES-128), 3 (AES-128, EC key), 4 (AES-192), 5 (AES-256), 2 or 6 (AES-256 with bcrypt-pbkdf), 6 without rounds (DES)
     #[field(role = other, encoding = decimal)]
     pub cipher: u8,
 

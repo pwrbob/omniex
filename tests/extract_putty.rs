@@ -73,5 +73,6 @@ fn the_private_blob_must_be_whole_aes_blocks() {
 
 #[test]
 fn a_comment_with_the_field_separator_is_refused() {
-    assert!(invalid(&ppk(2, "a*b", &format!("Private-MAC: {MAC}"), 48)));
+    let key = ppk(2, "a*b", &format!("Private-MAC: {MAC}"), 48);
+    assert!(matches!(john(&key), Err(ExtractError::Unsupported(_))));
 }

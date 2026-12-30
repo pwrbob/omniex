@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Build the synthetic APFS container keybag fixture."""
+"""Build the synthetic APFS container keybag fixture.
+
+The layout follows hashcat's apfs2hashcat.py: block zero is an old superblock
+without a keybag, the checkpoint descriptor area holds the newest one, and the
+KEK blob is DER with a long-form length and a big-endian iteration count. The
+salt, iterations and wrapped key are those of the `$fvde$2$` test vector in
+John's fvde_common_plug.c.
+"""
 
 import os
 import struct
@@ -14,8 +21,10 @@ CONTAINER_UUID = bytes(range(0x10))
 VOLUME_UUID = bytes(range(0x10, 0x20))
 KEK_UUID = bytes(range(0x20, 0x30))
 
-SALT = bytes(range(0x40, 0x50))
-WRAPPED = bytes(range(0x50, 0x78))
+SALT = bytes.fromhex("0d7426917b673738a1e39c987ec0f477")
+WRAPPED = bytes.fromhex(
+    "450319e1181941d5fb77d2a200c03ace7ebec71b76c56cb9faa9216403aa6be9df2118ddcac19c62"
+)
 ITERATIONS = 181461
 
 
@@ -46,7 +55,8 @@ def encrypt_sectors(key, first, data):
 
 
 def tagged(tag, value):
-    return bytes([tag, len(value)]) + value
+    length = bytes([len(value)]) if len(value) < 0x80 else bytes([0x81, len(value)])
+    return bytes([tag]) + length + value
 
 
 def keybag_header(object_type, entries):
@@ -73,12 +83,12 @@ def container_keybag():
 
 def wrapped_object():
     inner = (
-        tagged(0x80, b"\x01")
-        + tagged(0x81, bytes(range(0x00, 0x10)))
+        tagged(0x80, b"\x00")
+        + tagged(0x81, bytes(range(0x00, 0x20)))
         + tagged(0x82, (16).to_bytes(4, "little"))
         + tagged(0xa3, wrapped_kek())
     )
-    return tagged(0x30, b"\x91" + inner)
+    return tagged(0x30, inner)
 
 
 def wrapped_kek():
@@ -87,7 +97,7 @@ def wrapped_kek():
         + tagged(0x81, KEK_UUID)
         + tagged(0x82, (16).to_bytes(4, "little"))
         + tagged(0x83, WRAPPED)
-        + tagged(0x84, ITERATIONS.to_bytes(4, "little"))
+        + tagged(0x84, ITERATIONS.to_bytes(3, "big"))
         + tagged(0x85, SALT)
     )
 
@@ -105,19 +115,24 @@ def volume_keybag():
     return encrypt_sectors(VOLUME_UUID * 2, VOLUME_KEYBAG * (BLOCK // 512), bytes(data))
 
 
-def superblock():
+def superblock(transaction, keybag):
     data = bytearray(BLOCK)
+    struct.pack_into("<Q", data, 0x10, transaction)
     data[0x20:0x24] = b"NXSB"
     struct.pack_into("<I", data, 0x24, BLOCK)
     data[0x20 + 0x28:0x20 + 0x38] = CONTAINER_UUID
-    struct.pack_into("<Q", data, 0x20 + 0x4F0, CONTAINER_KEYBAG)
+    struct.pack_into("<I", data, 0x20 + 0x48, 2)
+    struct.pack_into("<Q", data, 0x20 + 0x50, 1)
+    struct.pack_into("<Q", data, 0x20 + 0x4F0, keybag)
     return bytes(data)
 
 
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     image = bytearray(VOLUME_KEYBAG * BLOCK + BLOCK)
-    image[0:BLOCK] = superblock()
+    image[0:BLOCK] = superblock(1, 0)
+    image[BLOCK:2 * BLOCK] = superblock(1, 0)
+    image[2 * BLOCK:3 * BLOCK] = superblock(2, CONTAINER_KEYBAG)
     image[CONTAINER_KEYBAG * BLOCK:CONTAINER_KEYBAG * BLOCK + BLOCK] = container_keybag()
     image[VOLUME_KEYBAG * BLOCK:VOLUME_KEYBAG * BLOCK + BLOCK] = volume_keybag()
     with open(os.path.join(here, "sample.img"), "wb") as handle:

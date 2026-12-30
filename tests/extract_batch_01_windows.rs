@@ -68,3 +68,32 @@ fn windows_extractors_reject_unrelated_input() {
         );
     }
 }
+
+#[test]
+fn repeated_record_prefixes_do_not_exhaust_memory() {
+    let start = std::time::Instant::now();
+    for (slug, prefix) in [
+        ("windows-hello", "$WINHELLO$"),
+        ("windows-hello", "$WINHELLO$*"),
+        ("racf-kdfaes-passphrase", "$racf-kdfaes$*"),
+    ] {
+        let text = prefix.repeat(300_000 / prefix.len());
+        let artifact = Artifact::from_bytes("text", text.into_bytes());
+        assert!(
+            extract::by_slug(slug).unwrap().extract(&artifact).is_err(),
+            "{slug}"
+        );
+    }
+    assert!(start.elapsed() < std::time::Duration::from_secs(20));
+
+    let good = &expected("windows-hello")[0];
+    let wide: Vec<u8> = format!("$WINHELLO$ {good}\n")
+        .bytes()
+        .flat_map(|byte| [byte, 0])
+        .collect();
+    let hashes = extract::by_slug("windows-hello")
+        .unwrap()
+        .extract(&Artifact::from_bytes("wide", wide))
+        .unwrap();
+    assert_eq!(hashes.len(), 1);
+}

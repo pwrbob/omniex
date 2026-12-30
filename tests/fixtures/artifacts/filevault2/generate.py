@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 BLOCK = 4096
 METADATA_BLOCK = 4
 ENCRYPTED_BLOCK = 10
-ENCRYPTED_BLOCKS = 2
+ENCRYPTED_BLOCKS = 4
 
 KEY = bytes(range(0x10))
 PHYSICAL_UUID = bytes(range(0x20, 0x30))
@@ -33,6 +33,13 @@ def wrapped_kek_struct():
     return bytes(data)
 
 
+def bare(value):
+    """CoreStorage writes the dictionary alone and ends it with NUL, as in the
+    test volume fvdetest.qcow2 of dfVFS."""
+    text = plistlib.dumps(value, fmt=plistlib.FMT_XML)
+    return text[text.index(b"<dict>") : text.rindex(b"</dict>") + 7] + b"\0"
+
+
 def plist():
     user = {
         "UserType": 0x10000001,
@@ -41,7 +48,7 @@ def plist():
         "PassphraseWrappedKEKStruct": wrapped_kek_struct(),
         "WrapVersion": 1,
     }
-    return plistlib.dumps({"CryptoUsers": [user]}, fmt=plistlib.FMT_XML)
+    return bare({"CryptoUsers": [user]})
 
 
 def metadata_block(xml, descriptor_offset, xml_offset):
@@ -65,7 +72,7 @@ def descriptor():
     return bytes(data)
 
 
-def encrypted_block(xml):
+def encrypted_block(xml, index):
     block = bytearray(8192)
     struct.pack_into("<H", block, 8, 1)
     struct.pack_into("<H", block, 10, 0x19)
@@ -77,7 +84,7 @@ def encrypted_block(xml):
     struct.pack_into("<I", block, 64 + 52, len(xml))
     block[xml_offset:xml_offset + len(xml)] = xml
     encryptor = Cipher(
-        algorithms.AES(KEY + PHYSICAL_UUID), modes.XTS(tweak=bytes(16))
+        algorithms.AES(KEY + PHYSICAL_UUID), modes.XTS(tweak=index.to_bytes(16, "little"))
     ).encryptor()
     return encryptor.update(bytes(block)) + encryptor.finalize()
 
@@ -103,21 +110,22 @@ def header():
 
 
 def group_plist():
-    return plistlib.dumps(
-        {"com.apple.corestorage.lvg.name": "fixture"}, fmt=plistlib.FMT_XML
-    )
+    return bare({"com.apple.corestorage.lvg.name": "fixture"})
 
 
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     xml = plist()
     group = group_plist()
-    image = bytearray(ENCRYPTED_BLOCK * BLOCK + 8192)
+    image = bytearray(ENCRYPTED_BLOCK * BLOCK + 2 * 8192)
     image[0:512] = header()
     image[METADATA_BLOCK * BLOCK:METADATA_BLOCK * BLOCK + BLOCK] = metadata_block(
         group, 512, 1024
     )
-    image[ENCRYPTED_BLOCK * BLOCK:] = encrypted_block(xml)
+    # A volume has more blocks of type 0x19, and only one holds the users.
+    image[ENCRYPTED_BLOCK * BLOCK:] = encrypted_block(
+        bare({"com.apple.corestorage.lvf.uuid": "fixture"}), 0
+    ) + encrypted_block(xml, 1)
     with open(os.path.join(here, "sample.img"), "wb") as handle:
         handle.write(image)
     common = f"$fvde$1$16${SALT.hex()}${ITERATIONS}${WRAPPED.hex()}"

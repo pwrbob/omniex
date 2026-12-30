@@ -6,44 +6,47 @@ This file documents the extractors currently registered in
 `Probe::Yes` for at least one valid artifact; extractors that are always
 `Probe::Maybe` override `Extractor::exact()` to return `false`.
 
+Network extractors read captures through `src/extract/net.rs`: `scan_frames`
+for frames, `scan_ip` for IP packets and `scan_datagrams` for UDP and ordered
+TCP data. Its `End` gives the probe answer and the error when nothing was found.
+
 - `pgp` - OpenPGP secret keys, including armored and binary keys, subkeys, and
   ECC. The extractor scans the whole keyring, so secret keys are found even
   when public-key packets come first. RSA keys render to the matching hashcat
   mode among `17010`, `17020`, `17030`, `17040`, and `17050`; ECC keys render
   for John's `gpg` format because hashcat 8.0.0 rejects their two-digit
-  public-key algorithm.
+  public-key algorithm. Keys without their secret part, version 3 keys and
+  messages whose session key is encrypted separately are noted and left out.
 - `ansible-vault` - Ansible Vault files (hashcat `16900`).
-- `filezilla-server` - FileZilla Server XML configurations (hashcat `15000`).
-- `enpass` - Enpass databases (John only), selected by the `.enpassdb`
+- `filezilla-server` - FileZilla Server XML configurations with salted SHA-512 hashes (hashcat `15000`); older MD5 users are left out.
+- `enpass` - Enpass databases (John only), selected by the `.enpassdb` or `.walletx`
   extension and requiring `--type` and `--opt version=<5|6|6.8>`, since the
   database does not record its KDF parameters.
 - `fernet` - Fernet tokens whose version, timestamp, IV, ciphertext, and HMAC
   layout is valid.
-- `jwt` - HMAC JSON Web Tokens whose header, payload, algorithm, and signature
-  length are structurally valid. Non-HMAC JWTs are reported as possible
-  candidates and require `--type`.
+- `jwt` - JSON Web Tokens with an HMAC signature, anywhere in a text. Tokens
+  with another algorithm are named as unsupported.
 - `known-hosts` - Hashed SSH `known_hosts` entries (John only).
-- `pwsafe` - Password Safe v3 databases in the John serialization.
-- `pwsafe-v3` - Password Safe v3 database headers for hashcat `40011`.
+- `pwsafe` - Password Safe v3 databases. hashcat `40011` needs the first 360 bytes, which a small database does not have.
 - `encfs` - EncFS `.encfs6.xml` configurations (John only).
 - `onepassword-agile` - 1Password agilekeychain `encryptionKeys.js` files, one hash per key.
 - `monero` - Monero `.keys` wallet files (John only).
-- `bks` - Bouncy Castle BKS v1/v2 keystores (John only).
-- `dashlane` - Dashlane `.aes` databases and secure archives (John only).
-- `geli` - FreeBSD GELI metadata from disk images.
+- `bks` - Bouncy Castle BKS v1/v2 and UBER keystores (John only).
+- `dashlane` - Dashlane `KWC3` vaults and secure archives (John only).
+- `geli` - FreeBSD GELI metadata from providers, `geli backup` files, and the partitions of disk images.
 - `openbsd-softraid` - OpenBSD softraid crypto metadata from disk images.
 - `pgpsda` - PGP self-decrypting archive stubs.
-- `iwork` - Apple iWork 2013/2014 password verifiers (`iwpv2`).
+- `iwork` - Apple iWork 2009 and later password verifiers: every `.iwpv2` entry of a ZIP, the `.iwpv2` file of a document in package form, and the central directory of iWork 2009 files.
 - `ecryptfs` - eCryptfs version 2 wrapped passphrases.
 - `kwallet` - legacy KDE KWallet files.
-- `odf` - encrypted OpenDocument packages.
+- `odf` - encrypted OpenDocument packages, and those of OpenOffice.org 1 to 3, whose manifests leave out the start key generation and key size. `content.xml` is used, or the first other member of at least 1024 bytes, which hashcat and John hash.
 - `winzip` - WinZip AES ZIP entries.
 - `apple-dmg-v1` - Apple DMG cdsaencr (header v1) images.
 - `apple-dmg-v2-3des` - Apple DMG encrcdsa (header v2) images whose key blob is wrapped with 3DES, as dmg2john reads them.
 - `bisq` - Bisq bitcoinj wallets.
-- `blockchain` - Blockchain.com wallet JSON.
+- `blockchain` - Blockchain.com wallet JSON, on its own or in the service's object, and version 1 blobs.
 - `cardano-byron` - Cardano Byron-era (Daedalus) `secret.key` files.
-- `electrum` - encrypted Electrum wallets.
+- `electrum` - encrypted Electrum wallets, with the patches version 4.5 and later append. John recognizes files over 16 KB only if their JSON is indented, as older versions write it.
 - `exodus` - Exodus `seed.seco` wallets.
 - `ethereum-pbkdf2` - Ethereum keystore wallets using PBKDF2.
 - `ethereum-presale` - Ethereum pre-sale wallets.
@@ -93,21 +96,22 @@ This file documents the extractors currently registered in
   `--opt checksum-only` emits checksum records only, like `zip2john -c`;
   `--opt full-data` streams the compressed entry when it exceeds hashcat's
   320 KiB data limit. Without either option, an entry above that limit is an
-  error that names both options.
+  error that names both options. `--opt entry=NAME` hashes one entry instead of
+  joining up to eight, which assumes that they share a password.
 - `securezip` - SecureZIP AES archives.
 - `rar3p`, `rar3hp` - RAR3 archives with password and header encryption.
 - `rar5` - RAR5 archives.
-- `sevenzip` - 7-Zip archives.
-- `oldoffice` - MS Office 97-2003 documents.
-- `office` - MS Office 2007+ documents.
-- `office2016-sheetprotection` - MS Office sheet protection records.
-- `pdf` - PDF user and owner password encryption dictionaries.
+- `sevenzip` - 7-Zip archives. Folders whose coders the tools cannot undo give the padding form, which only John reads.
+- `oldoffice` - MS Office 97-2003 documents and Access 2007 databases with RC4 encryption.
+- `office` - MS Office 2007+ documents, and Access databases and OneNote sections with agile encryption.
+- `office2016-sheetprotection` - Excel SHA-512 protection passwords of sheets, editable ranges, the workbook structure and the password to modify. Binary workbooks (`.xlsb`) are refused.
+- `pdf` - PDF user and owner password encryption dictionaries, each with the document ID of the trailer that names it.
 - `pst` - PST mail stores.
 - `sappse` - SAP PSE files.
 - `openssl-enc` - OpenSSL `enc` files. The `Salted__` envelope is detected directly; the cipher and digest are not stored, so extraction requires `--opt cipher=aes-256|aes-128` and `--opt digest=md5|sha1|sha256`. Ciphertexts that are not a multiple of the AES block size are refused because John's format only serializes AES. Base64 inputs are buffered up to 16 MiB; decode larger files first.
 - `pkcs12` - PKCS#12 and PFX bundle MAC records.
 - `pem-private-key` - PEM private keys.
-- `jks-private-key` - JKS and JCEKS private keys.
+- `jks-private-key` - private keys in JKS key stores. No tool reads those of JCEKS.
 - `sshng` - OpenSSH private keys.
 - `putty` - PuTTY private keys.
 - `xca` - XCA databases.
@@ -117,7 +121,7 @@ This file documents the extractors currently registered in
 - `clipperz` - Clipperz exports.
 - `onepassword-cloud` - 1Password cloudkeychain `profile.js` files.
 - `onepassword-mobile` - 1Password mobile account records.
-- `bitwarden-master-hash` - Bitwarden local data (`data.json`): the master password hash.
+- `bitwarden-master-hash` - Bitwarden local data (`data.json`): the master password hash. Old clients hashed the master key once, which the file does not tell: `--opt legacy`.
 - `lastpass` - LastPass LPB64 vaults, inline-prefixed browser exports, and SQLite `LastPassData` tables with a companion username.
 - `lpcli` - LastPass CLI state with companion username and iteration records.
 - `cryptosafe` - cryptoSafe vaults.
@@ -136,61 +140,63 @@ This file documents the extractors currently registered in
 - `multibit-wallet` - MultiBit Classic `.wallet` files.
 - `bitshares` - BitShares v0.x LevelDB wallets: the `checksum` record.
 - `wpa-pmkid` - WPA/WPA2 EAPOL handshakes and PMKID captures.
-- `wpa-pmkid-legacy` - legacy WPA PMKID captures.
+- `wpa-pmkid-legacy` - legacy WPA PMKID captures, with `--type` only, as `wpa-pmkid` finds the same records.
 - `krb5asrep23` - Kerberos AS-REP etype 23 exchanges.
 - `krb5asrep-aes` - Kerberos AS-REP etype 17 and 18 exchanges.
 - `krb5tgs23` - Kerberos TGS-REP etype 23 exchanges.
-- `dcc2` - DCC2 cached domain credential records.
+- `dcc2` - `$DCC2$` records in text dumps.
 - `dpapi` - DPAPI master key records.
-- `windows-hello` - Windows Hello PIN and container records.
-- `bitlocker` - BitLocker FVE volume metadata and VMK material. Raw volumes, MBR/GPT partitions, VDI images, and unencrypted QCOW2 images are read through the shared container layer. Use `--opt deep` to scan for embedded volumes that are not at a partition start.
+- `windows-hello` - `$WINHELLO$` PIN records in text dumps.
+- `bitlocker` - BitLocker FVE volume metadata and VMK material. Raw volumes, MBR partitions including logical ones, GPT partitions, VDI images, and unencrypted QCOW2 images without compressed clusters are read through the shared container layer. Use `--opt deep` to scan also for embedded volumes that are not at a partition start.
 - `veeam` - Veeam VBK backup metadata.
-- `apple-keychain` - macOS login keychains.
+- `apple-keychain` - macOS login keychains, by the database blob in the metadata table of every keychain in the file.
 - `apple-secure-notes` - Apple Secure Notes.
-- `macos-sha1`, `macos-sha512`, `macos-pbkdf2-sha512` - macOS local account password plists.
-- `iphone-passcode` - iOS backup keychain records.
-- `itunes-backup` - iTunes and Finder iOS backups.
+- `macos-sha1`, `macos-sha512`, `macos-pbkdf2-sha512` - macOS local account password plists in binary or XML form, or the decoded `ShadowHashData` value; `macos-sha1` also reads the text shadow files of macOS 10.4 to 10.6. An NT hash beside the salted one is named in a warning.
+- `iphone-passcode` - iOS system keybags, with the device UID key as the required `uid-key` companion.
+- `itunes-backup` - iTunes and Finder iOS backups (`Manifest.plist`, binary or XML). Keybags of another type and backups without a password are refused.
 - `apple-dmg-v2-aes` - Apple DMG encrcdsa (header v2) images whose key blob is AES-192 key-wrapped (hashcat 38300).
 - `android-backup` - Android backups.
-- `android-fde`, `android-fde-samsung` - Android FDE footers.
-- `luks-v1`, `luks-v2` - LUKS volume headers.
+- `android-fde`, `android-fde-samsung` - Android FDE footers. A footer in a partition of its own needs the userdata partition as `--companion data=`.
+- `luks-v1`, `luks-v2` - LUKS volume headers at the start of the artifact and of its partitions, also in VDI and QCOW2 images. A detached header needs the encrypted device as `--companion data=`.
 - `truecrypt`, `veracrypt` - TrueCrypt and VeraCrypt volume headers; `--opt offset=bootable|hidden|bootable+hidden|N` selects a system drive's or hidden volume's header; TrueCrypt's `--opt prf=ripemd160|ripemd160-boot|sha512|whirlpool` names the header hash function, which narrows the hashcat modes and enables John.
-- `diskcryptor` - DiskCryptor volumes.
+- `diskcryptor` - DiskCryptor volumes, at `--opt offset` in the image of a whole disk.
 - `filevault2` - FileVault 2 volumes.
 - `apfs` - APFS volumes.
 - `fscrypt` - Google fscrypt policy and key material.
 - `vmware-vmx` - VMware VMX encryption keySafe entries.
-- `signal` - Signal backups.
+- `signal` - `SecureSMS-Preferences.xml` of old Signal versions for Android; backups are not supported.
 - `telegram` - Telegram local data.
-- `sqlcipher` - SQLCipher databases.
+- `sqlcipher` - SQLCipher databases; the key derivation is given with `--opt preset` or `type` and `iterations`.
 - `flask-session` - Flask signed session cookies.
 - `racf-kdfaes-passphrase` - RACF KDFAES passphrase records.
-- `krb5tgs-aes` - Kerberos TGS-REP AES exchanges. The ticket key is salted with the service account, which the reply does not name, so it comes from `--opt account=`; the ticket realm completes the salt.
+- `krb5tgs-aes` - Kerberos TGS-REP AES exchanges. The ticket key is salted with the service account, which the reply does not name, so it comes from `--opt account=`; the ticket realm completes the salt. `--opt spn=` chooses among tickets for several services.
 - `krb5pa23`, `krb5pa-aes` - Kerberos AS-REQ pre-authentication exchanges.
-- `krb4` - Kerberos 4 exchanges.
+- `krb4` - Kerberos 4 KDC replies. `--opt key=des|afs` names the key derivation, which a reply does not tell.
 - `netntlmv1`, `netntlmv2` - NTLMSSP NetNTLM exchanges.
-- `mschapv2`, `chap` - MSCHAPv2 and CHAP exchanges.
-- `iscsi-chap` - iSCSI CHAP exchanges.
+- `mschapv2`, `chap` - MSCHAPv2 and CHAP exchanges in PPP, PPPoE, PPTP and L2TP.
+- `iscsi-chap` - iSCSI CHAP exchanges. `chap` extracts the same logins for John with `--type`.
 - `snmpv3` - SNMPv3 authenticated messages.
-- `radius` - RADIUS shared-secret exchanges.
+- `radius` - RADIUS shared-secret exchanges. A known password (`--companion radius-password=`) belongs to one user, whom `--opt user=` names when the capture holds several.
 - `tacacs-plus` - TACACS+ exchanges.
 - `sip-digest` - SIP digest authentication.
 - `ospf-md5` - OSPFv2 and RIPv2 MD5 authentication.
 - `tcp-md5` - TCP MD5 signatures.
-- `hsrp` - HSRP authentication.
-- `eigrp` - EIGRP authentication.
-- `sntp-ms` - MS SNTP authenticated packets.
+- `hsrp` - HSRP and GLBP MD5 authentication. VRRP packets are reported only.
+- `eigrp` - EIGRP authentication. The MD5 digest covers the TLVs after the authentication TLV without the last 20 bytes, which every packet of the real sample captures confirms.
+- `sntp-ms` - MS SNTP authenticated packets, told from NTP symmetric keys by the byte order and range of the key identifier.
 - `krb5db-aes`, `krb5db-old` - Kerberos database extracts from mimikatz, DSInternals, secretsdump/gosecretsdump and ntdissector. Keys printed without a salt need `--opt realm=`, as krb5db2hashcat's `--realm`; machine accounts and password history are left out.
 - `ike-psk` - IKEv1 aggressive-mode pre-shared-key exchanges, MD5 and SHA-1.
-- `ntlm` - SAM registry hives and plain NTLM hash lists.
+- `ntlm` - SAM registry hives, with their SYSTEM hive as the companion `SYSTEM`, and plain NTLM hash lists.
 - Plain hash lists for `md4`, `md5`, `lm`, `sha1`, `ripemd`, `sha224`, `sha256`, `sha384`, and `sha512`.
 - Plain hash lists also cover `gost`, `keccak`, `md2`, `sha0`, `sha3`, `sm3`, `streebog`, `tiger`, `whirlpool`, and `skein-512`.
 - Plain hash lists also cover `blake2b`, `blake2s-256`, `snefru`, `md6`, `has-160`, `panama`, `mdc2`, `radiogatun`, and `edon-r`.
 - Plain hash lists also cover `fugue`, `groestl`, `hamsi`, `jh`, `luffa`, `shabal`, `shavite3`, and `simd`.
-- `bestcrypt` - BestCrypt containers in the hashcat serialization.
 - `bestcrypt-container` - Jetico BestCrypt containers (`.jbc`) with key generator 5, as bestcrypt2john reads them.
 - `encdatavault-md5`, `encdatavault-pbkdf2` - ENCDataVault key and vault containers.
 - `keystore` - Java KeyStore container passwords.
 - `strip` - STRIP database password verifiers.
 - `o5logon` - Oracle O5LOGON authentication exchanges from TNS captures.
 - `pop3-apop` - POP3 APOP challenge-response exchanges from captures.
+- `vnc` - VNC challenge-response exchanges from captures (John only).
+- `lotus85` - Lotus Notes/Domino 8.5 user ID blobs (John only).
+- `oubliette-blowfish`, `oubliette-idea` - Oubliette password manager files (John only).

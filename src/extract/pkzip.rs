@@ -1,11 +1,15 @@
 //! PKZIP ZipCrypto archive extraction.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::sync::Arc;
 
 use byteorder::{ByteOrder, LittleEndian};
 
-use super::{Artifact, ExtractError, Extracted, Extractor, OptionSpec, Probe, ReadAt};
+use super::{
+    Artifact, ExtractError, Extracted, Extractor, LeftOut, OptionSpec, Probe, ReadAt, bounded,
+    budget_exceeded,
+};
 use crate::types::{Pkzip, PkzipPayload};
 use crate::{HashType, HashValue};
 
@@ -15,9 +19,11 @@ const LOCAL_HEADER: &[u8] = b"PK\x03\x04";
 const CENTRAL_HEADER: &[u8] = b"PK\x01\x02";
 const DATA_DESCRIPTOR: &[u8] = b"PK\x07\x08";
 const END_OF_CENTRAL: &[u8] = b"PK\x05\x06";
+const END_OF_CENTRAL_LENGTH: u64 = 22;
 const ZIP64_LOCATOR: &[u8] = b"PK\x06\x07";
 const ZIP64_LOCATOR_LENGTH: u64 = 20;
 const ZIP64_END_OF_CENTRAL: &[u8] = b"PK\x06\x06";
+const ZIP64_END_OF_CENTRAL_LENGTH: u64 = 56;
 
 const FLAG_ENCRYPTED: u16 = 0x0001;
 const FLAG_LOCAL_SIZE_UNKNOWN: u16 = 0x0008;
@@ -27,9 +33,7 @@ const AES_METHOD: u16 = 99;
 const MAX_CANDIDATES: usize = 8;
 const PARTIAL_LENGTH: u64 = 12 + 24;
 const MAX_EMBEDDED: u64 = 320 * 1024;
-const MAX_EXTRA: u64 = 64 * 1024;
 const MAX_CENTRAL_DIRECTORY: u64 = 64 * 1024 * 1024;
-const CHUNK: u64 = 64 * 1024;
 
 const OPTIONS: &[OptionSpec] = &[
     OptionSpec::flag(
@@ -40,9 +44,14 @@ const OPTIONS: &[OptionSpec] = &[
         "full-data",
         "embed the full compressed entry above hashcat's 320 KiB limit",
     ),
+    OptionSpec::value(
+        "entry",
+        "hash only the entry with this name, for archives with several passwords",
+    ),
 ];
 
 struct Entry {
+    name: Vec<u8>,
     version: u16,
     cmp_len: u64,
     decomp_len: u64,
@@ -57,58 +66,31 @@ pub(super) fn at(source: &dyn ReadAt, offset: u64, length: u64) -> io::Result<Ve
     source.read_vec(offset, length)
 }
 
-fn invalid(message: impl Into<String>) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message.into())
-}
-
-/// Finds `needle` from `start`, reading `CHUNK` bytes at a time.
-pub(super) fn find(source: &dyn ReadAt, start: u64, needle: &[u8]) -> io::Result<Option<u64>> {
+/// Every place of the end-of-central-directory signature that has room for the
+/// record, last first. The bytes can also be part of an archive comment.
+fn end_records(source: &dyn ReadAt) -> io::Result<Vec<u64>> {
     let length = source.len();
-    if needle.is_empty() || start >= length {
-        return Ok(None);
-    }
-    let overlap = needle.len().saturating_sub(1) as u64;
-    let mut window = vec![0; CHUNK as usize];
-    let mut offset = start;
-    while offset < length {
-        let wanted = usize::try_from((length - offset).min(CHUNK)).expect("window fits");
-        let read = source.read_at(offset, &mut window[..wanted])?;
-        if read == 0 {
-            return Ok(None);
-        }
-        if let Some(position) = window[..read]
-            .windows(needle.len())
-            .position(|slice| slice == needle)
-        {
-            return Ok(Some(offset + position as u64));
-        }
-        offset += (read as u64).saturating_sub(overlap).max(1);
-    }
-    Ok(None)
-}
-
-/// Finds the last occurrence of the end-of-central-directory signature.
-fn end_of_central_directory(source: &dyn ReadAt) -> io::Result<Option<u64>> {
-    let length = source.len();
-    if length < END_OF_CENTRAL.len() as u64 {
-        return Ok(None);
-    }
-    let tail = length.min(END_OF_CENTRAL.len() as u64 + u64::from(u16::MAX));
-    let mut data = vec![0; usize::try_from(tail).expect("tail fits")];
-    source.read_exact_at(length - tail, &mut data)?;
-    Ok(data
-        .windows(END_OF_CENTRAL.len())
-        .rposition(|slice| slice == END_OF_CENTRAL)
-        .map(|position| length - tail + position as u64))
+    let tail = length.min(END_OF_CENTRAL_LENGTH + u64::from(u16::MAX));
+    let data = source.read_vec(length - tail, tail)?;
+    Ok(memchr::memmem::rfind_iter(&data, END_OF_CENTRAL)
+        .map(|position| length - tail + position as u64)
+        .filter(|position| position + END_OF_CENTRAL_LENGTH <= length)
+        .collect())
 }
 
 pub(super) struct Directory {
+    /// Where the directory starts in the file.
     pub(super) offset: u64,
     size: u64,
     pub(super) entries: u64,
+    /// Bytes in front of the archive, such as a self-extracting stub, that
+    /// the offsets in the directory do not count.
+    pub(super) prefix: u64,
 }
 
-fn zip64_directory(source: &dyn ReadAt, eocd: u64) -> io::Result<Option<Directory>> {
+/// The zip64 end record and its position, which data in front of the archive
+/// moves from the recorded offset to right before the locator.
+fn zip64_directory(source: &dyn ReadAt, eocd: u64) -> io::Result<Option<(Directory, u64)>> {
     if eocd < ZIP64_LOCATOR_LENGTH {
         return Ok(None);
     }
@@ -118,63 +100,86 @@ fn zip64_directory(source: &dyn ReadAt, eocd: u64) -> io::Result<Option<Director
     if !header.starts_with(ZIP64_LOCATOR) {
         return Ok(None);
     }
-    let record = LittleEndian::read_u64(&header[8..16]);
-    if record >= source.len() {
-        return Ok(None);
+    let recorded = LittleEndian::read_u64(&header[8..16]);
+    for record in [
+        Some(recorded),
+        locator.checked_sub(ZIP64_END_OF_CENTRAL_LENGTH),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if record >= locator {
+            continue;
+        }
+        let mut end = [0u8; ZIP64_END_OF_CENTRAL_LENGTH as usize];
+        source.read_exact_at(record, &mut end)?;
+        if end.starts_with(ZIP64_END_OF_CENTRAL) {
+            let directory = Directory {
+                entries: LittleEndian::read_u64(&end[32..40]),
+                size: LittleEndian::read_u64(&end[40..48]),
+                offset: LittleEndian::read_u64(&end[48..56]),
+                prefix: 0,
+            };
+            return Ok(Some((directory, record)));
+        }
     }
-    let mut end = [0u8; 56];
-    source.read_exact_at(record, &mut end)?;
-    if !end.starts_with(ZIP64_END_OF_CENTRAL) {
-        return Ok(None);
-    }
-    Ok(Some(Directory {
-        entries: LittleEndian::read_u64(&end[32..40]),
-        size: LittleEndian::read_u64(&end[40..48]),
-        offset: LittleEndian::read_u64(&end[48..56]),
-    }))
+    Ok(None)
 }
 
 pub(super) fn central_directory(source: &dyn ReadAt) -> io::Result<Option<Directory>> {
-    let Some(eocd) = end_of_central_directory(source)? else {
-        return Ok(None);
-    };
-    let mut header = [0u8; 22];
-    source.read_exact_at(eocd, &mut header)?;
-    if !header.starts_with(END_OF_CENTRAL) {
-        return Ok(None);
+    for eocd in end_records(source)? {
+        if let Some(directory) = directory_at(source, eocd)? {
+            return Ok(Some(directory));
+        }
     }
+    Ok(None)
+}
+
+fn directory_at(source: &dyn ReadAt, eocd: u64) -> io::Result<Option<Directory>> {
+    let mut header = [0u8; END_OF_CENTRAL_LENGTH as usize];
+    source.read_exact_at(eocd, &mut header)?;
     let entries = u64::from(LittleEndian::read_u16(&header[10..12]));
     let size = u64::from(LittleEndian::read_u32(&header[12..16]));
     let offset = u64::from(LittleEndian::read_u32(&header[16..20]));
 
-    let directory = if entries == 0xffff || size == 0xffff_ffff || offset == 0xffff_ffff {
-        match zip64_directory(source, eocd)? {
-            Some(directory) => directory,
-            None => Directory {
-                offset,
-                size,
-                entries,
-            },
-        }
+    let plain = Directory {
+        offset,
+        size,
+        entries,
+        prefix: 0,
+    };
+    let (mut directory, end) = if entries == 0xffff || size == 0xffff_ffff || offset == 0xffff_ffff
+    {
+        zip64_directory(source, eocd)?.unwrap_or((plain, eocd))
     } else {
-        Directory {
-            offset,
-            size,
-            entries,
-        }
+        (plain, eocd)
     };
 
-    if directory.size > MAX_CENTRAL_DIRECTORY || directory.offset >= source.len() {
+    if directory.size > MAX_CENTRAL_DIRECTORY {
         return Ok(None);
     }
-    let mut signature = [0u8; 4];
-    if source
-        .read_exact_at(directory.offset, &mut signature)
-        .is_err()
-        || !signature.starts_with(CENTRAL_HEADER)
-    {
+    let starts_at = |offset: u64| -> io::Result<bool> {
+        if offset.saturating_add(4) > source.len() {
+            return Ok(false);
+        }
+        let mut signature = [0u8; 4];
+        source.read_exact_at(offset, &mut signature)?;
+        Ok(signature.starts_with(CENTRAL_HEADER))
+    };
+    if starts_at(directory.offset)? {
+        return Ok(Some(directory));
+    }
+    let Some(moved) = end
+        .checked_sub(directory.size)
+        .filter(|moved| *moved > directory.offset)
+    else {
+        return Ok(None);
+    };
+    if !starts_at(moved)? {
         return Ok(None);
     }
+    directory.prefix = moved - directory.offset;
+    directory.offset = moved;
     Ok(Some(directory))
 }
 
@@ -224,55 +229,64 @@ fn checksum(crc: u32, lastmod_time: u16, local_size_unknown: bool) -> String {
     }
 }
 
-fn supported(version: u16, flags: u16, cmptype: u16) -> bool {
-    flags & FLAG_ENCRYPTED != 0
-        && cmptype != AES_METHOD
-        && flags & FLAG_STRONG_ENCRYPTION == 0
-        && matches!(version, 10 | 20 | 45)
-        && matches!(cmptype, 0 | 8)
+/// Whether an entry uses ZipCrypto, and why it cannot be hashed if so. Other
+/// extractors read AES entries.
+fn zipcrypto(version: u16, flags: u16, cmptype: u16) -> Option<Result<(), &'static str>> {
+    if flags & FLAG_ENCRYPTED == 0
+        || cmptype == AES_METHOD
+        || flags & FLAG_STRONG_ENCRYPTION != 0
+        || matches!(version, 51 | 52 | 61..)
+    {
+        return None;
+    }
+    Some(if matches!(cmptype, 0 | 8) {
+        Ok(())
+    } else {
+        Err("ZipCrypto entries with a compression other than Deflate")
+    })
 }
 
 struct RawEntry {
+    name: Vec<u8>,
     version: u16,
-    flags: u16,
     cmptype: u16,
-    lastmod_time: u16,
     crc: u32,
     cmp_len: u64,
     decomp_len: u64,
     offset: u64,
 }
 
-fn entry(source: &dyn ReadAt, raw: RawEntry) -> io::Result<Entry> {
+const DAMAGED: &str = "damaged ZipCrypto entries";
+
+fn entry(source: &dyn ReadAt, raw: RawEntry) -> Result<Entry, &'static str> {
     let RawEntry {
+        name,
         version,
-        flags,
         cmptype,
-        lastmod_time,
         crc,
         cmp_len,
         decomp_len,
         offset,
     } = raw;
     let length = source.len();
-    if cmp_len == 0 || cmp_len == 0xffff_ffff || decomp_len < 4 || offset >= length {
-        return Err(invalid("empty PKZIP entry"));
+    if decomp_len < 4 {
+        return Err("ZipCrypto entries of less than four bytes");
     }
-    let local = at(source, offset, 30)?;
-    if !local.starts_with(LOCAL_HEADER) {
-        return Err(invalid("no PKZIP local header at the recorded offset"));
+    let local = at(source, offset, 30).map_err(|_| DAMAGED)?;
+    if !local.starts_with(LOCAL_HEADER) || cmp_len == 0 || cmp_len == 0xffff_ffff {
+        return Err(DAMAGED);
     }
+    // The check bytes belong to the local header, as zip2john reads them.
+    let flags = LittleEndian::read_u16(&local[6..8]);
+    let lastmod_time = LittleEndian::read_u16(&local[10..12]);
     let name_len = u64::from(LittleEndian::read_u16(&local[26..28]));
     let extra_len = u64::from(LittleEndian::read_u16(&local[28..30]));
     let offex = 30 + name_len + extra_len;
-    let data_start = offset
-        .checked_add(offex)
-        .filter(|start| *start <= length)
-        .ok_or_else(|| invalid("truncated PKZIP local header"))?;
-    if data_start.saturating_add(cmp_len) > length {
-        return Err(invalid("truncated PKZIP entry data"));
+    if (offset + offex).saturating_add(cmp_len) > length {
+        return Err(DAMAGED);
     }
     Ok(Entry {
+        name,
         version,
         cmp_len,
         decomp_len,
@@ -284,7 +298,11 @@ fn entry(source: &dyn ReadAt, raw: RawEntry) -> io::Result<Entry> {
     })
 }
 
-fn central_entries(source: &dyn ReadAt, directory: &Directory) -> io::Result<Vec<Entry>> {
+fn central_entries(
+    source: &dyn ReadAt,
+    directory: &Directory,
+    left_out: &mut LeftOut,
+) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     let length = source.len();
     let mut position = directory.offset;
@@ -299,7 +317,6 @@ fn central_entries(source: &dyn ReadAt, directory: &Directory) -> io::Result<Vec
         let version = LittleEndian::read_u16(&header[6..8]) & 0xff;
         let flags = LittleEndian::read_u16(&header[8..10]);
         let cmptype = LittleEndian::read_u16(&header[10..12]);
-        let lastmod_time = LittleEndian::read_u16(&header[12..14]);
         let crc = LittleEndian::read_u32(&header[16..20]);
         let mut cmp_len = u64::from(LittleEndian::read_u32(&header[20..24]));
         let mut decomp_len = u64::from(LittleEndian::read_u32(&header[24..28]));
@@ -309,12 +326,14 @@ fn central_entries(source: &dyn ReadAt, directory: &Directory) -> io::Result<Vec
         let mut disk = LittleEndian::read_u16(&header[34..36]);
         let mut offset = u64::from(LittleEndian::read_u32(&header[42..46]));
 
+        let Ok(name) = at(source, position + 46, name_len) else {
+            break;
+        };
         position += 46 + name_len + extra_len + comment_len;
-        if extra_len > MAX_EXTRA {
-            continue;
-        }
         if extra_len > 0 {
-            let extra = at(source, position - comment_len - extra_len, extra_len)?;
+            let Ok(extra) = at(source, position - comment_len - extra_len, extra_len) else {
+                break;
+            };
             zip64_extra(
                 &extra,
                 &mut decomp_len,
@@ -324,149 +343,183 @@ fn central_entries(source: &dyn ReadAt, directory: &Directory) -> io::Result<Vec
             );
         }
 
-        if disk != 0 || !supported(version, flags, cmptype) {
-            continue;
+        match zipcrypto(version, flags, cmptype) {
+            Some(Ok(())) if disk == 0 => {}
+            Some(Ok(())) => {
+                left_out.add("ZipCrypto entries on another volume");
+                continue;
+            }
+            Some(Err(reason)) => {
+                left_out.add(reason);
+                continue;
+            }
+            None => continue,
         }
-        let Ok(entry) = entry(
-            source,
-            RawEntry {
-                version,
-                flags,
-                cmptype,
-                lastmod_time,
-                crc,
-                cmp_len,
-                decomp_len,
-                offset,
-            },
-        ) else {
-            continue;
+        let raw = RawEntry {
+            name,
+            version,
+            cmptype,
+            crc,
+            cmp_len,
+            decomp_len,
+            offset: offset.saturating_add(directory.prefix),
         };
-        entries.push(entry);
+        match entry(source, raw) {
+            Ok(entry) => entries.push(entry),
+            Err(reason) => left_out.add(reason),
+        }
     }
     Ok(entries)
 }
 
-pub(super) fn descriptor_sizes(
-    source: &dyn ReadAt,
-    start: u64,
-) -> io::Result<Option<(u32, u64, u64)>> {
-    let Some(position) = find(source, start, DATA_DESCRIPTOR)? else {
-        return Ok(None);
-    };
-    let mut header = [0u8; 16];
-    if source.read_exact_at(position, &mut header).is_err() {
-        return Ok(None);
-    }
-    Ok(Some((
-        LittleEndian::read_u32(&header[4..8]),
-        u64::from(LittleEndian::read_u32(&header[8..12])),
-        u64::from(LittleEndian::read_u32(&header[12..16])),
-    )))
+/// CRC and sizes that a data descriptor gives for the entry before it.
+#[derive(Clone, Copy)]
+pub(super) struct Descriptor {
+    crc: u32,
+    pub(super) cmp_len: u64,
+    decomp_len: u64,
 }
 
-fn scanned_entries(source: &dyn ReadAt) -> io::Result<Vec<Entry>> {
-    let mut entries = Vec::new();
-    let length = source.len();
-    let mut search = 0;
-    while let Some(position) = find(source, search, LOCAL_HEADER)? {
-        search = position + LOCAL_HEADER.len() as u64;
-        if position + 30 > length {
-            break;
+/// Data descriptors by the start of the data they belong to, which their size
+/// tells. One pass serves every header of an archive.
+pub(super) fn descriptors(source: &dyn ReadAt) -> Result<BTreeMap<u64, Descriptor>, ExtractError> {
+    let mut found = BTreeMap::new();
+    for position in bounded::find_all(source, DATA_DESCRIPTOR, "ZIP archive")? {
+        let available = (source.len() - position).min(24);
+        let Ok(data) = at(source, position, available) else {
+            continue;
+        };
+        let mut add = |cmp_len: u64, decomp_len: u64| {
+            if let Some(start) = position.checked_sub(cmp_len).filter(|_| cmp_len > 0) {
+                found.entry(start).or_insert(Descriptor {
+                    crc: LittleEndian::read_u32(&data[4..8]),
+                    cmp_len,
+                    decomp_len,
+                });
+            }
+        };
+        // The compressed size of a zip64 archive has zeros there.
+        let is_wide = data.len() == 24 && data[12..16] == [0; 4];
+        if data.len() >= 16 && !is_wide {
+            add(
+                u64::from(LittleEndian::read_u32(&data[8..12])),
+                u64::from(LittleEndian::read_u32(&data[12..16])),
+            );
         }
-        let header = at(source, position, 30)?;
+        if is_wide {
+            add(
+                LittleEndian::read_u64(&data[8..16]),
+                LittleEndian::read_u64(&data[16..24]),
+            );
+        }
+    }
+    Ok(found)
+}
+
+fn scanned_entries(
+    source: &dyn ReadAt,
+    left_out: &mut LeftOut,
+) -> Result<Vec<Entry>, ExtractError> {
+    let mut entries = Vec::new();
+    let mut known = None;
+    let mut search = 0;
+    while let Some(position) = bounded::find_next(source, search, LOCAL_HEADER, "ZIP archive")? {
+        search = position + LOCAL_HEADER.len() as u64;
+        let Ok(header) = at(source, position, 30) else {
+            break;
+        };
         let version = LittleEndian::read_u16(&header[4..6]) & 0xff;
         let flags = LittleEndian::read_u16(&header[6..8]);
         let cmptype = LittleEndian::read_u16(&header[8..10]);
-        let lastmod_time = LittleEndian::read_u16(&header[10..12]);
         let mut crc = LittleEndian::read_u32(&header[14..18]);
         let mut cmp_len = u64::from(LittleEndian::read_u32(&header[18..22]));
         let mut decomp_len = u64::from(LittleEndian::read_u32(&header[22..26]));
         let name_len = u64::from(LittleEndian::read_u16(&header[26..28]));
         let extra_len = u64::from(LittleEndian::read_u16(&header[28..30]));
-        if !supported(version, flags, cmptype) {
-            continue;
+        match zipcrypto(version, flags, cmptype) {
+            Some(Ok(())) => {}
+            Some(Err(reason)) => {
+                left_out.add(reason);
+                continue;
+            }
+            None => continue,
         }
-        if extra_len > 0 && extra_len <= MAX_EXTRA {
-            let extra = at(source, position + 30 + name_len, extra_len)?;
-            let mut ignored = 0u64;
-            let mut disk = 0u16;
-            zip64_extra(
-                &extra,
-                &mut decomp_len,
-                &mut cmp_len,
-                &mut ignored,
-                &mut disk,
-            );
-        }
-        let offex = 30 + name_len + extra_len;
-        let Some(data_start) = position.checked_add(offex).filter(|start| *start <= length) else {
+        // An incomplete download can end in any field.
+        let (Ok(name), Ok(extra)) = (
+            at(source, position + 30, name_len),
+            at(source, position + 30 + name_len, extra_len),
+        ) else {
+            left_out.add(DAMAGED);
             break;
         };
-        if cmp_len == 0 || cmp_len == 0xffff_ffff || decomp_len < 4 {
-            match descriptor_sizes(source, data_start)? {
-                Some((found_crc, found_cmp, found_decomp)) => {
-                    if crc == 0 {
-                        crc = found_crc;
-                    }
-                    if cmp_len == 0 || cmp_len == 0xffff_ffff {
-                        cmp_len = found_cmp;
-                    }
-                    if decomp_len < 4 {
-                        decomp_len = found_decomp;
-                    }
-                }
-                None => continue,
-            }
+        let (mut ignored, mut disk) = (0u64, 0u16);
+        zip64_extra(
+            &extra,
+            &mut decomp_len,
+            &mut cmp_len,
+            &mut ignored,
+            &mut disk,
+        );
+        let data_start = position + 30 + name_len + extra_len;
+        // The CRC and sizes then follow the data; some programs leave another
+        // value in the CRC field.
+        if flags & FLAG_LOCAL_SIZE_UNKNOWN != 0 {
+            let known = match &known {
+                Some(known) => known,
+                None => known.insert(descriptors(source)?),
+            };
+            let Some(descriptor) = known.get(&data_start) else {
+                left_out.add(DAMAGED);
+                continue;
+            };
+            (crc, cmp_len, decomp_len) =
+                (descriptor.crc, descriptor.cmp_len, descriptor.decomp_len);
         }
-        if cmp_len == 0 || cmp_len == 0xffff_ffff || decomp_len < 4 {
-            continue;
-        }
-        let Some(data_end) = data_start.checked_add(cmp_len) else {
-            continue;
-        };
-        if data_end > length {
-            continue;
-        }
-        entries.push(Entry {
+        let raw = RawEntry {
+            name,
             version,
+            cmptype,
+            crc,
             cmp_len,
             decomp_len,
-            crc,
             offset: position,
-            offex,
-            cmptype,
-            checksum: checksum(crc, lastmod_time, flags & FLAG_LOCAL_SIZE_UNKNOWN != 0),
-        });
+        };
+        match entry(source, raw) {
+            Ok(entry) => {
+                // A signature inside the data is no header.
+                search = data_start + entry.cmp_len;
+                entries.push(entry);
+            }
+            Err(reason) => left_out.add(reason),
+        }
     }
     Ok(entries)
 }
 
-/// Candidates from bounded reads, for the probe: the central directory when
-/// there is one, otherwise a scan of an archive that starts with a local
-/// header. Anything else is not a ZIP archive.
-fn probe_candidates(source: &dyn ReadAt) -> io::Result<Vec<Entry>> {
-    if let Some(directory) = central_directory(source)? {
-        return central_entries(source, &directory);
+fn read_error(error: &io::Error) -> ExtractError {
+    ExtractError::Invalid(format!("cannot read ZIP archive: {error}"))
+}
+
+/// The entries of an archive, from its directory or, without one, from its
+/// local headers. The probe scans only a file that starts with a header.
+fn candidates(
+    source: &dyn ReadAt,
+    probe: bool,
+    left_out: &mut LeftOut,
+) -> Result<Vec<Entry>, ExtractError> {
+    let directory = central_directory(source).map_err(|error| read_error(&error))?;
+    if let Some(directory) = &directory {
+        let entries =
+            central_entries(source, directory, left_out).map_err(|error| read_error(&error))?;
+        if probe || !entries.is_empty() || !left_out.is_empty() {
+            return Ok(entries);
+        }
     }
     let mut magic = [0u8; 4];
-    if source.read_exact_at(0, &mut magic).is_err() || magic != *LOCAL_HEADER {
+    if probe && (source.read_exact_at(0, &mut magic).is_err() || magic != *LOCAL_HEADER) {
         return Ok(Vec::new());
     }
-    scanned_entries(source)
-}
-
-fn candidates(source: &dyn ReadAt) -> io::Result<Vec<Entry>> {
-    let mut entries = match central_directory(source)? {
-        Some(directory) => central_entries(source, &directory)?,
-        None => Vec::new(),
-    };
-    if entries.is_empty() {
-        entries = scanned_entries(source)?;
-    }
-    entries.sort_by_key(|entry| entry.cmp_len);
-    entries.truncate(MAX_CANDIDATES);
-    Ok(entries)
+    scanned_entries(source, left_out)
 }
 
 fn partial(source: &dyn ReadAt, entry: &Entry) -> Result<Vec<u8>, ExtractError> {
@@ -538,21 +591,43 @@ impl Extractor for PkzipExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match probe_candidates(artifact.primary()) {
+        let mut left_out = LeftOut::default();
+        match candidates(artifact.primary(), true, &mut left_out) {
             Ok(entries) if !entries.is_empty() => Probe::yes("PKZIP ZipCrypto entry"),
-            Ok(_) => Probe::No,
-            Err(error) => Probe::maybe(format!("cannot read artifact: {error}")),
+            Ok(_) => match left_out.report(artifact, false) {
+                Err(reason) => Probe::unsupported(reason.to_string()),
+                Ok(()) => Probe::No,
+            },
+            Err(error) if budget_exceeded(&error) => Probe::maybe(error.to_string()),
+            Err(_) => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
         let source = artifact.primary();
-        let entries = candidates(source).map_err(|error| {
-            ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-        })?;
+        let mut left_out = LeftOut::default();
+        let mut entries = candidates(source, false, &mut left_out)?;
+        left_out.report(artifact, !entries.is_empty())?;
         if entries.is_empty() {
             return Err(ExtractError::Unsupported(
                 "no PKZIP ZipCrypto entries found".to_owned(),
+            ));
+        }
+        if let Some(name) = artifact.option("entry") {
+            entries.retain(|entry| entry.name == name.as_bytes());
+            if entries.is_empty() {
+                return Err(ExtractError::Unsupported(
+                    "no ZipCrypto entry has the name that `--opt entry=` gives".to_owned(),
+                ));
+            }
+        }
+        entries.sort_by_key(|entry| entry.cmp_len);
+        entries.truncate(MAX_CANDIDATES);
+        if entries.len() > 1 {
+            artifact.note_skipped(format!(
+                "checking that {} entries share one password, which their joined hash needs; \
+                 `--opt entry=NAME` takes one",
+                entries.len()
             ));
         }
 

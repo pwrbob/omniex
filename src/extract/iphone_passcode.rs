@@ -3,7 +3,8 @@
 use byteorder::{BigEndian, ByteOrder};
 
 use super::{
-    Artifact, CompanionSpec, ExtractError, Extracted, Extractor, MemberRole, Probe, ReadAt,
+    Artifact, CompanionSpec, ExtractError, Extracted, Extractor, MemberRole, MemorySource, Probe,
+    ReadAt, plist,
 };
 use crate::parse;
 use crate::types::IphonePasscode;
@@ -12,9 +13,15 @@ use crate::{HashType, HashValue};
 pub struct IphonePasscodeExtractor;
 
 const KEYBAG_MAGIC: &[u8] = b"VERS";
-const PROBE_WINDOW: u64 = 1 << 20;
+/// Two windows and the records found in them fit the probe budget.
+const PROBE_WINDOW: u64 = 900 * 1024;
 const SCAN_CHUNK: usize = 64 * 1024;
-const MAX_PAYLOAD: usize = 1024 * 1024;
+/// Keybag records hold keys, salts and counters.
+const MAX_PAYLOAD: usize = 4096;
+/// Largest XML property list read whole.
+const MAX_XML: u64 = 64 * 1024 * 1024;
+/// `TYPE` of an iTunes backup keybag; 0 is the system keybag.
+const BACKUP_KEYBAG: u32 = 1;
 const MAX_RECORDS: usize = 4096;
 
 struct Record {
@@ -26,6 +33,8 @@ struct Keybag {
     salt: [u8; 20],
     iterations: u32,
     class_keys: Vec<[u8; 40]>,
+    /// Offset behind the last record.
+    end: u64,
 }
 
 fn read(source: &dyn ReadAt, offset: u64, len: usize) -> Result<Vec<u8>, ExtractError> {
@@ -56,7 +65,7 @@ fn parse_keybag(source: &dyn ReadAt, offset: u64) -> Result<Keybag, ExtractError
             break;
         }
         let length = usize::try_from(BigEndian::read_u32(&header[4..8])).unwrap_or(usize::MAX);
-        if length > MAX_PAYLOAD {
+        if length > MAX_PAYLOAD || (tag == KEYBAG_MAGIC && !records.is_empty()) {
             break;
         }
         let Ok(data) = read(source, position + 8, length) else {
@@ -78,6 +87,17 @@ fn parse_keybag(source: &dyn ReadAt, offset: u64) -> Result<Keybag, ExtractError
         return Err(ExtractError::Unsupported(format!(
             "unsupported iOS keybag version {version}"
         )));
+    }
+
+    let kind = records
+        .iter()
+        .find(|record| record.tag.as_slice() == b"TYPE")
+        .and_then(|record| as_u32(&record.data));
+    if kind == Some(BACKUP_KEYBAG) {
+        return Err(ExtractError::Unsupported(
+            "a backup keybag, which the passcode does not protect; use `--type itunes-backup`"
+                .to_owned(),
+        ));
     }
 
     let salt = records
@@ -134,6 +154,7 @@ fn parse_keybag(source: &dyn ReadAt, offset: u64) -> Result<Keybag, ExtractError
         salt,
         iterations,
         class_keys,
+        end: position,
     })
 }
 
@@ -171,6 +192,29 @@ fn offsets(source: &dyn ReadAt, from: u64, len: u64) -> Result<Vec<u64>, Extract
     Ok(found)
 }
 
+/// Whether `VERS` at `offset` is a keybag tag, with the length of a number,
+/// rather than the start of an ordinary word.
+fn version_tag(source: &dyn ReadAt, offset: u64) -> Result<bool, ExtractError> {
+    if source.len() < offset + 8 {
+        return Ok(false);
+    }
+    Ok(matches!(
+        BigEndian::read_u32(&read(source, offset, 8)?[4..]),
+        4 | 8
+    ))
+}
+
+/// The keybag of a manifest in XML form, which holds it as base64.
+fn xml_keybag(source: &dyn ReadAt) -> Option<MemorySource> {
+    let start = source.read_vec(0, source.len().min(1024)).ok()?;
+    if !plist::is_xml(&start) || source.len() > MAX_XML {
+        return None;
+    }
+    let manifest = plist::parse(&source.read_all().ok()?).ok()?;
+    let keybag = manifest.get("BackupKeyBag")?.as_data()?;
+    Some(MemorySource::new(keybag.to_vec()))
+}
+
 fn uid_key(artifact: &Artifact) -> Result<[u8; 16], ExtractError> {
     for member in artifact.members() {
         let MemberRole::Named(name) = &member.role else {
@@ -190,11 +234,11 @@ fn uid_key(artifact: &Artifact) -> Result<[u8; 16], ExtractError> {
             .source
             .read_exact_at(0, &mut data)
             .map_err(|error| ExtractError::Invalid(format!("cannot read UID key: {error}")))?;
-        while data.last().is_some_and(u8::is_ascii_whitespace) {
-            data.pop();
-        }
         if data.len() == 16 {
             return Ok(data.try_into().expect("sixteen-byte UID key"));
+        }
+        while data.last().is_some_and(u8::is_ascii_whitespace) {
+            data.pop();
         }
         let text = std::str::from_utf8(&data)
             .map_err(|_| ExtractError::Invalid("UID key is not ASCII hex".to_owned()))?;
@@ -209,9 +253,9 @@ fn uid_key(artifact: &Artifact) -> Result<[u8; 16], ExtractError> {
     ))
 }
 
-const COMPANIONS: &[CompanionSpec] = &[CompanionSpec::optional(
+const COMPANIONS: &[CompanionSpec] = &[CompanionSpec::required(
     "uid-key",
-    "device UID key when it is not stored in the keybag; `uid_key` and `uidkey` are accepted",
+    "device UID key, which no keybag holds; `uid_key` and `uidkey` are accepted",
 )];
 
 impl Extractor for IphonePasscodeExtractor {
@@ -224,48 +268,70 @@ impl Extractor for IphonePasscodeExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        let source = artifact.primary();
+        let xml = xml_keybag(artifact.primary());
+        let source = xml
+            .as_ref()
+            .map_or(artifact.primary(), |keybag| keybag as &dyn ReadAt);
         let len = source.len();
-        let mut found = Vec::new();
-        for (from, end) in [
-            (0, len.min(PROBE_WINDOW)),
-            (len.saturating_sub(PROBE_WINDOW), len),
-        ] {
-            let Ok(mut offsets) = offsets(source, from, end) else {
+        let ranges = if len <= 2 * PROBE_WINDOW {
+            vec![(0, len)]
+        } else {
+            vec![(0, PROBE_WINDOW), (len - PROBE_WINDOW, len)]
+        };
+        let mut tagged = false;
+        for (from, end) in ranges {
+            let Ok(found) = offsets(source, from, end) else {
                 return Probe::No;
             };
-            found.append(&mut offsets);
-        }
-        found.sort_unstable();
-        found.dedup();
-        if found.is_empty() {
-            return Probe::No;
-        }
-        for offset in &found {
-            if parse_keybag(source, *offset).is_ok() {
-                return Probe::yes("iOS keybag with a wrapped class key");
+            for offset in found {
+                match version_tag(source, offset) {
+                    Ok(true) => {}
+                    Ok(false) => continue,
+                    Err(_) => break,
+                }
+                match parse_keybag(source, offset) {
+                    Ok(_) => return Probe::yes("iOS keybag with a wrapped class key"),
+                    Err(ExtractError::Unsupported(_)) => {}
+                    Err(ExtractError::Invalid(_)) => tagged = true,
+                }
             }
         }
-        Probe::maybe("iOS keybag header is present but no class key is extractable")
+        if tagged {
+            Probe::maybe("iOS keybag header is present but no class key is extractable")
+        } else {
+            Probe::No
+        }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let source = artifact.primary();
-        let found = offsets(source, 0, source.len())?;
-        if found.is_empty() {
-            return Err(ExtractError::Unsupported("not an iOS keybag".to_owned()));
-        }
+        let xml = xml_keybag(artifact.primary());
+        let source = xml
+            .as_ref()
+            .map_or(artifact.primary(), |keybag| keybag as &dyn ReadAt);
         let mut keybags = Vec::new();
-        let mut last_error = None;
-        for offset in found {
+        let mut errors = Vec::new();
+        let mut end = 0;
+        for offset in offsets(source, 0, source.len())? {
+            if offset < end || !version_tag(source, offset)? {
+                continue;
+            }
             match parse_keybag(source, offset) {
-                Ok(keybag) => keybags.push(keybag),
-                Err(error) => last_error = Some(error),
+                Ok(keybag) => {
+                    end = keybag.end;
+                    keybags.push(keybag);
+                }
+                Err(error) if errors.contains(&error) => {}
+                Err(error) => errors.push(error),
             }
         }
         if keybags.is_empty() {
-            return Err(last_error
+            return Err(errors
+                .into_iter()
+                .next()
                 .unwrap_or_else(|| ExtractError::Unsupported("not an iOS keybag".to_owned())));
+        }
+        for error in errors {
+            artifact.note_skipped(format!("an iOS keybag: {error}"));
         }
         let uid_key = uid_key(artifact)?;
         let mut hashes = Vec::new();

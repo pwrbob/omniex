@@ -98,36 +98,20 @@ fn confident_token_files_auto_detect() {
 }
 
 #[test]
-fn non_hmac_jwt_is_possible_but_unconfirmed() {
-    let token = jwt(serde_json::json!({"alg": "RS256", "typ": "JWT"}), &[0; 64]);
-    let path = scratch("rs256.jwt");
-    std::fs::write(&path, &token).unwrap();
-
-    let extractor = extract::by_slug("jwt").expect("jwt extractor");
-    assert!(matches!(
-        extractor.probe(&Artifact::from_bytes("rs256.jwt", token.clone().into_bytes())),
-        Probe::Maybe(reason) if reason.contains("RS256")
-    ));
-
-    let automatic = omniex().arg("extract").arg(&path).output().unwrap();
-    assert_eq!(automatic.status.code(), Some(1));
-    assert!(
-        String::from_utf8_lossy(&automatic.stderr).contains("has no reliable signature"),
-        "{}",
-        String::from_utf8_lossy(&automatic.stderr)
-    );
-
-    let explicit = omniex()
-        .args(["extract", "--type", "jwt"])
-        .arg(&path)
-        .output()
-        .unwrap();
-    assert!(explicit.status.success());
-    assert_eq!(
-        String::from_utf8(explicit.stdout).unwrap().trim_end(),
-        token
-    );
-    let _ = std::fs::remove_file(path);
+fn a_jwt_without_an_hmac_is_named_as_unsupported() {
+    for (algorithm, signature) in [("RS256", 256), ("ES256", 64), ("EdDSA", 64)] {
+        let token = jwt(
+            serde_json::json!({"alg": algorithm, "typ": "JWT"}),
+            &vec![0; signature],
+        );
+        let extractor = extract::by_slug("jwt").expect("jwt extractor");
+        let input = Artifact::from_bytes("token.jwt", token.into_bytes());
+        assert!(matches!(
+            extractor.probe(&input),
+            Probe::Unsupported(reason) if reason.contains(algorithm)
+        ));
+        assert!(extractor.extract(&input).is_err());
+    }
 }
 
 #[test]

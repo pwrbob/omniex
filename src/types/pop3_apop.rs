@@ -9,6 +9,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "POP3 APOP",
     slug = "pop3-apop",
     hashcat = [37601],
+    modes_fn = pop3_apop_modes,
 )]
 pub struct Pop3Apop {
     /// Server challenge text
@@ -18,6 +19,17 @@ pub struct Pop3Apop {
     /// 16-byte MD5 digest
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 16],
+}
+
+const MAX_CHALLENGE: usize = 128;
+
+/// hashcat ends the challenge at the first `$`.
+pub fn pop3_apop_modes(value: &Pop3Apop) -> Vec<crate::Mode> {
+    if (1..=MAX_CHALLENGE).contains(&value.challenge.len()) && !value.challenge.contains('$') {
+        vec![crate::Mode::Hashcat(37601)]
+    } else {
+        Vec::new()
+    }
 }
 
 impl Parse for Pop3Apop {

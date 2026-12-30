@@ -1,10 +1,11 @@
 //! Virtual disk containers that wrap a logical disk in a larger file.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use byteorder::{BigEndian, ByteOrder, LittleEndian};
 
-use super::{Artifact, ExtractError, ReadAt};
+use super::{Artifact, ExtractError, ReadAt, read_failed};
 
 const VDI_MAGIC: u32 = 0xBEDA_107F;
 const VDI_VERSION: u32 = 0x0001_0001;
@@ -12,6 +13,13 @@ const VDI_SIGNATURE_OFFSET: usize = 0x40;
 const QCOW2_MAGIC: [u8; 4] = *b"QFI\xfb";
 const QCOW2_L2_COMPRESSED: u64 = 1 << 62;
 const QCOW2_OFFSET_MASK: u64 = 0x00ff_ffff_ffff_fe00;
+const QCOW2_L2_ZERO: u64 = 1;
+/// Dirty, corrupt and compression type: none changes how a plain cluster is
+/// read, unlike an external data file or extended L2 entries.
+const QCOW2_READABLE_FEATURES: u64 = 0b1011;
+const MAX_CACHED_L2: usize = 64;
+/// Block map values from here on are unallocated or read as zeros.
+const VDI_FIRST_HOLE: u32 = 0xffff_fffe;
 
 pub enum Container<'a> {
     Raw(&'a dyn ReadAt),
@@ -24,11 +32,10 @@ impl Container<'_> {
     ///
     /// Sparse regions always read back as zeros, so callers that search for a
     /// signature can skip them without changing the result.
-    #[must_use]
-    pub fn data_ranges(&self) -> Vec<(u64, u64)> {
+    pub fn data_ranges(&self) -> std::io::Result<Vec<(u64, u64)>> {
         match self {
-            Self::Raw(source) => vec![(0, source.len())],
-            Self::Vdi(source) => source.data_ranges(),
+            Self::Raw(source) => Ok(vec![(0, source.len())]),
+            Self::Vdi(source) => Ok(source.data_ranges()),
             Self::Qcow2(source) => source.data_ranges(),
         }
     }
@@ -100,18 +107,21 @@ impl<'a> Vdi<'a> {
         let data_offset = u64::from(LittleEndian::read_u32(&header[0x158..]));
         let virtual_size = LittleEndian::read_u64(&header[0x170..]);
         let block_size = u64::from(LittleEndian::read_u32(&header[0x178..]));
+        let block_extra = u64::from(LittleEndian::read_u32(&header[0x17c..]));
         let blocks_in_image = LittleEndian::read_u32(&header[0x180..]);
         if block_size == 0 || blocks_in_image == 0 {
             return Err(ExtractError::Invalid("invalid VDI block layout".to_owned()));
         }
         let raw = source
             .read_vec(block_map_offset, u64::from(blocks_in_image) * 4)
-            .map_err(|_| ExtractError::Invalid("truncated VDI block map".to_owned()))?;
+            .map_err(|error| read_failed(&error, "truncated VDI block map"))?;
         let blocks = raw
             .chunks_exact(4)
             .map(|chunk| {
                 let value = LittleEndian::read_u32(chunk);
-                (value != u32::MAX).then(|| data_offset + u64::from(value) * block_size)
+                (value < VDI_FIRST_HOLE).then(|| {
+                    data_offset + u64::from(value) * (block_size + block_extra) + block_extra
+                })
             })
             .collect();
         Ok(Self {
@@ -122,11 +132,16 @@ impl<'a> Vdi<'a> {
         })
     }
 
+    /// A block that several entries of the map name is given once: a hostile
+    /// map repeats one to make a search endless.
     fn data_ranges(&self) -> Vec<(u64, u64)> {
+        let mut seen = HashSet::new();
         logical_ranges(
             self.block_size,
             self.virtual_size,
-            self.blocks.iter().map(Option::is_some),
+            self.blocks
+                .iter()
+                .map(|block| block.is_some_and(|offset| seen.insert(offset))),
         )
     }
 }
@@ -171,8 +186,10 @@ pub struct Qcow2<'a> {
     source: &'a dyn ReadAt,
     cluster_size: u64,
     virtual_size: u64,
-    l2: Vec<Option<Vec<u64>>>,
+    l1: Vec<u64>,
+    l2: Mutex<HashMap<usize, Arc<Vec<u64>>>>,
     l2_entries: u64,
+    has_zero_flag: bool,
 }
 
 impl<'a> Qcow2<'a> {
@@ -207,6 +224,13 @@ impl<'a> Qcow2<'a> {
                 "encrypted QCOW2 images are not supported".to_owned(),
             ));
         }
+        let features = BigEndian::read_u64(&header[72..]);
+        if version == 3 && features & !QCOW2_READABLE_FEATURES != 0 {
+            return Err(ExtractError::Unsupported(
+                "QCOW2 images with an external data file or extended L2 entries are not supported"
+                    .to_owned(),
+            ));
+        }
         let virtual_size = BigEndian::read_u64(&header[24..]);
         let l1_size = BigEndian::read_u32(&header[36..]);
         let l1_offset = BigEndian::read_u64(&header[40..]);
@@ -219,47 +243,71 @@ impl<'a> Qcow2<'a> {
         }
         let l1 = source
             .read_vec(l1_offset, u64::from(l1_size) * 8)
-            .map_err(|_| ExtractError::Invalid("truncated QCOW2 L1 table".to_owned()))?;
+            .map_err(|error| read_failed(&error, "truncated QCOW2 L1 table"))?;
+        let l1: Vec<u64> = l1
+            .chunks_exact(8)
+            .map(|entry| BigEndian::read_u64(entry) & QCOW2_OFFSET_MASK)
+            .collect();
         let mut seen = HashSet::new();
-        let mut l2 = Vec::with_capacity(l1_size as usize);
-        for entry in l1.chunks_exact(8) {
-            let offset = BigEndian::read_u64(entry) & QCOW2_OFFSET_MASK;
-            if offset == 0 {
-                l2.push(None);
-                continue;
-            }
+        for offset in l1.iter().filter(|offset| **offset != 0) {
             if !offset.is_multiple_of(cluster_size) || !seen.insert(offset) {
                 return Err(ExtractError::Invalid(
                     "misaligned or shared QCOW2 L2 table".to_owned(),
                 ));
             }
-            let table = source
-                .read_vec(offset, cluster_size)
-                .map_err(|_| ExtractError::Invalid("truncated QCOW2 L2 table".to_owned()))?;
-            l2.push(Some(
-                table
-                    .chunks_exact(8)
-                    .map(BigEndian::read_u64)
-                    .collect::<Vec<_>>(),
-            ));
+            if offset.saturating_add(cluster_size) > source.len() {
+                return Err(ExtractError::Invalid("truncated QCOW2 L2 table".to_owned()));
+            }
         }
         Ok(Self {
             source,
             cluster_size,
             virtual_size,
-            l2,
+            l1,
+            l2: Mutex::default(),
             l2_entries,
+            has_zero_flag: version == 3,
         })
     }
 
-    fn data_ranges(&self) -> Vec<(u64, u64)> {
+    /// The L2 table of an L1 entry, read when it is first needed.
+    fn l2_table(&self, index: usize) -> std::io::Result<Option<Arc<Vec<u64>>>> {
+        let Some(offset) = self.l1.get(index).copied().filter(|offset| *offset != 0) else {
+            return Ok(None);
+        };
+        let mut cache = self.l2.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(table) = cache.get(&index) {
+            return Ok(Some(Arc::clone(table)));
+        }
+        let table: Arc<Vec<u64>> = Arc::new(
+            self.source
+                .read_vec(offset, self.cluster_size)?
+                .chunks_exact(8)
+                .map(BigEndian::read_u64)
+                .collect(),
+        );
+        if cache.len() >= MAX_CACHED_L2 {
+            cache.clear();
+        }
+        cache.insert(index, Arc::clone(&table));
+        Ok(Some(table))
+    }
+
+    /// Whether a cluster reads as zeros without data in the file.
+    fn is_hole(&self, entry: u64) -> bool {
+        entry & QCOW2_L2_COMPRESSED == 0
+            && (entry & QCOW2_OFFSET_MASK == 0 || self.has_zero_flag && entry & QCOW2_L2_ZERO != 0)
+    }
+
+    fn data_ranges(&self) -> std::io::Result<Vec<(u64, u64)>> {
         let mut ranges: Vec<(u64, u64)> = Vec::new();
-        for (level, table) in self.l2.iter().enumerate() {
-            let Some(table) = table else {
+        let mut seen = HashSet::new();
+        for level in 0..self.l1.len() {
+            let Some(table) = self.l2_table(level)? else {
                 continue;
             };
             for (index, entry) in table.iter().enumerate() {
-                if *entry == 0 {
+                if self.is_hole(*entry) || !seen.insert(*entry) {
                     continue;
                 }
                 let start = (level as u64)
@@ -278,7 +326,7 @@ impl<'a> Qcow2<'a> {
                 }
             }
         }
-        ranges
+        Ok(ranges)
     }
 }
 
@@ -301,11 +349,8 @@ impl ReadAt for Qcow2<'_> {
             let l1_index = (cluster / self.l2_entries) as usize;
             let l2_index = (cluster % self.l2_entries) as usize;
             let entry = self
-                .l2
-                .get(l1_index)
-                .and_then(|table| table.as_ref())
-                .and_then(|table| table.get(l2_index))
-                .copied()
+                .l2_table(l1_index)?
+                .and_then(|table| table.get(l2_index).copied())
                 .unwrap_or(0);
             if entry & QCOW2_L2_COMPRESSED != 0 {
                 return Err(std::io::Error::new(
@@ -314,7 +359,7 @@ impl ReadAt for Qcow2<'_> {
                 ));
             }
             let file_offset = entry & QCOW2_OFFSET_MASK;
-            if file_offset == 0 {
+            if self.is_hole(entry) {
                 out[done..done + chunk].fill(0);
                 done += chunk;
             } else {
@@ -421,7 +466,7 @@ mod tests {
         assert_eq!(container.read_at(0, &mut out).unwrap(), 8);
         assert_eq!(&out[..4], b"TEST");
         assert_eq!(out[4..], [0; 4]);
-        assert_eq!(container.data_ranges(), vec![(0, 0x1000)]);
+        assert_eq!(container.data_ranges().unwrap(), vec![(0, 0x1000)]);
     }
 
     #[test]
@@ -445,7 +490,10 @@ mod tests {
         }
         let artifact = Artifact::from_bytes("sparse.vdi", data);
         let container = Container::open(&artifact).expect("open VDI");
-        assert_eq!(container.data_ranges(), vec![(0, 0x1000), (0x3000, 0x1000)]);
+        assert_eq!(
+            container.data_ranges().unwrap(),
+            vec![(0, 0x1000), (0x3000, 0x1000)]
+        );
         let mut out = [0xffu8; 4];
         assert_eq!(container.read_at(0x1000, &mut out).unwrap(), 4);
         assert_eq!(out, [0; 4]);
@@ -476,7 +524,7 @@ mod tests {
         assert_eq!(container.read_at(0, &mut out).unwrap(), 8);
         assert_eq!(&out[..4], b"TEST");
         assert_eq!(out[4..], [0; 4]);
-        assert_eq!(container.data_ranges(), vec![(0, 0x1000)]);
+        assert_eq!(container.data_ranges().unwrap(), vec![(0, 0x1000)]);
     }
 
     #[test]
@@ -495,7 +543,10 @@ mod tests {
         }
         let artifact = Artifact::from_bytes("sparse.qcow2", data);
         let container = Container::open(&artifact).expect("open QCOW2");
-        assert_eq!(container.data_ranges(), vec![(0, 0x1000), (0x3000, 0x1000)]);
+        assert_eq!(
+            container.data_ranges().unwrap(),
+            vec![(0, 0x1000), (0x3000, 0x1000)]
+        );
     }
 
     #[test]
@@ -541,7 +592,7 @@ mod tests {
         data[24..32].copy_from_slice(&u64::MAX.to_be_bytes());
         let artifact = Artifact::from_bytes("sparse.qcow2", data);
         let container = Container::open(&artifact).expect("open QCOW2");
-        assert_eq!(container.data_ranges(), vec![(0, 0x1000)]);
+        assert_eq!(container.data_ranges().unwrap(), vec![(0, 0x1000)]);
     }
 
     #[test]

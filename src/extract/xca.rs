@@ -19,7 +19,8 @@ fn password_hash(data: &[u8], start: usize) -> Option<Xca> {
     Xca::parse(str::from_utf8(value).ok()?, &ParseOptions::default()).ok()
 }
 
-fn scan_hashes(artifact: &Artifact) -> Result<Vec<Xca>, ExtractError> {
+/// Every password hash, noting in `named` whether its key was seen at all.
+fn scan_hashes(artifact: &Artifact, named: &mut bool) -> Result<Vec<Xca>, ExtractError> {
     let source = artifact.primary();
     let len = source.len();
     if len < 512 {
@@ -62,6 +63,7 @@ fn scan_hashes(artifact: &Artifact) -> Result<Vec<Xca>, ExtractError> {
             if !buffer[index..].starts_with(KEY) {
                 continue;
             }
+            *named = true;
             if let Some(hash) = password_hash(&buffer, index + KEY.len())
                 && !hashes.contains(&hash)
             {
@@ -85,15 +87,16 @@ impl Extractor for XcaExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match scan_hashes(artifact) {
+        let mut named = false;
+        match scan_hashes(artifact, &mut named) {
             Ok(_) => Probe::yes("XCA SQLite settings password hash"),
-            Err(ExtractError::Invalid(reason)) => Probe::maybe(reason),
-            Err(ExtractError::Unsupported(_)) => Probe::No,
+            Err(ExtractError::Invalid(reason)) if named => Probe::maybe(reason),
+            Err(_) => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let hashes = scan_hashes(artifact)?;
+        let hashes = scan_hashes(artifact, &mut false)?;
         Ok(hashes
             .into_iter()
             .map(|hash| Box::new(hash) as Box<dyn HashValue>)

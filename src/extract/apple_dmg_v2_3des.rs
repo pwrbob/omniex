@@ -26,17 +26,18 @@ fn number<const N: usize>(data: &[u8], offset: usize) -> Result<[u8; N], Extract
         .ok_or_else(|| ExtractError::Invalid("truncated DMG header".to_owned()))
 }
 
-struct PasswordHeader {
-    algorithm: u32,
-    iterations: u32,
-    salt: Vec<u8>,
-    iv: Vec<u8>,
-    keyblob: Vec<u8>,
+pub(super) struct PasswordHeader {
+    pub(super) algorithm: u32,
+    pub(super) key_bits: u32,
+    pub(super) iterations: u32,
+    pub(super) salt: Vec<u8>,
+    pub(super) iv: Vec<u8>,
+    pub(super) keyblob: Vec<u8>,
 }
 
 /// Follows the key header pointers to the first password header, as
 /// dmg2john does; images can also carry recovery or certificate keys.
-fn password_header(
+pub(super) fn password_header(
     source: &dyn super::ReadAt,
     keycount: u32,
 ) -> Result<PasswordHeader, ExtractError> {
@@ -72,6 +73,7 @@ fn password_header(
             .map_err(|error| ExtractError::Invalid(format!("truncated DMG key blob: {error}")))?;
         return Ok(PasswordHeader {
             algorithm: BigEndian::read_u32(&header[88..92]),
+            key_bits: BigEndian::read_u32(&header[84..88]),
             iterations,
             salt: header[16..16 + salt_len].to_vec(),
             iv: header[52..84].to_vec(),
@@ -102,6 +104,7 @@ fn parse(artifact: &Artifact) -> Result<AppleDmgV2Des, ExtractError> {
         salt,
         iv: blob_iv,
         keyblob,
+        ..
     } = password;
     if algorithm != DES3_ALGORITHM {
         return Err(ExtractError::Unsupported(format!(
@@ -109,6 +112,9 @@ fn parse(artifact: &Artifact) -> Result<AppleDmgV2Des, ExtractError> {
         )));
     }
     let sparsebundle = artifact.member("data").is_some();
+    if !sparsebundle && source.len() <= dataoffset {
+        return Err(ExtractError::Unsupported(NEEDS_DATA.to_owned()));
+    }
     let (chunks, data_size, dataoffset) = if sparsebundle {
         (1, 8192, 0)
     } else {
@@ -148,6 +154,9 @@ fn parse(artifact: &Artifact) -> Result<AppleDmgV2Des, ExtractError> {
     })
 }
 
+const NEEDS_DATA: &str =
+    "the token of an encrypted sparse bundle; pass its `bands/0` with `--companion data=PATH`";
+
 const COMPANIONS: &[CompanionSpec] = &[CompanionSpec::optional("data", "sparsebundle data fork")];
 
 impl Extractor for AppleDmgV2DesExtractor {
@@ -162,6 +171,7 @@ impl Extractor for AppleDmgV2DesExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parse(artifact) {
             Ok(_) => Probe::yes("Apple DMG encrcdsa header"),
+            Err(ExtractError::Unsupported(reason)) if reason == NEEDS_DATA => Probe::maybe(reason),
             Err(_) => Probe::No,
         }
     }

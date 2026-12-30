@@ -9,6 +9,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "MS Office 2016 - SheetProtection",
     slug = "office2016-sheetprotection",
     hashcat = [25300],
+    modes_fn = sheetprotection_modes,
 )]
 pub struct Office2016Sheetprotection {
     /// Spin count
@@ -22,6 +23,16 @@ pub struct Office2016Sheetprotection {
     /// 64-byte hash
     #[field(role = digest, encoding = base64)]
     pub digest: [u8; 64],
+}
+
+const HASHCAT_SPIN_COUNT: u32 = 100_000;
+
+pub fn sheetprotection_modes(value: &Office2016Sheetprotection) -> Vec<crate::Mode> {
+    if value.spin_count == HASHCAT_SPIN_COUNT {
+        vec![crate::Mode::Hashcat(25300)]
+    } else {
+        Vec::new()
+    }
 }
 
 impl Parse for Office2016Sheetprotection {

@@ -128,3 +128,82 @@ fn iwork_rejects_an_oversized_verifier() {
         assert!(!matches!(extractor.probe(&artifact), Probe::Yes(_)));
     }
 }
+
+fn verifier() -> Vec<u8> {
+    use std::io::Read;
+    let file = std::fs::File::open(fixture("sample.key")).unwrap();
+    let mut archive = zip::ZipArchive::new(file).unwrap();
+    let mut data = Vec::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).unwrap();
+        if entry.name().unwrap().ends_with(".iwpv2") {
+            entry.read_to_end(&mut data).unwrap();
+        }
+    }
+    data
+}
+
+#[test]
+fn iwork_reads_every_verifier_and_notes_damaged_ones() {
+    let first = verifier();
+    let mut second = first.clone();
+    second[8] ^= 1;
+    let data = scratch_zip(
+        "folder.zip",
+        &[
+            ("damaged.key/.iwpv2", &first[..50]),
+            ("A.key/.iwpv2", &first),
+            ("B.key/.iwpv2", &second),
+        ],
+    );
+    let artifact = Artifact::from_bytes("folder.zip", data);
+    let extractor = extract::by_slug("iwork").unwrap();
+    assert!(matches!(extractor.probe(&artifact), Probe::Yes(_)));
+    assert_eq!(extractor.extract(&artifact).unwrap().len(), 2);
+    assert_eq!(artifact.take_skipped().len(), 1);
+
+    let only = scratch_zip("damaged.key", &[(".iwpv2", &first[..50])]);
+    assert!(matches!(
+        extractor.probe(&Artifact::from_bytes("damaged.key", only)),
+        Probe::Maybe(_)
+    ));
+}
+
+#[test]
+fn iwork_reads_the_verifier_file_of_a_package() {
+    let artifact = Artifact::from_bytes(".iwpv2", verifier());
+    let extractor = extract::by_slug("iwork").unwrap();
+    assert!(matches!(extractor.probe(&artifact), Probe::Yes(_)));
+    let hashes = extractor.extract(&artifact).unwrap();
+    assert_eq!(
+        hashes[0].render(&RenderOptions::default()).unwrap(),
+        std::fs::read_to_string(fixture("sample.hash"))
+            .unwrap()
+            .trim_end()
+    );
+}
+
+#[test]
+fn iwork_documents_over_the_probe_budget_are_detected() {
+    let filler = vec![b'x'; 3 << 20];
+    let mut data = std::io::Cursor::new(Vec::new());
+    {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+        let stored =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        let mut zip = zip::ZipWriter::new(&mut data);
+        for (name, content) in [("Data/video.mov", &filler), (".iwpv2", &verifier())] {
+            zip.start_file(name, stored).unwrap();
+            zip.write_all(content).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    assert!(matches!(
+        extract::select(
+            extract::EXTRACTORS,
+            &Artifact::from_bytes("big.key", data.into_inner())
+        ),
+        extract::Selection::Unique(extractor) if extractor.slug() == "iwork"
+    ));
+}

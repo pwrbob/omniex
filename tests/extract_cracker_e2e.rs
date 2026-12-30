@@ -259,6 +259,30 @@ fn every_fixture_manifest_yields_an_e2e_case() {
     );
 }
 
+/// Runs without the reference tools, so a fixture that no longer extracts, or
+/// never did, fails the fast suite.
+#[test]
+fn fixtures_extract_to_their_declared_lines() {
+    let mut failures = Vec::new();
+    for case in artifact_cases() {
+        for (tool, declared) in [(Tool::Hashcat, &case.hashcat), (Tool::John, &case.john)] {
+            let Some(declared) = declared else {
+                continue;
+            };
+            match library_extract(&case, tool) {
+                Ok(lines) if lines == *declared => {}
+                Ok(lines) => failures.push(format!(
+                    "{} for {}: {lines:?}",
+                    case.artifact.display(),
+                    tool_name(tool)
+                )),
+                Err(error) => failures.push(error),
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 fn hashcat_modes(case: &Case) -> Vec<u32> {
     case.descriptor
         .all_modes

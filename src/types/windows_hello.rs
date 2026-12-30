@@ -1,7 +1,7 @@
 //! Windows Hello PIN/password, rendered as a `$WINHELLO$` field sequence.
 
-use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
+use crate::parse::{self, FieldReader};
+use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
 /// Windows Hello PIN and password hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -11,56 +11,68 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
     hashcat = [28100],
 )]
 pub struct WindowsHello {
-    /// Hash algorithm name
+    /// Hash algorithm name (`SHA512`)
     #[field(role = other, encoding = ascii)]
     pub algorithm: String,
 
-    /// Iteration count
+    /// Iteration count (five digits)
     #[field(role = iterations, encoding = decimal)]
     pub iterations: u32,
 
-    /// Salt
+    /// 4-byte salt
     #[field(role = salt, encoding = hex)]
-    pub salt: Vec<u8>,
+    pub salt: [u8; 4],
 
-    /// Signature
+    /// 64-byte signature
     #[field(role = digest, encoding = hex)]
-    pub signature: Vec<u8>,
+    pub signature: [u8; 64],
 
-    /// Master key
+    /// 64-byte master key
     #[field(role = key, encoding = hex)]
-    pub master_key: Vec<u8>,
+    pub master_key: [u8; 64],
 
-    /// HMAC
+    /// 32-byte HMAC
     #[field(role = other, encoding = hex)]
-    pub hmac: Vec<u8>,
+    pub hmac: [u8; 32],
 
-    /// Verification blob
+    /// 692-byte verification blob
     #[field(role = ciphertext, encoding = hex)]
-    pub blob: Vec<u8>,
+    pub blob: [u8; 692],
 
-    /// Magic value
+    /// 17-byte magic value
     #[field(role = other, encoding = hex)]
-    pub magic: Vec<u8>,
+    pub magic: [u8; 17],
 }
+
+const ALGORITHM: &str = "SHA512";
+const ITERATIONS: std::ops::RangeInclusive<u32> = 10_000..=99_999;
 
 impl Parse for WindowsHello {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        let rest = parse::strip_prefix(input, "$WINHELLO$*", 0)?;
-        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 8)?;
-        Ok(Self {
-            algorithm: fields[0].0.to_owned(),
-            iterations: parse::decimal(fields[1].0, fields[1].1, "Windows Hello iteration count")?,
-            salt: parse::decode_hex(fields[2].0, fields[2].1)?,
-            signature: parse::decode_hex(fields[3].0, fields[3].1)?,
-            master_key: parse::decode_hex(fields[4].0, fields[4].1)?,
-            hmac: parse::decode_hex(fields[5].0, fields[5].1)?,
-            blob: parse::decode_hex(fields[6].0, fields[6].1)?,
-            magic: parse::decode_hex(fields[7].0, fields[7].1)?,
-        })
+        let mut fields = FieldReader::new(input, "$WINHELLO$*", '*')?;
+        fields.expect(ALGORITHM, "hash algorithm")?;
+        let iterations = fields.iterations()?;
+        if !ITERATIONS.contains(&iterations) {
+            return Err(fields.error(
+                ParseErrorKind::InvalidLength,
+                "the iteration count must have five digits",
+            ));
+        }
+        let value = Self {
+            algorithm: ALGORITHM.to_owned(),
+            iterations,
+            salt: fields.hex_array("salt")?,
+            signature: fields.hex_array("signature")?,
+            master_key: fields.hex_array("master key")?,
+            hmac: fields.hex_array("HMAC")?,
+            blob: fields.hex_array("verification blob")?,
+            magic: fields.hex_array("magic value")?,
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 
@@ -70,12 +82,12 @@ impl Render for WindowsHello {
             "$WINHELLO$*{}*{}*{}*{}*{}*{}*{}*{}",
             self.algorithm,
             self.iterations,
-            crate::format::hex(&self.salt),
-            crate::format::hex(&self.signature),
-            crate::format::hex(&self.master_key),
-            crate::format::hex(&self.hmac),
-            crate::format::hex(&self.blob),
-            crate::format::hex(&self.magic)
+            crate::format::hex(self.salt),
+            crate::format::hex(self.signature),
+            crate::format::hex(self.master_key),
+            crate::format::hex(self.hmac),
+            crate::format::hex(self.blob),
+            crate::format::hex(self.magic)
         )
     }
 }

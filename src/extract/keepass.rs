@@ -135,7 +135,7 @@ fn xml_keyfile_key(data: &[u8]) -> Result<Option<[u8; 32]>, ExtractError> {
     let Ok(text) = std::str::from_utf8(data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data)) else {
         return Ok(None);
     };
-    let Ok(document) = roxmltree::Document::parse(text) else {
+    let Ok(document) = super::parse_xml(text) else {
         return Ok(None);
     };
     let root = document.root_element();
@@ -183,7 +183,6 @@ fn xml_keyfile_key(data: &[u8]) -> Result<Option<[u8; 32]>, ExtractError> {
     Ok(Some(key))
 }
 
-/// Renders the `*1*64*<key>` suffix when a key file accompanies the database.
 /// Digest of the key file, if one is attached.
 pub(super) fn key_file(artifact: &Artifact, xml: bool) -> Result<Option<[u8; 32]>, ExtractError> {
     let Some(source) = artifact.member("keyfile") else {
@@ -251,6 +250,9 @@ fn parse_kdb(cursor: &mut Cursor<'_>, artifact: &Artifact) -> Result<Keepass, Ex
     })
 }
 
+/// The reason for databases that `keepass4` reads.
+const KDBX_4: &str = "KeePass KDBX v4 database";
+
 fn parse(artifact: &Artifact) -> Result<Keepass, ExtractError> {
     let mut cursor = Cursor::new(artifact.primary());
     if cursor.remaining() < 12 {
@@ -274,9 +276,7 @@ fn parse(artifact: &Artifact) -> Result<Keepass, ExtractError> {
     }
     let version = cursor.u32()?;
     if version & 0xffff_0000 >= VERSION_4 {
-        return Err(ExtractError::Unsupported(
-            "KeePass KDBX v4 database".to_owned(),
-        ));
+        return Err(ExtractError::Unsupported(KDBX_4.to_owned()));
     }
 
     let mut cipher = None;
@@ -293,12 +293,7 @@ fn parse(artifact: &Artifact) -> Result<Keepass, ExtractError> {
             if size == 0 {
                 break;
             }
-            let data = cursor.bytes(size)?;
-            if data != b"\r\n\r\n" {
-                return Err(ExtractError::Invalid(
-                    "invalid KeePass end-of-header field".to_owned(),
-                ));
-            }
+            cursor.bytes(size)?;
             break;
         }
         if size == 0 {
@@ -390,7 +385,8 @@ impl Extractor for KeepassExtractor {
         }
         match parse(artifact) {
             Ok(_) => Probe::yes("KeePass KDBX v2/v3 header"),
-            Err(ExtractError::Unsupported(_)) => Probe::No,
+            Err(ExtractError::Unsupported(reason)) if reason == KDBX_4 => Probe::No,
+            Err(ExtractError::Unsupported(reason)) => Probe::unsupported(reason),
             Err(ExtractError::Invalid(reason)) => Probe::maybe(reason),
         }
     }

@@ -91,10 +91,8 @@ fn extract_all(artifact: &Artifact, from: u64) -> Result<Vec<AndroidFdeSamsung>,
     })?;
     let mut hashes = Vec::new();
     for offset in offsets {
-        match footer(source, offset) {
-            Ok(hash) => hashes.push(hash),
-            Err(ExtractError::Unsupported(_)) => {}
-            Err(error) => return Err(error),
+        if let Ok(hash) = footer(source, offset) {
+            hashes.push(hash);
         }
     }
     if hashes.is_empty() {

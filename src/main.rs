@@ -14,7 +14,9 @@ use clap::{Args, CommandFactory as _, Parser, Subcommand, ValueEnum, ValueHint};
 use clap_complete::{ArgValueCandidates, CompleteEnv, CompletionCandidate};
 use omniex::extract;
 use omniex::registry;
-use omniex::{Encoding, FieldRole, HashValue, Mode, ParseOptions, RenderOptions, Tool};
+use omniex::{
+    Encoding, FieldRole, HashValue, Mode, ParseOptions, RenderError, RenderOptions, Tool,
+};
 use serde_json::{Value, json};
 
 mod ui;
@@ -597,7 +599,7 @@ fn run_extract(args: ExtractArgs) -> Result<(), CliError> {
         .iter()
         .map(|companion| {
             companion.split_once('=').ok_or_else(|| {
-                CliError::Input(format!("companion must be NAME=PATH, got `{companion}`"))
+                CliError::Usage(format!("companion must be NAME=PATH, got `{companion}`"))
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -618,7 +620,11 @@ fn run_extract(args: ExtractArgs) -> Result<(), CliError> {
             ),
         }
     }
-    for (name, path) in explicit {
+    let companion_names: Vec<&str> = explicit.iter().map(|(name, _)| *name).collect();
+    if let Some((_, extractor)) = extractor {
+        validate_companions(&companion_names, &[(extractor.slug(), extractor)])?;
+    }
+    for (name, path) in explicit.iter().copied() {
         let source = extract::FileSource::open(std::path::Path::new(path))
             .map_err(|error| CliError::Input(format!("cannot read companion {path}: {error}")))?;
         artifact = artifact.with_member(name.to_owned(), source);
@@ -657,6 +663,7 @@ fn run_extract(args: ExtractArgs) -> Result<(), CliError> {
     };
 
     validate_options(&options, &extractors)?;
+    validate_companions(&companion_names, &extractors)?;
 
     let mut outputs = Vec::new();
     let mut seen = HashSet::new();
@@ -688,63 +695,64 @@ fn run_extract(args: ExtractArgs) -> Result<(), CliError> {
         }
     }
 
-    match args.format {
-        OutputFormat::Json => {
-            ensure_compiled(&outputs)?;
-            let mut used_tools = Vec::with_capacity(outputs.len());
-            let entries = outputs
-                .iter()
-                .map(|(slug, value)| {
-                    let (used, hash) = render_hash(tool, value.as_ref()).map_err(|error| {
-                        CliError::Input(format!("cannot render extracted `{slug}` hash: {error}"))
-                    })?;
-                    used_tools.push(used);
-                    Ok(json!({
-                        "type": slug,
-                        "tool": used.name(),
-                        "hash": hash,
-                        "fields": json_fields(value.as_ref()),
-                    }))
-                })
-                .collect::<Result<Vec<_>, CliError>>()?;
-            print_json(&json!({
-                "omniex_version": env!("CARGO_PKG_VERSION"),
-                "command": "extract",
-                "tool": report_tool(tool, &used_tools),
-                "artifact": args.artifact.display().to_string(),
-                "results": entries,
-            }))
-        }
-        OutputFormat::Hash => write_hashes(&outputs, tool),
-        OutputFormat::Human => {
-            ensure_compiled(&outputs)?;
-            let context = human_context()?;
-            let mut blocks = Vec::with_capacity(outputs.len());
-            for (index, (slug, value)) in outputs.iter().enumerate() {
-                let descriptor = registry::by_slug(slug).ok_or_else(|| {
-                    CliError::Input(format!("no descriptor registered for `{slug}`"))
-                })?;
-                let rendered = render_hash(None, value.as_ref()).ok();
-                let serialized = rendered.as_ref().map(|(_, hash)| ("Hash", hash.as_str()));
-                blocks.push(verbose_value(
-                    &context,
-                    descriptor,
-                    value.as_ref(),
-                    serialized,
-                    args.full,
-                    ("Index", index + 1, outputs.len()),
-                ));
-            }
-            write_stdout(&format!(
-                "{}\n\n{}\n",
-                context.bold(&format!(
-                    "Artifact: {}",
-                    ui::escape_control(&args.artifact.display().to_string())
-                )),
-                blocks.join("\n\n")
-            ))
+    if args.format == OutputFormat::Hash {
+        return write_hashes(&outputs, tool);
+    }
+    ensure_compiled(&outputs)?;
+    let mut failures = RenderFailures::default();
+    let mut rendered = Vec::with_capacity(outputs.len());
+    for (slug, value) in &outputs {
+        match render_hash(tool, value.as_ref()) {
+            Ok((used, hash)) => rendered.push((*slug, value.as_ref(), used, hash)),
+            Err(error) => failures.add(slug, error),
         }
     }
+    failures.finish(rendered.len())?;
+
+    if args.format == OutputFormat::Json {
+        let used_tools: Vec<ToolArg> = rendered.iter().map(|(_, _, used, _)| *used).collect();
+        let entries = rendered
+            .iter()
+            .map(|(slug, value, used, hash)| {
+                json!({
+                    "type": slug,
+                    "tool": used.name(),
+                    "hash": hash,
+                    "fields": json_fields(*value),
+                })
+            })
+            .collect::<Vec<_>>();
+        return print_json(&json!({
+            "omniex_version": env!("CARGO_PKG_VERSION"),
+            "command": "extract",
+            "tool": report_tool(tool, &used_tools),
+            "artifact": args.artifact.display().to_string(),
+            "results": entries,
+        }));
+    }
+
+    let context = human_context()?;
+    let mut blocks = Vec::with_capacity(rendered.len());
+    for (index, (slug, value, _, hash)) in rendered.iter().enumerate() {
+        let descriptor = registry::by_slug(slug)
+            .ok_or_else(|| CliError::Input(format!("no descriptor registered for `{slug}`")))?;
+        blocks.push(verbose_value(
+            &context,
+            descriptor,
+            *value,
+            Some(("Hash", hash)),
+            args.full,
+            ("Index", index + 1, rendered.len()),
+        ));
+    }
+    write_stdout(&format!(
+        "{}\n\n{}\n",
+        context.bold(&format!(
+            "Artifact: {}",
+            ui::escape_control(&args.artifact.display().to_string())
+        )),
+        blocks.join("\n\n")
+    ))
 }
 
 fn format_candidates(candidates: &[extract::Candidate]) -> String {
@@ -1056,6 +1064,37 @@ fn validate_options(
     Ok(())
 }
 
+fn validate_companions(
+    names: &[&str],
+    extractors: &[(&'static str, &'static dyn extract::Extractor)],
+) -> Result<(), CliError> {
+    let mut supported: Vec<&'static str> = Vec::new();
+    for spec in extractors
+        .iter()
+        .flat_map(|(_, extractor)| extractor.companions())
+    {
+        if !supported.contains(&spec.name) {
+            supported.push(spec.name);
+        }
+    }
+    let Some(name) = names.iter().find(|name| !supported.contains(name)) else {
+        return Ok(());
+    };
+    let slugs = extractors
+        .iter()
+        .map(|(slug, _)| *slug)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let hint = if supported.is_empty() {
+        "it takes no companions".to_owned()
+    } else {
+        format!("supported companions: {}", supported.join(", "))
+    };
+    Err(CliError::Usage(format!(
+        "{slugs} does not accept `--companion {name}`; {hint}"
+    )))
+}
+
 fn ensure_compiled(outputs: &[(&'static str, Box<dyn HashValue>)]) -> Result<(), CliError> {
     if let Some((slug, _)) = outputs.iter().find(|(_, value)| value.streams()) {
         return Err(CliError::Usage(format!(
@@ -1073,17 +1112,57 @@ fn write_result(result: std::io::Result<()>) -> Result<(), CliError> {
     }
 }
 
+/// Extracted hashes that the selected tool does not read, counted per type and
+/// reason. They must not hide the hashes it does read.
+#[derive(Default)]
+struct RenderFailures(Vec<(&'static str, String, usize)>);
+
+impl RenderFailures {
+    fn add(&mut self, slug: &'static str, error: String) {
+        match self
+            .0
+            .iter_mut()
+            .find(|(known, reason, _)| *known == slug && *reason == error)
+        {
+            Some((_, _, count)) => *count += 1,
+            None => self.0.push((slug, error, 1)),
+        }
+    }
+
+    /// Warns about the failures, or fails when no hash could be rendered.
+    fn finish(self, rendered: usize) -> Result<(), CliError> {
+        if rendered == 0
+            && let Some((slug, error, _)) = self.0.first()
+        {
+            return Err(CliError::Input(format!(
+                "cannot render extracted `{slug}` hash: {error}"
+            )));
+        }
+        for (slug, error, count) in self.0 {
+            let hashes = if count == 1 { "hash" } else { "hashes" };
+            eprintln!("omniex: warning: left out {count} `{slug}` {hashes}: {error}");
+        }
+        Ok(())
+    }
+}
+
 fn write_hashes(
     outputs: &[(&'static str, Box<dyn HashValue>)],
     tool: Option<ToolArg>,
 ) -> Result<(), CliError> {
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
+    let mut failures = RenderFailures::default();
+    let mut written = 0;
     for (slug, value) in outputs {
         if value.streams() {
-            let tool = preferred_tool(tool, value.as_ref()).map_err(|error| {
-                CliError::Input(format!("cannot render extracted `{slug}` hash: {error}"))
-            })?;
+            let tool = match preferred_tool(tool, value.as_ref()) {
+                Ok(tool) => tool,
+                Err(error) => {
+                    failures.add(slug, error);
+                    continue;
+                }
+            };
             let options = RenderOptions {
                 tool: tool.into(),
                 ..RenderOptions::default()
@@ -1093,23 +1172,36 @@ fn write_hashes(
             })?;
             write_result(out.write_all(b"\n"))?;
         } else {
-            let (_, hash) = render_hash(tool, value.as_ref()).map_err(|error| {
-                CliError::Input(format!("cannot render extracted `{slug}` hash: {error}"))
-            })?;
-            write_result(
-                out.write_all(hash.as_bytes())
-                    .and_then(|()| out.write_all(b"\n")),
-            )?;
+            match render_hash(tool, value.as_ref()) {
+                Ok((_, hash)) => write_result(
+                    out.write_all(hash.as_bytes())
+                        .and_then(|()| out.write_all(b"\n")),
+                )?,
+                Err(error) => {
+                    failures.add(slug, error);
+                    continue;
+                }
+            }
         }
+        written += 1;
     }
-    write_result(out.flush())
+    write_result(out.flush())?;
+    failures.finish(written)
 }
 
 fn preferred_tool(requested: Option<ToolArg>, value: &dyn HashValue) -> Result<ToolArg, String> {
-    if let Some(tool) = requested {
-        return Ok(tool);
-    }
     let modes = value.modes();
+    if let Some(tool) = requested {
+        let reads = modes.iter().any(|mode| match tool {
+            ToolArg::Hashcat => matches!(mode, Mode::Hashcat(_)),
+            ToolArg::John => matches!(mode, Mode::John(_)),
+        });
+        return if reads {
+            Ok(tool)
+        } else {
+            Err(RenderError::UnsupportedTool(tool.into()).to_string())
+        };
+    }
     if value.streams() && modes.iter().any(|mode| matches!(mode, Mode::John(_))) {
         return Ok(ToolArg::John);
     }

@@ -6,7 +6,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
 
 /// Apple File System volume hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "Apple File System (APFS)", slug = "apfs", hashcat = [18300])]
+#[hash(name = "Apple File System (APFS)", slug = "apfs", hashcat = [18300], john = ["FVDE"])]
 pub struct Apfs {
     /// Core Data key (`2`)
     #[field(role = other, encoding = decimal)]

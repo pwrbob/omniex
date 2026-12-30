@@ -73,10 +73,10 @@ pub struct WpaPmkid {
 pub(crate) const KIND_PMKID: u8 = 1;
 pub(crate) const KIND_EAPOL: u8 = 2;
 const KIND_FT_PMKID: u8 = 3;
-const KIND_FT_EAPOL: u8 = 4;
+pub(crate) const KIND_FT_EAPOL: u8 = 4;
 
 const MAX_ESSID: usize = 32;
-const MAX_KEY_HOLDER: usize = 48;
+pub(crate) const MAX_KEY_HOLDER: usize = 48;
 
 /// An EAPOL-Key frame up to and including its key data length.
 pub(crate) const MIN_EAPOL: usize = 99;
@@ -90,7 +90,7 @@ pub(crate) const FRAME_MIC: std::ops::Range<usize> = 81..97;
 /// Message pair flag: the replay counters were not checked.
 const REPLAY_UNCHECKED: u8 = 0x80;
 /// Message pair flag on a PMKID: computed with HMAC-SHA256.
-const PMKID_SHA256: u8 = 0x02;
+pub(crate) const PMKID_SHA256: u8 = 0x02;
 
 const JOHN_TAG: &str = "$WPAPSK$";
 const HCCAP_LEN: usize = 356;

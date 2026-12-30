@@ -90,9 +90,9 @@ slug = "pkcs12"
 reference = "john:pfx2john.py"
 format = "john"
 
+# pfx2john.py leaves a segment header in the data of a constructed string.
 [[case]]
 name = "cms-t6752-ov-user-ff"
 path = "tests/cms/samplekeys/t6752-ov-user-ff.p12"
 slug = "pkcs12"
-reference = "john:pfx2john.py"
-format = "john"
+reference = "structural"

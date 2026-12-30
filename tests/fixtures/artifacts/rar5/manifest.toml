@@ -1,5 +1,5 @@
 type = "rar5"
-generator = "synthetic RAR5 blocks with encrypted header and file extra records"
+generator = "tests/fixtures/artifacts/rar5/generate.py"
 notes = "Synthetic archive; no real credentials. archive.rar holds two encrypted file records, header.rar holds an encrypted header."
 
 [[case]]

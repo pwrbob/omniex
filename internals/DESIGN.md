@@ -72,8 +72,8 @@ When adding a mode:
 
 Slugs are lowercase kebab-case and describe the hash type, not the tool that
 consumes it. Encode the algorithm plus the distinguishing parameter or
-representation, for example `salted-md5`, `pkcs8-pbes2`, `dmg-encrcdsa-v2`, or
-`office-agile`. The rule applies to display names too: `slugs_and_names_do_not_name_the_cracker`
+representation, for example `salted-md5`, `ethereum-scrypt`, `apple-dmg-v2-aes`, or
+`luks-v2`. The rule applies to display names too: `slugs_and_names_do_not_name_the_cracker`
 `tests/coverage.rs` test enforces it for both.
 
 Do not put `hashcat`, `john`, `opencl`, mode numbers, product names, or a file
@@ -231,7 +231,7 @@ omniex extract <artifact> [--type <slug>|--all] [--format human|hash|json] [--to
 - `extract` prints one warning on stderr for each reason a recognized record
   was left out, such as a packet longer than the tools read. Extractors record
   it with `Artifact::note_skipped`; `extract::run` does so for values without
-  a mode. If nothing is left, the reason is the error.
+  a mode or with a control character in their text. If nothing is left, the reason is the error.
 - Auto-detection gives every probe a 2 MiB read budget. A probe that needs
   more does full-artifact analysis and must be selected with `--type`, so
   detection time stays bounded regardless of artifact size. Probes inspect
@@ -262,17 +262,20 @@ omniex extract <artifact> [--type <slug>|--all] [--format human|hash|json] [--to
   must be a regular file, and it replaces an implicit sibling with the same
   role.
 - `Artifact::open_file` attaches `<artifact>.salt`, `<artifact>.keyfile`, and
-  `<artifact>.key` only when they are regular files that are not symlinks and
-  are at most `IMPLICIT_COMPANION_LIMIT` (1 MiB). A hostile archive must not be
+  `<artifact>.key`, or the artifact's name with that extension instead of its
+  own when the first does not exist, only when they are regular files that are
+  not symlinks and are at most `IMPLICIT_COMPANION_LIMIT` (1 MiB). A hostile archive must not be
   able to point a sidecar at an unrelated local file, a FIFO, or a device and
   have its bytes copied into a hash. The CLI reports every attached or ignored
   sibling on stderr. The artifact itself must also be a regular file.
 - `extract` values whose payload streams from the artifact, such as a PKZIP
   data record above hashcat's 320 KiB limit, require `--format hash`; JSON and
   human output reject them instead of buffering the payload.
-- `--tool` defaults to `hashcat` and selects only the output serialization:
-  `hashcat` or `john`. It never changes input parsing. Rendering fails when the
-  concrete value has no mode for the selected tool.
+- `--tool` selects only the output serialization: `hashcat` or `john`. Without
+  it, a hash is written for hashcat when a mode fits its values, and for John
+  otherwise. It never changes input parsing. `parse` fails when a value has no
+  mode for the selected tool; `extract` prints the others, warns, and fails
+  only when none is left.
 - `--format` controls presentation: `human`, `hash`, or `json`. `parse`
   defaults to `human`; `extract` defaults to `hash`.
 - `--full` disables center truncation of long values in human output.
@@ -357,14 +360,14 @@ mode, or similar value is not encoded in the artifact, extraction needs an
 explicit option. Extraction options are added when the first format requires
 them.
 
-The first extractor handles OpenPGP secret keys via the `pgp` crate, including
+The first extractor handles OpenPGP secret keys, including
 RSA, DSA, ElGamal, ECDSA, ECDH, and EdDSA keys. It scans every packet, so a
 keyring that starts with public keys and contains secret keys later is still
 recognized. It emits the `pgp` type. For RSA keys the value reports the matching hashcat mode from `17010`, `17020`, `17030`,
 `17040`, and `17050`, selected by string-to-key hash and cipher. ECC keys report
 John's `gpg` format only because hashcat 8.0.0 does not load their two-digit
-public-key algorithm. The extractor rejects simple and salted string-to-key
-secrets, although the type reads both.
+public-key algorithm. Keys and messages that no line can describe are left out
+with a note.
 
 ## Scope
 

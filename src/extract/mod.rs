@@ -181,6 +181,12 @@ pub const IMPLICIT_COMPANION_LIMIT: u64 = 1 << 20;
 const IMPLICIT_COMPANIONS: [(&str, &str); 3] =
     [("salt", "salt"), ("keyfile", "keyfile"), ("key", "keyfile")];
 
+/// Files of an ENCDataVault that decide on the key derivation of the vault
+/// next to them.
+const VAULT_FILES: [&str; 2] = ["filesystem.dat", "index.dat"];
+const VAULT_COMPANIONS: [(&str, &str); 2] =
+    [("enckey.dat", "enckey"), ("keychain.dat", "keychain")];
+
 /// Sibling file considered as an implicit companion while opening an artifact.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanionNotice {
@@ -386,15 +392,52 @@ impl Artifact {
 
     /// Opens a file as an artifact and reports the siblings it considered.
     ///
-    /// `<artifact>.salt`, `<artifact>.keyfile`, and `<artifact>.key` are
-    /// attached only when they are regular files, not symlinks, and no larger
+    /// `<artifact>.salt`, `<artifact>.keyfile`, and `<artifact>.key`, or
+    /// without the first the artifact's name with that extension instead of
+    /// its own, are attached, and next to the `filesystem.dat` or `index.dat` of
+    /// an ENCDataVault also `enckey.dat` and `keychain.dat`, only when they are
+    /// regular files, not symlinks, and no larger
     /// than [`IMPLICIT_COMPANION_LIMIT`]. Other siblings with those names are
     /// ignored and reported with a reason.
     pub fn open_file(path: &Path) -> io::Result<(Self, Vec<CompanionNotice>)> {
         let mut artifact = Self::new(path.display().to_string(), FileSource::open(path)?);
         let mut notices = Vec::new();
-        for (extension, role) in IMPLICIT_COMPANIONS {
-            let companion = path.with_extension(extension);
+        // `db.kdbx.key` names its artifact; `db.key` can belong to another
+        // file, so it counts only without the first.
+        let mut companions: Vec<_> = IMPLICIT_COMPANIONS
+            .iter()
+            .map(|(extension, role)| {
+                let mut appended = path.as_os_str().to_owned();
+                appended.push(".");
+                appended.push(extension);
+                let appended = PathBuf::from(appended);
+                let companion = if fs::symlink_metadata(&appended).is_ok() {
+                    appended
+                } else {
+                    path.with_extension(extension)
+                };
+                (companion, *role)
+            })
+            .collect();
+        let vault = path
+            .file_name()
+            .and_then(std::ffi::OsStr::to_str)
+            .is_some_and(|name| {
+                VAULT_FILES
+                    .iter()
+                    .any(|file| name.eq_ignore_ascii_case(file))
+            });
+        if vault {
+            companions.extend(
+                VAULT_COMPANIONS
+                    .iter()
+                    .map(|(file, role)| (path.with_file_name(file), *role)),
+            );
+        }
+        for (companion, role) in companions {
+            if artifact.member(role).is_some() {
+                continue;
+            }
             if companion == path {
                 continue;
             }
@@ -853,6 +896,7 @@ mod aix;
 mod ansible;
 mod apple_dmg_v2_3des;
 mod bisq;
+mod bitcoinj;
 mod bitshares_v2;
 mod bks;
 mod blockchain;
@@ -872,10 +916,12 @@ mod geli;
 mod hashdump;
 mod hashlist;
 mod iwork;
+mod json;
 mod jwt;
 mod known_hosts;
 mod kwallet;
 mod ldap;
+mod leveldb;
 mod lotus;
 mod lotus85;
 mod metamask;
@@ -884,10 +930,12 @@ mod multibit;
 mod odf;
 mod onepassword_agile;
 mod openbsd_softraid;
+mod partitions;
 mod pgp;
 mod pgpdisk;
 mod pgpsda;
 mod pgpwde;
+mod plist;
 mod pwsafe;
 mod racf;
 mod shadow;
@@ -918,6 +966,7 @@ mod lpcli;
 mod mozilla_3des;
 mod mozilla_aes;
 mod multibit_wallet;
+pub(crate) mod net;
 mod office;
 mod office2016_sheetprotection;
 mod oldoffice;
@@ -1008,6 +1057,7 @@ mod keystore;
 mod o5logon;
 mod oubliette;
 mod pop3_apop;
+mod streams;
 mod strip;
 
 pub static EXTRACTORS: &[&dyn Extractor] = &[
@@ -1107,7 +1157,6 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &pgpsda::PgpsdaExtractor,
     &pgpwde::PgpwdeExtractor,
     &pwsafe::PwsafeExtractor,
-    &pwsafe::PwsafeV3Extractor,
     &racf::RacfExtractor,
     &shadow::Apr1Extractor,
     &shadow::BcryptExtractor,
@@ -1250,59 +1299,370 @@ pub fn by_slug(slug: &str) -> Option<&'static dyn Extractor> {
         .find(|extractor| extractor.slug() == slug)
 }
 
-/// Fails if an extractor found only records longer than the tools read, and
-/// notes them on the artifact if it found others too.
-pub(crate) fn report_too_long(
+/// Reports a failed read as `truncated`, unless the probe's read budget ended.
+pub(crate) fn read_failed(error: &io::Error, truncated: &str) -> ExtractError {
+    let message = error.to_string();
+    ExtractError::Invalid(if message.contains(BUDGET_EXCEEDED) {
+        message
+    } else {
+        truncated.to_owned()
+    })
+}
+
+/// Reads a companion that holds one line of text, without a byte order mark
+/// and the space around it. `None` means that it was not given or is empty.
+pub(crate) fn companion_text(
     artifact: &Artifact,
-    found: bool,
-    too_long: usize,
+    name: &str,
+) -> Result<Option<String>, ExtractError> {
+    let Some(source) = artifact.member(name) else {
+        return Ok(None);
+    };
+    let data = source.read_all().map_err(|error| {
+        ExtractError::Invalid(format!("cannot read the companion `{name}`: {error}"))
+    })?;
+    let text = decode_text(data, name).map_err(|_| {
+        ExtractError::Invalid(format!(
+            "the companion `{name}` is neither UTF-8 nor UTF-16 text"
+        ))
+    })?;
+    Ok(Some(text.trim().to_owned()).filter(|text| !text.is_empty()))
+}
+
+/// Whether bytes may be salt or ciphertext: random data has many different
+/// byte values, and text, code and tables have few.
+pub(crate) fn looks_random(data: &[u8]) -> bool {
+    let mut seen = [false; 256];
+    for byte in data {
+        seen[usize::from(*byte)] = true;
+    }
+    let different = seen.iter().filter(|seen| **seen).count() as f64;
+    let missed = (255.0f64 / 256.0).powf(data.len() as f64);
+    different >= 0.75 * 256.0 * (1.0 - missed)
+}
+
+/// Records an extractor recognizes but leaves out, counted by reason.
+#[derive(Debug, Default)]
+pub(crate) struct LeftOut(std::collections::BTreeMap<String, usize>);
+
+impl LeftOut {
+    /// Counts one record; `reason` follows the number in the message.
+    pub(crate) fn add(&mut self, reason: impl Into<String>) {
+        *self.0.entry(reason.into()).or_default() += 1;
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Notes each reason on the artifact when hashes were found, and makes
+    /// the reasons the error when only such records were.
+    pub(crate) fn report(&self, artifact: &Artifact, found: bool) -> Result<(), ExtractError> {
+        let mut reasons = self
+            .0
+            .iter()
+            .map(|(reason, count)| format!("{count} {reason}"));
+        if found {
+            reasons.for_each(|reason| artifact.note_skipped(reason));
+        } else if !self.0.is_empty() {
+            let reasons = reasons.by_ref().collect::<Vec<_>>().join("; ");
+            return Err(ExtractError::Unsupported(format!("found only {reasons}")));
+        }
+        Ok(())
+    }
+}
+
+/// Returns the values found and notes the records left out, or fails with
+/// `none` and the first reason if nothing was found.
+pub(crate) fn found_or<T>(
+    artifact: &Artifact,
+    values: Vec<T>,
+    left_out: Vec<String>,
+    none: &str,
+) -> Result<Vec<T>, ExtractError> {
+    if values.is_empty() {
+        return Err(ExtractError::Unsupported(match left_out.first() {
+            Some(reason) => format!("{none}: {reason}"),
+            None => none.to_owned(),
+        }));
+    }
+    for reason in left_out {
+        artifact.note_skipped(reason);
+    }
+    Ok(values)
+}
+
+/// The error of an extractor that found nothing, with the first record it left
+/// out as the reason.
+pub(crate) fn none_found(artifact: &Artifact, none: &str) -> ExtractError {
+    ExtractError::Unsupported(match artifact.take_skipped().first() {
+        Some(reason) => format!("{none}: {reason}"),
+        None => none.to_owned(),
+    })
+}
+
+/// Decodes a text artifact: UTF-8, or UTF-16 with a byte order mark, as Windows
+/// programs save it.
+pub(crate) fn decode_text(data: Vec<u8>, what: &str) -> Result<String, ExtractError> {
+    let wide = |data: &[u8], unit: fn([u8; 2]) -> u16| {
+        let units = data.chunks_exact(2).map(|pair| unit([pair[0], pair[1]]));
+        char::decode_utf16(units)
+            .collect::<Result<String, _>>()
+            .ok()
+    };
+    let text = match data.as_slice() {
+        [0xff, 0xfe, rest @ ..] => wide(rest, u16::from_le_bytes),
+        [0xfe, 0xff, rest @ ..] => wide(rest, u16::from_be_bytes),
+        [0xef, 0xbb, 0xbf, rest @ ..] => str::from_utf8(rest).ok().map(str::to_owned),
+        _ => String::from_utf8(data).ok(),
+    };
+    text.ok_or_else(|| ExtractError::Invalid(format!("{what} is not UTF-8 or UTF-16")))
+}
+
+/// Reads a whole text artifact; see [`decode_text`].
+pub(crate) fn read_text(artifact: &Artifact, what: &str) -> Result<String, ExtractError> {
+    let data = artifact.primary().read_all().map_err(|error| {
+        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
+    })?;
+    decode_text(data, what)
+}
+
+/// Probes the first part of a text artifact, so that its size does not matter.
+pub(crate) fn probe_text<T>(
+    artifact: &Artifact,
+    evidence: &str,
+    extract: impl Fn(&Artifact) -> Result<Vec<T>, ExtractError>,
+) -> Probe {
+    match text_start(artifact) {
+        Some(start) if extract(&start).is_ok_and(|found| !found.is_empty()) => Probe::yes(evidence),
+        _ => Probe::No,
+    }
+}
+
+/// The first part of an artifact that can be text, for a probe.
+pub(crate) fn text_start(artifact: &Artifact) -> Option<Artifact> {
+    let mut start = [0; 4096];
+    let read = artifact.primary().read_at(0, &mut start).ok()?;
+    let wide = start.starts_with(&[0xff, 0xfe]) || start.starts_with(&[0xfe, 0xff]);
+    if read == 0 || (!wide && start[..read].contains(&0)) {
+        return None;
+    }
+    artifact.text_prefix(TEXT_PROBE_PREFIX).ok()
+}
+
+/// Passes a list to `visit` in parts of whole lines, so that large dumps are
+/// not held in memory. A part does not end before a line that starts with a
+/// space, which continues the one before in LDIF. Text is decoded as
+/// [`read_list`] does.
+pub(crate) fn for_each_list_part(
+    artifact: &Artifact,
     what: &str,
-    limit: usize,
+    mut visit: impl FnMut(&str),
 ) -> Result<(), ExtractError> {
-    if too_long == 0 {
-        return Ok(());
+    const CHUNK: usize = 1 << 20;
+    let source = artifact.primary();
+    let cannot_read =
+        |error| ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()));
+    let mut buffer = vec![0; CHUNK];
+    let mut offset = 0;
+    let mut pending = Vec::new();
+    loop {
+        let read = source.read_at(offset, &mut buffer).map_err(cannot_read)?;
+        if offset == 0 && matches!(buffer[..read], [0xff, 0xfe, ..] | [0xfe, 0xff, ..]) {
+            visit(&read_list(artifact, what)?);
+            return Ok(());
+        }
+        if read == 0 {
+            break;
+        }
+        offset += read as u64;
+        let searched = pending.len().saturating_sub(1);
+        pending.extend_from_slice(&buffer[..read]);
+        let end = pending[searched..]
+            .windows(2)
+            .rposition(|pair| pair[0] == b'\n' && pair[1] != b' ');
+        if let Some(end) = end {
+            let rest = pending.split_off(searched + end + 1);
+            visit(&String::from_utf8_lossy(without_mark(&pending)));
+            pending = rest;
+        }
     }
-    let reason = format!("{too_long} {what} longer than the {limit} bytes the tools read");
-    if !found {
-        return Err(ExtractError::Unsupported(format!("found only {reason}")));
-    }
-    artifact.note_skipped(reason);
+    visit(&String::from_utf8_lossy(without_mark(&pending)));
     Ok(())
 }
 
-/// Runs an extractor, leaves out values that no tool loads, and rejects
-/// values whose serialization contains a control character.
+fn without_mark(data: &[u8]) -> &[u8] {
+    data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data)
+}
+
+/// Reads a list whose names and comments can have any 8-bit encoding. Bytes
+/// that are not UTF-8 become U+FFFD, so callers must not take a hash or a
+/// salt that holds one.
+pub(crate) fn read_list(artifact: &Artifact, what: &str) -> Result<String, ExtractError> {
+    let data = artifact.primary().read_all().map_err(|error| {
+        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
+    })?;
+    if data.starts_with(&[0xff, 0xfe]) || data.starts_with(&[0xfe, 0xff]) {
+        return decode_text(data, what);
+    }
+    Ok(String::from_utf8_lossy(without_mark(&data)).into_owned())
+}
+
+/// Deepest element nesting that is parsed. The formats read here stay far
+/// below it, and the parser calls itself for each open element.
+const XML_DEPTH: usize = 128;
+
+/// Most attributes of one element, and namespace declarations of a document.
+/// The parser's time grows with the square of the one and faster with the other.
+const XML_ATTRIBUTES: usize = 128;
+const XML_NAMESPACES: usize = 64;
+
+/// Whether an XML text exceeds the limits above, or its document type declares
+/// entities, which could hide elements.
+fn xml_too_complex(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let namespaces = memchr::memmem::find_iter(bytes, b"xmlns");
+    if namespaces.take(XML_NAMESPACES + 1).count() > XML_NAMESPACES {
+        return true;
+    }
+    let mut depth = 0usize;
+    let mut at = 0;
+    while let Some(found) = memchr::memchr(b'<', &bytes[at..]) {
+        at += found;
+        let rest = &bytes[at..];
+        let skip = |end: &[u8]| {
+            memchr::memmem::find(rest, end).map_or(rest.len(), |found| found + end.len())
+        };
+        if rest.starts_with(b"<!--") {
+            at += 4;
+            at +=
+                memchr::memmem::find(&bytes[at..], b"-->").map_or(bytes.len() - at, |end| end + 3);
+        } else if rest.starts_with(b"<![CDATA[") {
+            at += skip(b"]]>");
+        } else if rest.starts_with(b"<?") {
+            at += skip(b"?>");
+        } else if rest.starts_with(b"<!") {
+            let declaration = skip(b">");
+            if rest[..declaration].contains(&b'[') {
+                return true;
+            }
+            at += declaration;
+        } else {
+            let mut quote = None;
+            let end = rest.iter().position(|byte| match quote {
+                Some(open) => {
+                    if *byte == open {
+                        quote = None;
+                    }
+                    false
+                }
+                None if matches!(byte, b'"' | b'\'') => {
+                    quote = Some(*byte);
+                    false
+                }
+                None => *byte == b'>',
+            });
+            let Some(end) = end else {
+                return false;
+            };
+            if memchr::memchr_iter(b'=', &rest[..end]).count() > XML_ATTRIBUTES
+                && attributes(&rest[..end]) > XML_ATTRIBUTES
+            {
+                return true;
+            }
+            if rest[1] == b'/' {
+                depth = depth.saturating_sub(1);
+            } else if rest[end - 1] != b'/' {
+                depth += 1;
+                if depth > XML_DEPTH {
+                    return true;
+                }
+            }
+            at += end + 1;
+        }
+    }
+    false
+}
+
+/// The number of quoted values in a tag.
+fn attributes(tag: &[u8]) -> usize {
+    let mut count = 0;
+    let mut quote = None;
+    for byte in tag {
+        match quote {
+            Some(open) if *byte == open => quote = None,
+            Some(_) => {}
+            None if matches!(byte, b'"' | b'\'') => {
+                quote = Some(*byte);
+                count += 1;
+            }
+            None => {}
+        }
+    }
+    count
+}
+
+/// Parses XML that may carry a document type declaration, as Boost and old
+/// OpenOffice versions write it.
+pub(crate) fn parse_xml(text: &str) -> Result<roxmltree::Document<'_>, ExtractError> {
+    if xml_too_complex(text) {
+        return Err(ExtractError::Invalid(
+            "XML that nests too deep, has too many attributes or declares entities".to_owned(),
+        ));
+    }
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..roxmltree::ParsingOptions::default()
+    };
+    roxmltree::Document::parse_with_options(text, options)
+        .map_err(|error| ExtractError::Invalid(error.to_string()))
+}
+
+/// Runs an extractor, and leaves out values that no tool loads and values
+/// whose serialization contains a control character.
 ///
 /// Values left out are noted on the artifact; see [`Artifact::take_skipped`].
+/// When nothing else was found, they are the error.
 ///
 /// Usernames, comments, aliases, and similar text come from the artifact and
 /// reach hash files and terminals. A newline there would inject extra hash
-/// lines, and an escape sequence would control the terminal, so such a value
-/// fails extraction instead of being emitted. Streamed values are skipped
-/// because their payload is hex-encoded while it is written.
+/// lines, and an escape sequence would control the terminal. Streamed values
+/// are not checked because their payload is hex-encoded while it is written.
 pub fn run(extractor: &dyn Extractor, artifact: &Artifact) -> Result<Extracted, ExtractError> {
+    let mut left_out = LeftOut::default();
+    let mut control = None;
     let mut values = extractor.extract(artifact)?;
-    let found = values.len();
-    values.retain(|value| !value.modes().is_empty());
-    let unusable = found - values.len();
-    if unusable > 0 {
-        let reason = format!("{unusable} hashes outside the limits of hashcat and John");
-        if values.is_empty() {
-            return Err(ExtractError::Unsupported(format!("found only {reason}")));
+    values.retain(|value| {
+        if value.modes().is_empty() {
+            left_out.add("hashes outside the limits of hashcat and John");
+            return false;
         }
-        artifact.note_skipped(reason);
-    }
-    for value in values.iter().filter(|value| !value.streams()) {
-        for tool in [Tool::Hashcat, Tool::John] {
-            let options = RenderOptions {
-                tool,
-                ..RenderOptions::default()
-            };
-            if let Err(error @ RenderError::ControlCharacter { .. }) = value.render(&options) {
-                return Err(ExtractError::Invalid(error.to_string()));
-            }
+        let failure = [Tool::Hashcat, Tool::John]
+            .into_iter()
+            .filter(|_| !value.streams())
+            .find_map(|tool| {
+                let options = RenderOptions {
+                    tool,
+                    ..RenderOptions::default()
+                };
+                match value.render(&options) {
+                    Err(error @ RenderError::ControlCharacter { .. }) => Some(error.to_string()),
+                    _ => None,
+                }
+            });
+        if let Some(failure) = failure {
+            left_out.add("hashes with a control character in a name or other text");
+            control.get_or_insert(failure);
+            return false;
         }
+        true
+    });
+    if let Some(control) = control
+        && values.is_empty()
+    {
+        return Err(ExtractError::Invalid(control));
     }
+    left_out.report(artifact, !values.is_empty() || left_out.is_empty())?;
     Ok(values)
 }
 

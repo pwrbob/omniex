@@ -36,6 +36,8 @@ pub struct JksPrivateKey {
     pub alias: String,
 }
 
+const MAX_ALIAS: usize = 64;
+
 impl Parse for JksPrivateKey {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
@@ -54,6 +56,19 @@ impl Parse for JksPrivateKey {
     }
 }
 
+/// The alias as hashcat takes it: a label of at most 64 bytes without the
+/// separator.
+fn label(alias: &str) -> String {
+    let mut label = String::new();
+    for character in alias.chars().filter(|character| *character != '*') {
+        if label.len() + character.len_utf8() > MAX_ALIAS {
+            break;
+        }
+        label.push(character);
+    }
+    label
+}
+
 impl Render for JksPrivateKey {
     fn render_value(&self, _opts: &RenderOptions) -> String {
         format!(
@@ -63,7 +78,7 @@ impl Render for JksPrivateKey {
             crate::format::hex(&self.encrypted_key).to_uppercase(),
             crate::format::hex(self.der1).to_uppercase(),
             crate::format::hex(self.der2).to_uppercase(),
-            self.alias
+            label(&self.alias)
         )
     }
 }

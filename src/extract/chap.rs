@@ -6,17 +6,18 @@
 
 use std::collections::BTreeSet;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, iscsi_chap, net};
 use crate::types::Chap;
 use crate::{HashType, HashValue};
 
 pub(crate) mod ppp {
     //! Reads PPP CHAP challenge and response packets from captures.
 
-    use super::super::{Artifact, ExtractError};
-    use crate::extract::wpa_pmkid::net;
+    use std::collections::BTreeMap;
 
-    const PPP_PROTOCOL: [u8; 2] = [0xc2, 0x23];
+    use super::super::{Artifact, ExtractError, net};
+
+    const PROTOCOL_CHAP: [u8; 2] = [0xc2, 0x23];
     const MAX_RAW_ARTIFACT: u64 = 64 * 1024;
 
     const CHALLENGE: u8 = 1;
@@ -27,136 +28,97 @@ pub(crate) mod ppp {
         pub(crate) id: u8,
         pub(crate) challenge: Vec<u8>,
         pub(crate) response: Vec<u8>,
-        pub(crate) name: String,
+        /// The bytes the response covers, whatever their encoding.
+        pub(crate) name: Vec<u8>,
     }
 
-    enum Event {
-        Challenge {
-            id: u8,
-            value: Vec<u8>,
-        },
-        Response {
-            id: u8,
-            value: Vec<u8>,
-            name: String,
-        },
+    /// Challenges by who sent them to whom, and their identifier. Both sides
+    /// of a link can challenge each other with the same identifier.
+    #[derive(Default)]
+    struct Exchanges {
+        challenges: BTreeMap<(Vec<u8>, Vec<u8>, u8), Vec<u8>>,
+        found: Vec<Exchange>,
     }
 
     fn truncated() -> ExtractError {
         ExtractError::Invalid("truncated PPP CHAP packet".to_owned())
     }
 
-    fn marker(frame: &[u8]) -> Option<usize> {
-        if frame.starts_with(&PPP_PROTOCOL) {
-            return Some(0);
-        }
-        if frame.len() >= 4 && frame[..2] == [0xff, 0x03] && frame[2..4] == PPP_PROTOCOL {
-            return Some(2);
-        }
-        if frame.len() >= 22 && frame[12..14] == [0x88, 0x64] && frame[20..22] == PPP_PROTOCOL {
-            return Some(20);
-        }
-        None
-    }
-
-    fn parse_frame(frame: &[u8], events: &mut Vec<Event>) -> Result<(), ExtractError> {
-        let Some(offset) = marker(frame) else {
-            return Ok(());
-        };
-        let start = offset + PPP_PROTOCOL.len();
-        let header = frame.get(start..start + 5).ok_or_else(truncated)?;
-        let code = header[0];
-        let id = header[1];
-        let length = usize::from(u16::from_be_bytes([header[2], header[3]]));
-        let value_size = usize::from(header[4]);
-        if length < 5 {
-            return Err(truncated());
-        }
-        let end = start.checked_add(length).ok_or_else(truncated)?;
-        if end > frame.len() || value_size > length - 5 {
-            return Err(truncated());
-        }
-        let value_end = start + 5 + value_size;
-        let value = frame.get(start + 5..value_end).ok_or_else(truncated)?;
-        let name =
-            String::from_utf8_lossy(frame.get(value_end..end).unwrap_or_default()).into_owned();
-        match code {
-            CHALLENGE => events.push(Event::Challenge {
-                id,
-                value: value.to_vec(),
-            }),
-            RESPONSE => events.push(Event::Response {
-                id,
-                value: value.to_vec(),
-                name,
-            }),
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn events(artifact: &Artifact) -> Result<Vec<Event>, ExtractError> {
-        let source = artifact.primary();
-        let mut events = Vec::new();
-        if net::is_capture(source) {
-            let mut failure = None;
-            net::scan(source, |_, packet| {
-                if failure.is_some() {
-                    return;
-                }
-                if let Err(error) = parse_frame(packet, &mut events) {
-                    failure = Some(error);
-                }
-            })?;
-            if let Some(error) = failure {
-                return Err(error);
+    impl Exchanges {
+        /// Reads one CHAP packet (RFC 1994, section 4). `None` when it is a
+        /// damaged challenge or response.
+        fn add(&mut self, from: Vec<u8>, to: Vec<u8>, packet: &[u8]) -> Option<()> {
+            let (header, _) = packet.split_at_checked(4)?;
+            let (code, id) = (header[0], header[1]);
+            // Success and Failure carry a message instead of a value.
+            if !matches!(code, CHALLENGE | RESPONSE) {
+                return Some(());
             }
+            let length = usize::from(u16::from_be_bytes([header[2], header[3]]));
+            let (size, data) = packet.get(4..length)?.split_first()?;
+            let (value, name) = data.split_at_checked(usize::from(*size))?;
+            if code == CHALLENGE {
+                self.challenges.insert((from, to, id), value.to_vec());
+            } else if let Some(challenge) = self.challenges.get(&(to, from, id)) {
+                self.found.push(Exchange {
+                    id,
+                    challenge: challenge.clone(),
+                    response: value.to_vec(),
+                    name: name.to_vec(),
+                });
+            }
+            Some(())
+        }
+    }
+
+    /// The CHAP packet of a file that holds one frame without a capture: PPP
+    /// with or without its address field, or Ethernet with PPPoE.
+    fn bare_packet(frame: &[u8]) -> Option<&[u8]> {
+        let ppp = if frame.get(12..14) == Some(&[0x88, 0x64]) {
+            frame.get(20..)?
         } else {
-            if source.len() > MAX_RAW_ARTIFACT {
-                return Err(ExtractError::Unsupported(
-                    "PPP CHAP artifact is too large".to_owned(),
-                ));
-            }
-            let data = source.read_all().map_err(|error| {
-                ExtractError::Invalid(format!("cannot read PPP CHAP artifact: {error}"))
-            })?;
-            parse_frame(&data, &mut events)?;
-        }
-        Ok(events)
+            frame.strip_prefix(&[0xff, 0x03]).unwrap_or(frame)
+        };
+        ppp.strip_prefix(&PROTOCOL_CHAP)
     }
 
     /// Decodes every PPP CHAP challenge/response pair in the artifact.
-    pub(crate) fn exchanges(artifact: &Artifact) -> Result<Vec<Exchange>, ExtractError> {
-        let mut result = Vec::new();
-        let mut challenge = None;
-        for event in events(artifact)? {
-            match event {
-                Event::Challenge { id, value } => challenge = Some((id, value)),
-                Event::Response { id, value, name } => {
-                    let Some((challenge_id, challenge_value)) = &challenge else {
-                        continue;
-                    };
-                    if *challenge_id != id {
-                        continue;
-                    }
-                    result.push(Exchange {
-                        id,
-                        challenge: challenge_value.clone(),
-                        response: value,
-                        name,
-                    });
+    pub(crate) fn exchanges(
+        artifact: &Artifact,
+    ) -> Result<(Vec<Exchange>, net::End), ExtractError> {
+        let source = artifact.primary();
+        let mut exchanges = Exchanges::default();
+        if net::is_capture(source) {
+            let end = net::scan(source, |link_type, frame| {
+                if let Some(ppp) = net::tunneled_ppp(link_type, frame)
+                    && ppp.protocol.to_be_bytes() == PROTOCOL_CHAP
+                {
+                    let _ = exchanges.add(ppp.from, ppp.to, ppp.payload);
                 }
-            }
+            })?;
+            return Ok((exchanges.found, end));
         }
-        Ok(result)
+        if source.len() > MAX_RAW_ARTIFACT {
+            return Err(ExtractError::Unsupported(
+                "PPP CHAP artifact is too large".to_owned(),
+            ));
+        }
+        let data = source.read_all().map_err(|error| {
+            ExtractError::Invalid(format!("cannot read PPP CHAP artifact: {error}"))
+        })?;
+        if let Some(packet) = bare_packet(&data) {
+            exchanges
+                .add(Vec::new(), Vec::new(), packet)
+                .ok_or_else(truncated)?;
+        }
+        Ok((exchanges.found, net::End::default()))
     }
 }
 
 mod iscsi {
-    //! Reads CHAP key/value fields from iSCSI login PDUs.
+    //! Reads CHAP key/value fields from iSCSI login text, wherever it is.
 
-    use super::super::{Artifact, ExtractError};
-    use crate::extract::wpa_pmkid::net;
+    use super::super::{Artifact, ExtractError, net};
 
     const MAX_RAW_ARTIFACT: u64 = 64 * 1024;
 
@@ -189,42 +151,28 @@ mod iscsi {
         None
     }
 
-    fn hex(value: &[u8]) -> Result<Vec<u8>, ExtractError> {
-        let value = value
-            .strip_prefix(b"0x")
-            .or_else(|| value.strip_prefix(b"0X"))
-            .unwrap_or(value);
-        if !value.len().is_multiple_of(2) {
-            return Err(ExtractError::Invalid(
-                "odd-length iSCSI CHAP value".to_owned(),
-            ));
-        }
-        let mut bytes = Vec::with_capacity(value.len() / 2);
-        for pair in value.chunks_exact(2) {
-            let text = std::str::from_utf8(pair)
-                .map_err(|_| ExtractError::Invalid("non-text iSCSI CHAP value".to_owned()))?;
-            bytes.push(
-                u8::from_str_radix(text, 16).map_err(|_| {
-                    ExtractError::Invalid("invalid iSCSI CHAP hex value".to_owned())
-                })?,
-            );
-        }
-        Ok(bytes)
+    fn binary(value: &[u8]) -> Result<Vec<u8>, ExtractError> {
+        std::str::from_utf8(value)
+            .ok()
+            .and_then(crate::extract::iscsi_chap::decode_binary)
+            .ok_or_else(|| ExtractError::Invalid("invalid iSCSI CHAP value".to_owned()))
     }
 
     fn frame(frame: &[u8], events: &mut Vec<Event>) -> Result<(), ExtractError> {
+        // An initiator that authenticates the target too sends its response
+        // and its own challenge together.
+        if let Some(response) = field(frame, b"CHAP_R=") {
+            let response = binary(response)?;
+            if let Some(last) = events.last_mut() {
+                last.2 = response;
+            }
+        }
         if let (Some(id), Some(challenge)) = (field(frame, b"CHAP_I="), field(frame, b"CHAP_C=")) {
             let id = std::str::from_utf8(id)
                 .ok()
                 .and_then(|value| value.parse::<u8>().ok())
                 .ok_or_else(|| ExtractError::Invalid("invalid iSCSI CHAP identifier".to_owned()))?;
-            events.push((id, hex(challenge)?, Vec::new()));
-        }
-        if let Some(response) = field(frame, b"CHAP_R=") {
-            let response = hex(response)?;
-            if let Some(last) = events.last_mut() {
-                last.2 = response;
-            }
+            events.push((id, binary(challenge)?, Vec::new()));
         }
         Ok(())
     }
@@ -233,18 +181,10 @@ mod iscsi {
         let source = artifact.primary();
         let mut events = Vec::new();
         if net::is_capture(source) {
-            let mut failure = None;
             net::scan(source, |_, packet| {
-                if failure.is_some() {
-                    return;
-                }
-                if let Err(error) = frame(packet, &mut events) {
-                    failure = Some(error);
-                }
+                // Text that only looks like a login does not end the scan.
+                let _ = frame(packet, &mut events);
             })?;
-            if let Some(error) = failure {
-                return Err(error);
-            }
         } else {
             if source.len() > MAX_RAW_ARTIFACT {
                 return Err(ExtractError::Unsupported(
@@ -286,26 +226,37 @@ fn value(id: u8, challenge: &[u8], response: &[u8]) -> Option<Chap> {
     })
 }
 
-fn values(artifact: &Artifact) -> Result<Vec<Chap>, ExtractError> {
-    let mut records = BTreeSet::new();
-    for exchange in ppp::exchanges(artifact)? {
-        if let Some(chap) = value(exchange.id, &exchange.challenge, &exchange.response) {
-            records.insert((chap.id, chap.challenge, chap.response));
-        }
+struct Found {
+    ppp: Vec<Chap>,
+    iscsi: Vec<Chap>,
+    left_out: LeftOut,
+    end: net::End,
+}
+
+fn find(artifact: &Artifact) -> Result<Found, ExtractError> {
+    let (exchanges, end) = ppp::exchanges(artifact)?;
+    let ppp = exchanges
+        .iter()
+        .filter_map(|found| value(found.id, &found.challenge, &found.response))
+        .collect();
+    let (logins, left_out) = iscsi_chap::logins(artifact);
+    let mut iscsi: Vec<Chap> = logins
+        .iter()
+        .filter_map(|login| value(login.id, &login.challenge, &login.response))
+        .collect();
+    // Login text outside a readable PDU, unless a PDU said why it is no hash.
+    if iscsi.is_empty() && left_out.is_empty() {
+        iscsi = iscsi::exchanges(artifact)?
+            .iter()
+            .filter_map(|found| value(found.id, &found.challenge, &found.response))
+            .collect();
     }
-    for exchange in iscsi::exchanges(artifact)? {
-        if let Some(chap) = value(exchange.id, &exchange.challenge, &exchange.response) {
-            records.insert((chap.id, chap.challenge, chap.response));
-        }
-    }
-    Ok(records
-        .into_iter()
-        .map(|(id, challenge, response)| Chap {
-            id,
-            challenge,
-            response,
-        })
-        .collect())
+    Ok(Found {
+        ppp,
+        iscsi,
+        left_out,
+        end,
+    })
 }
 
 impl Extractor for ChapExtractor {
@@ -314,37 +265,40 @@ impl Extractor for ChapExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match (ppp::exchanges(artifact), iscsi::exchanges(artifact)) {
-            (Ok(ppp), Ok(iscsi)) => {
-                let ppp_match = ppp
-                    .iter()
-                    .any(|found| value(found.id, &found.challenge, &found.response).is_some());
-                let iscsi_match = iscsi
-                    .iter()
-                    .any(|found| value(found.id, &found.challenge, &found.response).is_some());
-                if ppp_match || iscsi_match {
-                    Probe::yes("CHAP challenge-response")
-                } else {
-                    Probe::No
-                }
+        match find(artifact) {
+            Ok(found) if !found.ppp.is_empty() => Probe::yes("CHAP challenge-response"),
+            // The same hash in the serialization hashcat reads.
+            Ok(found) if !found.iscsi.is_empty() && iscsi_chap::is_loaded(artifact) => {
+                Probe::maybe("iSCSI CHAP login, which `iscsi-chap` extracts")
             }
-            (Err(ExtractError::Invalid(reason)), _) | (_, Err(ExtractError::Invalid(reason))) => {
-                Probe::maybe(reason)
-            }
-            _ => Probe::No,
+            Ok(found) if !found.iscsi.is_empty() => Probe::yes("CHAP challenge-response"),
+            Ok(found) => found.end.probe(),
+            Err(ExtractError::Unsupported(_)) => Probe::No,
+            Err(ExtractError::Invalid(reason)) => Probe::maybe(reason),
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let values = values(artifact)?;
-        if values.is_empty() {
-            return Err(ExtractError::Unsupported(
-                "no CHAP challenge-response exchanges".to_owned(),
-            ));
-        }
-        Ok(values
+        let found = find(artifact)?;
+        let records: BTreeSet<_> = found
+            .ppp
             .into_iter()
-            .map(|value| Box::new(value) as Box<dyn HashValue>)
+            .chain(found.iscsi)
+            .map(|chap| (chap.id, chap.challenge, chap.response))
+            .collect();
+        found.left_out.report(artifact, !records.is_empty())?;
+        if records.is_empty() {
+            return Err(found.end.error("no CHAP challenge-response exchanges"));
+        }
+        Ok(records
+            .into_iter()
+            .map(|(id, challenge, response)| {
+                Box::new(Chap {
+                    id,
+                    challenge,
+                    response,
+                }) as Box<dyn HashValue>
+            })
             .collect())
     }
 }

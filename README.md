@@ -16,9 +16,9 @@ that understands both hashcat and John the Ripper serializations.
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
-![extractor formats](https://img.shields.io/badge/extractor_formats-204%2F204-8957e5)
-![exact extractors](https://img.shields.io/badge/exact_extractors-179%2F228-8957e5)
-![external samples](https://img.shields.io/badge/external_samples-66_formats_%2F_619_cases-8957e5)
+![extractor formats](https://img.shields.io/badge/extractor_formats-206%2F211-8957e5)
+![exact extractors](https://img.shields.io/badge/exact_extractors-177%2F227-8957e5)
+![external samples](https://img.shields.io/badge/external_samples-66_formats_%2F_617_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
 that describes a hash is implemented, and every artifact format on the
@@ -26,8 +26,8 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 [`EXTRACTION.md`](EXTRACTION.md); hash type and mode coverage is enforced by the
 registry and its conformance vectors.
 
-- Over 430 hash types covering 720 hashcat modes and 293 John labels.
-- 228 extractors for 204 artifact formats, 179 of which recognise their input
+- Over 420 hash types covering 720 hashcat modes and 295 John labels.
+- 227 extractors for 206 artifact formats, 177 of which recognise their input
   without being told the type.
 - 619 pinned external files across 66 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
@@ -110,17 +110,21 @@ artifact ─────────────▶ instance ──────�
 
 ```rust
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
+/// GRUB 2 PBKDF2-SHA512 hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(name = "GRUB 2", slug = "grub2", hashcat = [40019])]
 pub struct Grub2 {
+    /// PBKDF2 iteration count
     #[field(role = iterations, encoding = decimal)]
     pub iterations: u32,
 
+    /// Salt
     #[field(role = salt, encoding = hex)]
     pub salt: Vec<u8>,
 
+    /// 64-byte digest
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 64],
 }
@@ -131,14 +135,8 @@ impl Parse for Grub2 {
             return Err(parse::empty());
         }
         let rest = parse::strip_prefix(input, "grub.pbkdf2.sha512.", 0)?;
-        let fields = parse::split_fields(rest, '.', 3)?;
-        let iterations = fields[0].0.parse::<u32>().map_err(|_| {
-            parse::error(
-                ParseErrorKind::InvalidCharacter,
-                fields[0].1,
-                "invalid GRUB iteration count",
-            )
-        })?;
+        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '.', 3)?;
+        let iterations = parse::decimal::<u32>(fields[0].0, fields[0].1, "GRUB iteration count")?;
         Ok(Self {
             iterations,
             salt: parse::decode_hex(fields[1].0, fields[1].1)?,
@@ -160,7 +158,7 @@ impl Render for Grub2 {
 ```
 
 `#[derive(HashType)]` generates the `HashType` metadata, `Describe` (used by
-`--verbose` and JSON), and `ModeCompat` (the modes that can attack a concrete
+`--format human` and JSON), and `ModeCompat` (the modes that can attack a concrete
 value). `Parse` and `Render` are manual because each format has its own syntax
 and byte-offset error reporting. `HashValue` is a blanket trait over
 `Render + Describe + ModeCompat`, so one `Grub2` value can be rendered, shown,
@@ -336,7 +334,7 @@ need more than one. `omniex show <slug>` lists the companions an extractor
 accepts, whether each one is required, and what it is used for. Siblings named
 `<artifact>.salt`, `<artifact>.keyfile`, and `<artifact>.key` are attached
 automatically when they are regular files of at most 1 MiB, and each attachment
-is reported on stderr. Symlinked, special, or larger siblings are ignored with a
+is reported on stderr. Without `db.kdbx.key`, a `db.key` is attached. Symlinked, special, or larger siblings are ignored with a
 notice; pass them with `--companion` to use them. An explicit `--companion`
 replaces an automatic sibling with the same role. The artifact and every
 companion must be regular files, so FIFOs and devices are rejected.
@@ -403,19 +401,19 @@ Registered extractors and their supported serializations are documented in
 | Category | Formats |
 | --- | --- |
 | OpenPGP and PGP | 5 |
-| Windows | 7 |
+| Windows | 5 |
 | Unix and directory credentials | 11 |
-| Apple and macOS | 11 |
+| Apple and macOS | 10 |
 | Disk and filesystem encryption | 21 |
 | Archives and documents | 15 |
 | Keys and certificate containers | 8 |
-| Password managers | 22 |
-| Browsers | 3 |
+| Password managers | 24 |
+| Browsers | 2 |
 | Wallets and cryptocurrency stores | 24 |
-| Mobile and application stores | 10 |
+| Mobile and application stores | 11 |
 | Plain hash lists | 37 |
 | Textual credential exports | 6 |
-| Network captures | 24 |
+| Network captures | 27 |
 
 Some formats need an explicit hash type, because they have no reliable
 signature and announcing `Probe::Yes` would turn a byte match into a guess.
@@ -556,10 +554,10 @@ checked against that command in CI.
 | `md4` | MD4 | 900 | `Raw-MD4` |
 | `md5` | MD5 | 0, 70, 2600, 3500, 4300, 4400, 20900, 32800 | `Raw-MD5, Raw-MD5u` |
 | `salted-md5` | Salted MD5 | 10, 11, 12, 20, 21, 23, 24, 30, 40, 2611, 2630, 2711, 2811, 3610, 3710, 3800, 3910, 4010, 4110, 4410, 4420, 4430, 21200, 30500, 40048, 40051, 40071 | - |
-| `sha1` | SHA1 | 100, 170, 300, 4500, 4700, 40039 | `Raw-SHA1, Raw-SHA1-Linkedin` |
+| `sha1` | SHA1 | 100, 170, 4500, 4700, 40039 | `Raw-SHA1, Raw-SHA1-Linkedin` |
 | `salted-sha1` | Salted SHA1 | 110, 120, 121, 130, 140, 4510, 4520, 4521, 4522, 4710, 4711, 4900, 5000, 21100, 24300 | - |
 | `oracle-sha1` | Oracle 11g SHA1 | 112 | `oracle11` |
-| `ldap-sha1` | LDAP SHA1 (Base64) | 101 | - |
+| `ldap-sha1` | LDAP SHA1 (Base64) | 101 | `Raw-SHA1` |
 | `ldap-ssha1` | LDAP SSHA1 (Base64) | 111 | `Salted-SHA1` |
 | `macos-sha1` | macOS SHA1 | 122 | `xsha` |
 | `django-sha1` | Django SHA1 | 124 | - |
@@ -569,14 +567,14 @@ checked against that command in CI.
 | `peoplesoft-sha1` | PeopleSoft SHA1 | 133 | - |
 | `episerver` | EPiServer (< .NET 4) | 141 | `EPiServer` |
 | `mysql323` | MySQL323 | 200 | `mysql` |
-| `phpass` | phpass | 400 | `phpass` |
+| `phpass` | phpass | 400, 40079 | `phpass` |
 | `md5crypt` | md5crypt | 500 | `md5crypt, md5crypt-long` |
 | `juniper-ive` | Juniper IVE | 501 | - |
-| `juniper-screenos` | Juniper ScreenOS | 22 | - |
+| `juniper-screenos` | Juniper ScreenOS | 22 | `md5ns` |
 | `blake2b` | BLAKE2b | 600, 34800 | `Raw-Blake2` |
 | `salted-blake2b` | Salted BLAKE2b | 610, 620, 34810, 34820 | - |
 | `ntlm` | NTLM | 1000, 40080 | `NT, NT-long` |
-| `dcc` | Domain Cached Credentials | 1100, 31500 | - |
+| `dcc` | Domain Cached Credentials | 1100, 31500 | `mscash` |
 | `sha224` | SHA2-224 | 1300, 40076, 40077 | `Raw-SHA224` |
 | `sha256` | SHA2-256 | 1400, 1470, 20800, 21400 | `Raw-SHA256` |
 | `salted-sha256` | Salted SHA2-256 | 1410, 1420, 1430, 1440, 20710, 22300, 35800, 40046, 40047, 40049 | - |
@@ -597,7 +595,7 @@ checked against that command in CI.
 | `phps` | PHPS | 2612 | `PHPS, PHPS2` |
 | `lm` | LM | 3000 | `LM` |
 | `oracle-h` | Oracle H | 3100 | `oracle` |
-| `bcrypt` | bcrypt | 3200, 33800, 30600, 75000, 79000 | `bcrypt` |
+| `bcrypt` | bcrypt | 3200, 25600, 25800, 28400, 33800, 30600, 75000, 79000 | `bcrypt` |
 | `sunmd5` | SunMD5 | 3300 | `SunMD5` |
 | `racf` | RACF | 8500 | `RACF` |
 | `as400-des` | AS/400 DES | 8501 | `as400-des` |
@@ -616,7 +614,7 @@ checked against that command in CI.
 | `mysql-a` | MySQL $A$ (sha256crypt) | 7401 | - |
 | `nsec3` | DNSSEC (NSEC3) | 8300 | `nsec3` |
 | `ethereum-pbkdf2` | Ethereum Wallet, PBKDF2-HMAC-SHA256 | 15600 | `ethereum` |
-| `ethereum-scrypt` | Ethereum Wallet, SCRYPT | 15700 | - |
+| `ethereum-scrypt` | Ethereum Wallet, SCRYPT | 15700 | `ethereum` |
 | `solarwinds` | SolarWinds Orion | 21500, 21501 | `solarwinds` |
 | `snmpv3` | SNMPv3 HMAC | 25000, 25100, 25200, 26700, 26800, 26900, 27300 | `SNMP` |
 | `bitcoin-wif` | Bitcoin WIF private key | 28501, 28502, 28503, 28504, 28505, 28506, 30901, 30902, 30903, 30904, 30905, 30906 | - |
@@ -635,8 +633,8 @@ checked against that command in CI.
 | `stuffit5` | Stuffit5 | 24700 | - |
 | `terra` | Terra Station Wallet | 29600 | - |
 | `jks-private-key` | JKS Java Key Store Private Keys (SHA1) | 15500 | - |
-| `ethereum-presale` | Ethereum Pre-Sale Wallet, PBKDF2-HMAC-SHA256 | 16300 | `ethereum-presale-opencl` |
-| `multibit-wallet` | MultiBit Classic .wallet (scrypt) | 27700 | - |
+| `ethereum-presale` | Ethereum Pre-Sale Wallet, PBKDF2-HMAC-SHA256 | 16300 | `ethereum, ethereum-presale-opencl` |
+| `multibit-wallet` | MultiBit Classic .wallet (scrypt) | 27700 | `multibit` |
 | `pem-private-key` | PKCS#8 Private Keys | 24410, 24420 | `PEM` |
 | `pkcs12` | PKCS#12 | 24430, 24440 | `pfx` |
 | `onepassword-agile` | 1Password, agilekeychain | 6600 | `agilekeychain` |
@@ -663,13 +661,13 @@ checked against that command in CI.
 | `keepass` | KeePass (KDBX v2/v3) | 13400, 29700 | `KeePass` |
 | `keepass4` | KeePass KDBX v4 | 34300, 34301 | `KeePass` |
 | `odf` | Open Document Format | 18400, 18600 | `ODF` |
-| `apfs` | Apple File System (APFS) | 18300 | - |
+| `apfs` | Apple File System (APFS) | 18300 | `FVDE` |
 | `android-backup` | Android Backup | 18900 | `AndroidBackup` |
 | `ecryptfs` | eCryptfs | 12200 | `eCryptfs` |
 | `itunes-backup` | iTunes backup | 14700, 14800 | `itunes-backup` |
-| `multibit-hd` | MultiBit HD (scrypt) | 22700 | - |
+| `multibit-hd` | MultiBit HD (scrypt) | 22700 | `multibit` |
 | `sshng` | OpenSSH private keys | 22911, 22921, 22931, 22941, 22951, 36800 | `SSH` |
-| `bitlocker` | BitLocker | 22100 | `BitLocker` |
+| `bitlocker` | BitLocker | 22100 | `BitLocker, BitLocker-opencl` |
 | `blake2s-256` | BLAKE2s-256 | 31000 | - |
 | `sm3` | ShangMi 3 (SM3) | 31100 | `Raw-SM3` |
 | `as400-ssha1` | AS/400 SSHA1 | 35200 | `as400-ssha1` |
@@ -730,7 +728,7 @@ checked against that command in CI.
 | `onepassword-mobile` | 1Password mobile keychain | 31800 | - |
 | `apple-dmg-v2-aes` | Apple DMG (header v2, AES key blob) | 38300 | - |
 | `pkzip` | PKZIP | 17200, 17210, 17220, 17225, 17230 | `PKZIP` |
-| `yescrypt` | yescrypt | 36100 | - |
+| `yescrypt` | yescrypt | 36100 | `crypt` |
 | `gost-yescrypt` | gost-yescrypt | 36200 | - |
 | `adxcrypt` | adxcrypt | - | `adxcrypt` |
 | `afs` | AFS | - | `AFS` |
@@ -738,12 +736,11 @@ checked against that command in CI.
 | `cq` | cq | - | `cq` |
 | `ipb2` | ipb2 | - | `ipb2` |
 | `iterated-sha1` | Iterated-SHA1 | - | `Iterated-SHA1` |
-| `mscash` | mscash | - | `mscash` |
 | `lpcli` | LastPass CLI | - | `lpcli` |
 | `mongodb-legacy` | MongoDB legacy | - | `MongoDB` |
 | `money` | Money | - | `money` |
 | `osc` | OSC | - | `osc` |
-| `pwsafe` | Password Safe | - | `pwsafe` |
+| `pwsafe` | Password Safe v3 | 40011 | `pwsafe` |
 | `radius` | RADIUS | - | `radius` |
 | `rvary` | RVARY | - | `RVARY` |
 | `skey` | S/Key | - | `skey` |
@@ -752,7 +749,7 @@ checked against that command in CI.
 | `vnc` | VNC | - | `VNC` |
 | `zed` | Zed | - | `zed` |
 | `zipmonster` | ZipMonster | - | `ZipMonster` |
-| `mysql-sha1` | MySQL 4.1+ | - | `mysql-sha1` |
+| `mysql-sha1` | MySQL 4.1+ | 300 | `mysql-sha1` |
 | `nk` | nk | - | `nk` |
 | `o3logon` | Oracle O3LOGON | - | `o3logon` |
 | `o5logon` | Oracle O5LOGON | - | `o5logon` |
@@ -763,7 +760,6 @@ checked against that command in CI.
 | `sappse` | SAP PSE | - | `sappse` |
 | `known-hosts` | known_hosts | - | `known_hosts` |
 | `leet` | leet | - | `leet` |
-| `md5ns` | md5ns | - | `md5ns` |
 | `monero` | Monero | - | `Monero` |
 | `dragonfly-crypt` | DragonFly BSD SHA-2 crypt | - | `dragonfly3-32, dragonfly3-64, dragonfly4-32, dragonfly4-64` |
 | `encdatavault-md5` | ENCSecurity DataVault (MD5) | 29930, 29940 | `ENCDataVault-MD5` |
@@ -785,7 +781,7 @@ checked against that command in CI.
 | `hsrp` | HSRP | - | `hsrp` |
 | `krb4` | Kerberos 4 | - | `krb4` |
 | `krb5-legacy` | Kerberos 5 TGT (DES3) | - | `krb5` |
-| `rakp` | RAKP | - | `RAKP-MD5, RAKP-SHA1, RAKP-SHA256` |
+| `rakp` | IPMI2 RAKP | 7300, 7350 | `RAKP-MD5, RAKP-SHA1, RAKP-SHA256` |
 | `wowsrp` | WoWSRP | - | `WoWSRP` |
 | `andotp` | andOTP | - | `andOTP` |
 | `bks` | BKS | - | `BKS` |
@@ -830,8 +826,6 @@ checked against that command in CI.
 | `bitcoin-wallet` | Bitcoin/Litecoin wallet.dat | 11300 | `Bitcoin` |
 | `chacha20` | ChaCha20 | 15400 | - |
 | `cram-md5` | CRAM-MD5 | 10200 | - |
-| `ipmi2-rakp-sha1` | IPMI2 RAKP HMAC-SHA1 | 7300 | - |
-| `ipmi2-rakp-md5` | IPMI2 RAKP HMAC-MD5 | 7350 | - |
 | `sap-bcode` | SAP CODVN B | 7700, 7701 | `sapb` |
 | `sap-passcode` | SAP CODVN F/G | 7800, 7801 | `sapg` |
 | `wpa-pmkid` | WPA-PMKID/EAPOL | 22000, 22001 | `wpapsk, wpapsk-pmk` |
@@ -850,7 +844,6 @@ checked against that command in CI.
 | `luks-v1` | LUKS v1 | 29511, 29512, 29513, 29521, 29522, 29523, 29531, 29532, 29533, 29541, 29542, 29543 | - |
 | `luks-v2` | LUKS v2 Argon2 | 34100 | - |
 | `pwsafe-v2` | Password Safe v2 | 9000 | - |
-| `pwsafe-v3` | Password Safe v3 | 40011 | - |
 | `oubliette-blowfish` | Oubliette-Blowfish | - | `Oubliette-Blowfish` |
 | `oubliette-idea` | Oubliette-IDEA | - | `Oubliette-IDEA` |
 | `iphone-passcode` | iPhone passcode | 26500 | - |
@@ -890,7 +883,7 @@ checked against that command in CI.
 | `authme-sha256` | AuthMe SHA2-256 | 20711 | - |
 | `netwitness-sha256` | NetWitness SHA2-256 | 20712 | - |
 | `sha1-utf16-username-salt` | SHA1 (UTF-16LE username, salted) | 29000 | - |
-| `aix-smd5` | AIX {smd5} | 6300 | - |
+| `aix-smd5` | AIX {smd5} | 6300 | `md5crypt` |
 | `ssha1-aix` | AIX {ssha1} | 40017 | `aix-ssha1` |
 | `ssha256-aix` | AIX {ssha256} | 40015 | `aix-ssha256` |
 | `ssha512-aix` | AIX {ssha512} | 40016 | `aix-ssha512` |
@@ -910,7 +903,7 @@ checked against that command in CI.
 | `sha1crypt` | Juniper/NetBSD sha1crypt | 40038 | `sha1crypt` |
 | `drupal7` | Drupal7 | 40020 | `Drupal7` |
 | `cisco-ios8` | Cisco-IOS $8$ (PBKDF2-SHA256) | 40021 | - |
-| `macos-pbkdf2-sha512` | macOS v10.8+ (PBKDF2-SHA512) | 40018 | - |
+| `macos-pbkdf2-sha512` | macOS v10.8+ (PBKDF2-SHA512) | 40018 | `PBKDF2-HMAC-SHA512` |
 | `pbkdf1-sha1` | PBKDF1-SHA1 | 40070 | - |
 | `web2py-pbkdf2-sha512` | Web2py pbkdf2-sha512 | 40050 | - |
 | `crc32` | CRC32 | 11500 | `CRC32` |
@@ -963,23 +956,19 @@ checked against that command in CI.
 | `filezilla-server` | FileZilla Server >= 0.9.55 | 15000 | - |
 | `citrix-netscaler-pbkdf2-sha256` | Citrix NetScaler (PBKDF2-HMAC-SHA256) | 40075 | - |
 | `fernet` | Fernet (key = SHA256($pass)) | 40083 | - |
-| `bcrypt-md5` | bcrypt(md5($pass)) | 25600 | - |
-| `bcrypt-sha1` | bcrypt(sha1($pass)) | 25800 | - |
-| `bcrypt-sha512` | bcrypt(sha512($pass)) | 28400 | - |
-| `phpass-md5` | phpass(md5($pass)) | 40079 | - |
 | `cisco-ios9` | Cisco-IOS $9$ (scrypt) | 9300 | - |
 | `bsdi-crypt` | BSDi Crypt, Extended DES | 12400 | `bsdicrypt` |
 | `radmin2` | Radmin2 | 9900 | `RAdmin` |
 | `fortigate` | FortiGate (FortiOS) | 7000 | `Fortigate` |
 | `sybase-ase` | Sybase ASE | 8000 | `SybaseASE` |
 | `citrix-netscaler-sha512` | Citrix NetScaler SHA512 | 22200 | - |
-| `bitshares` | BitShares v0.x | 21000 | - |
+| `bitshares` | BitShares v0.x | 21000 | `dynamic_84` |
 | `rails-restful-authentication` | Ruby on Rails Restful-Authentication | 19500 | - |
 | `tripcode` | Tripcode | 16000 | `tripcode` |
 | `openedge-progress` | OpenEdge Progress Encode | 26200 | - |
 | `teamspeak3` | Teamspeak 3 (channel hash) | 28300 | - |
 | `aes-crypt-sha256` | AES Crypt (SHA256) | 22400 | - |
-| `jwt` | JWT (JSON Web Token) | 16500 | - |
+| `jwt` | JWT (JSON Web Token) | 16500 | `HMAC-SHA256, HMAC-SHA384, HMAC-SHA512` |
 | `mojolicious` | Perl Mojolicious session cookie | 16501 | - |
 | `ansible-vault` | Ansible Vault | 16900 | `ansible` |
 | `knx-ip-secure` | KNX IP Secure - Device Authentication Code | 25900 | - |

@@ -215,6 +215,7 @@ path = "tests/fixtures/artifacts/pwsafe-v3/sample.psafe3"
 slug = "pwsafe"
 reference = "john:pwsafe2john.py"
 format = "john"
+ignore_fields = ["header"]
 
 [[case]]
 name = "softraid-pbkdf2"

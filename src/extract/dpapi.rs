@@ -21,6 +21,8 @@ const PREFIX: &[u8] = b"$DPAPImk$";
 const SID_PREFIX: &[u8] = b"S-1-5-";
 const MASTERKEY_HEADER: usize = 128;
 const MASTERKEY_BLOB_HEADER: usize = 32;
+/// Longest `$DPAPImk$` line looked at; the key of a domain controller fits.
+const MAX_RECORD: usize = 4096;
 const MAX_ROUNDS: u32 = 100_000_000;
 const CONTEXT_LOCAL: u8 = 1;
 const CONTEXT_DOMAIN_HISTORY: u8 = 2;
@@ -36,7 +38,7 @@ fn terminator(byte: u8) -> bool {
 
 fn take_ascii(data: &[u8], start: usize) -> Option<&str> {
     let mut end = start;
-    while end < data.len() && !terminator(data[end]) {
+    while end < data.len() && end - start < MAX_RECORD && !terminator(data[end]) {
         end += 1;
     }
     std::str::from_utf8(&data[start..end])
@@ -47,7 +49,7 @@ fn take_ascii(data: &[u8], start: usize) -> Option<&str> {
 fn take_utf16(data: &[u8], start: usize) -> Option<String> {
     let mut text = String::new();
     let mut index = start;
-    while index + 1 < data.len() {
+    while index + 1 < data.len() && text.len() < MAX_RECORD {
         let low = data[index];
         if data[index + 1] != 0 || terminator(low) {
             break;
@@ -123,6 +125,8 @@ struct MasterKey {
 struct MasterKeyFile {
     domain: bool,
     key: MasterKey,
+    /// Offset after the file.
+    end: usize,
 }
 
 fn utf16_text(field: &[u8]) -> Option<String> {
@@ -149,9 +153,11 @@ fn utf16_text(field: &[u8]) -> Option<String> {
     (text.len() >= 8).then_some(text)
 }
 
+/// The pairs Windows writes: 3DES goes with `CALG_HMAC`, which stands for
+/// HMAC-SHA1.
 fn algorithms(hash: u32, cipher: u32) -> Option<(u8, &'static str, &'static str)> {
     match (hash, cipher) {
-        (0x8004, 0x6603) => Some((1, "sha1", "des3")),
+        (0x8009, 0x6603) => Some((1, "sha1", "des3")),
         (0x800e, 0x6610) => Some((2, "sha512", "aes256")),
         _ => None,
     }
@@ -195,10 +201,6 @@ fn masterkey_file_at(data: &[u8], start: usize) -> Option<MasterKeyFile> {
     if header[84..92].iter().any(|byte| *byte != 0) {
         return None;
     }
-    let policy = u32_le(header, 92)?;
-    if policy == 0 || policy > 3 {
-        return None;
-    }
 
     let masterkey_len = u64_le(header, 96)?;
     let backupkey_len = u64_le(header, 104)?;
@@ -221,6 +223,7 @@ fn masterkey_file_at(data: &[u8], start: usize) -> Option<MasterKeyFile> {
     Some(MasterKeyFile {
         domain: domainkey_len > 0,
         key,
+        end: start + MASTERKEY_HEADER + usize::try_from(total).ok()?,
     })
 }
 
@@ -236,10 +239,11 @@ fn masterkey_files(data: &[u8]) -> Vec<MasterKeyFile> {
             break;
         };
         let start = index + position;
+        index = start + 1;
         if let Some(file) = masterkey_file_at(data, start) {
+            index = file.end;
             found.push(file);
         }
-        index = start + 1;
     }
     found
 }
