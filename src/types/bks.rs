@@ -21,7 +21,7 @@ pub struct Bks {
     #[field(role = other, encoding = decimal)]
     pub version: u8,
 
-    /// HMAC key size (bits in version 2, bytes in version 1)
+    /// HMAC key size in bits (160, or 20 in version 1)
     #[field(role = other, encoding = decimal)]
     pub key_size: u32,
 

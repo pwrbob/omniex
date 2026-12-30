@@ -2,11 +2,11 @@
 //! `$lpcli$<version>$<email>$<pin>$<encrypted key>$<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Mode, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// LastPass CLI hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "LastPass CLI", slug = "lpcli", hashcat = [], john = ["lpcli"])]
+#[hash(name = "LastPass CLI", slug = "lpcli", hashcat = [], john = ["lpcli"], modes_fn = lpcli_modes)]
 pub struct Lpcli {
     /// Format version
     #[field(role = other, encoding = decimal)]
@@ -27,6 +27,17 @@ pub struct Lpcli {
     /// 16-byte digest
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 16],
+}
+
+/// Longest address John's buffer holds, in bytes.
+const MAX_EMAIL: usize = 32;
+
+fn lpcli_modes(value: &Lpcli) -> Vec<Mode> {
+    if value.email.len() <= MAX_EMAIL {
+        Lpcli::DESCRIPTOR.john_modes().collect()
+    } else {
+        Vec::new()
+    }
 }
 
 impl Parse for Lpcli {

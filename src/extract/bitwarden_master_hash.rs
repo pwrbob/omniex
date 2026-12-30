@@ -52,7 +52,7 @@ fn build(
     Ok(BitwardenMasterHash {
         version: 2,
         iterations,
-        kdf: if legacy { 1 } else { 2 },
+        server_iterations: if legacy { 1 } else { 2 },
         salt: email.as_bytes().to_vec(),
         digest,
     })
@@ -159,7 +159,7 @@ fn parse(artifact: &Artifact) -> Result<Vec<BitwardenMasterHash>, ExtractError> 
         seen.insert((
             account.salt.clone(),
             account.iterations,
-            account.kdf,
+            account.server_iterations,
             account.digest.clone(),
         ))
     });

@@ -1,7 +1,7 @@
 //! Bitwarden master password hashes, rendered as `$bitwarden$<version>*<iterations>*<kdf>*<salt>*<digest>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
 /// Bitwarden master password hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -19,9 +19,9 @@ pub struct BitwardenMasterHash {
     #[field(role = iterations, encoding = decimal)]
     pub iterations: u32,
 
-    /// KDF identifier
-    #[field(role = other, encoding = decimal)]
-    pub kdf: u8,
+    /// Iteration count of the hash sent to the server
+    #[field(role = iterations, encoding = decimal)]
+    pub server_iterations: u32,
 
     /// Salt
     #[field(role = salt, encoding = base64)]
@@ -30,6 +30,17 @@ pub struct BitwardenMasterHash {
     /// Digest
     #[field(role = digest, encoding = base64)]
     pub digest: Vec<u8>,
+}
+
+fn iterations((text, offset): (&str, usize), name: &str) -> Result<u32, ParseError> {
+    match parse::decimal(text, offset, name)? {
+        0 => Err(parse::error(
+            ParseErrorKind::InvalidCharacter,
+            offset,
+            format!("{name} must be positive"),
+        )),
+        count => Ok(count),
+    }
 }
 
 impl Parse for BitwardenMasterHash {
@@ -41,8 +52,8 @@ impl Parse for BitwardenMasterHash {
         let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 5)?;
         Ok(Self {
             version: parse::decimal(fields[0].0, fields[0].1, "Bitwarden version")?,
-            iterations: parse::decimal(fields[1].0, fields[1].1, "Bitwarden iteration count")?,
-            kdf: parse::decimal(fields[2].0, fields[2].1, "Bitwarden KDF")?,
+            iterations: iterations(fields[1], "Bitwarden iteration count")?,
+            server_iterations: iterations(fields[2], "Bitwarden server iteration count")?,
             salt: parse::decode_base64(fields[3].0, fields[3].1)?,
             digest: parse::decode_base64(fields[4].0, fields[4].1)?,
         })
@@ -55,7 +66,7 @@ impl Render for BitwardenMasterHash {
             "$bitwarden${}*{}*{}*{}*{}",
             self.version,
             self.iterations,
-            self.kdf,
+            self.server_iterations,
             crate::format::base64(&self.salt),
             crate::format::base64(&self.digest)
         )

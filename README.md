@@ -669,7 +669,7 @@ checked against that command in CI.
 | `itunes-backup` | iTunes backup | 14700, 14800 | `itunes-backup` |
 | `multibit-hd` | MultiBit HD (scrypt) | 22700 | - |
 | `sshng` | OpenSSH private keys | 22911, 22921, 22931, 22941, 22951, 36800 | `SSH` |
-| `bitlocker` | BitLocker | 22100 | `BitLocker` |
+| `bitlocker` | BitLocker | 22100 | `BitLocker, BitLocker-opencl` |
 | `blake2s-256` | BLAKE2s-256 | 31000 | - |
 | `sm3` | ShangMi 3 (SM3) | 31100 | `Raw-SM3` |
 | `as400-ssha1` | AS/400 SSHA1 | 35200 | `as400-ssha1` |
