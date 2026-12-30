@@ -14,14 +14,22 @@ enum Node {
     Object(Vec<(String, Node)>),
 }
 
+/// An export nests users, records and versions; far more is not one.
+const MAX_DEPTH: usize = 32;
+
 struct Parser<'a> {
     data: &'a [u8],
     position: usize,
+    depth: usize,
 }
 
 impl<'a> Parser<'a> {
     fn new(data: &'a [u8], position: usize) -> Self {
-        Self { data, position }
+        Self {
+            data,
+            position,
+            depth: 0,
+        }
     }
 
     fn peek(&self) -> Option<u8> {
@@ -104,11 +112,16 @@ impl<'a> Parser<'a> {
 
     fn object(&mut self) -> Option<Node> {
         self.expect(b'{')?;
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            return None;
+        }
         let mut entries = Vec::new();
         loop {
             self.skip_space();
             if self.peek()? == b'}' {
                 self.position += 1;
+                self.depth -= 1;
                 return Some(Node::Object(entries));
             }
             let key = match self.peek()? {

@@ -124,8 +124,11 @@ fn prefixed_vault(text: &str) -> Option<Vault> {
         if digits == 0 {
             continue;
         }
-        let iterations = rest[..digits].parse().ok()?;
-        let rest = rest[digits..].strip_prefix(';')?;
+        let (Ok(iterations), Some(rest)) =
+            (rest[..digits].parse(), rest[digits..].strip_prefix(';'))
+        else {
+            continue;
+        };
         if let Some(vault) = text_vault(rest, Some(iterations)) {
             return Some(vault);
         }

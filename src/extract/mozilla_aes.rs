@@ -1,12 +1,11 @@
 //! Mozilla AES extraction.
 
+use super::sqlite::{Database, parse_record};
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::MozillaAes;
 use crate::{HashType, HashValue};
 
 pub struct MozillaAesExtractor;
-
-pub(super) const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
 
 const OID_3DES: &[u8] = &[
     0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x05, 0x01, 0x03,
@@ -16,268 +15,10 @@ const OID_PBKDF2: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0c
 const OID_HMAC_SHA256: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x09];
 const OID_AES256_CBC: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x2a];
 
-fn be_u16(data: &[u8], offset: usize) -> Option<u16> {
-    let bytes = data.get(offset..offset + 2)?;
-    Some(u16::from_be_bytes(bytes.try_into().ok()?))
-}
-
-fn be_u32(data: &[u8], offset: usize) -> Option<u32> {
-    let bytes = data.get(offset..offset + 4)?;
-    Some(u32::from_be_bytes(bytes.try_into().ok()?))
-}
-
-fn varint(data: &[u8], offset: &mut usize) -> Option<u64> {
-    let mut value = 0u64;
-    for _ in 0..9 {
-        let byte = *data.get(*offset)?;
-        *offset += 1;
-        value = (value << 7) | u64::from(byte & 0x7f);
-        if byte & 0x80 == 0 {
-            return Some(value);
-        }
-    }
-    None
-}
-
-struct Sqlite<'a> {
-    data: &'a [u8],
-    page_size: usize,
-    usable: usize,
-}
-
-#[derive(Clone, Copy)]
-enum Value<'a> {
-    Null,
-    Int(i64),
-    Text(&'a [u8]),
-    Blob(&'a [u8]),
-}
-
-impl<'a> Value<'a> {
-    fn text(self) -> Option<&'a [u8]> {
-        match self {
-            Self::Text(value) => Some(value),
-            _ => None,
-        }
-    }
-
-    fn blob(self) -> Option<&'a [u8]> {
-        match self {
-            Self::Blob(value) => Some(value),
-            _ => None,
-        }
-    }
-
-    fn int(self) -> Option<i64> {
-        match self {
-            Self::Int(value) => Some(value),
-            _ => None,
-        }
-    }
-}
-
-impl<'a> Sqlite<'a> {
-    fn new(data: &'a [u8]) -> Result<Self, ExtractError> {
-        if data.get(..SQLITE_MAGIC.len()) != Some(SQLITE_MAGIC) {
-            return Err(ExtractError::Unsupported(
-                "not a SQLite database".to_owned(),
-            ));
-        }
-        let page_size = match be_u16(data, 16) {
-            Some(1) => 65536,
-            Some(size) if size >= 512 && size.is_power_of_two() => usize::from(size),
-            _ => {
-                return Err(ExtractError::Invalid("invalid SQLite page size".to_owned()));
-            }
-        };
-        let reserved = usize::from(*data.get(20).unwrap_or(&0));
-        let usable = page_size
-            .checked_sub(reserved)
-            .filter(|usable| *usable >= 480)
-            .ok_or_else(|| ExtractError::Invalid("invalid SQLite reserved size".to_owned()))?;
-        Ok(Self {
-            data,
-            page_size,
-            usable,
-        })
-    }
-
-    fn page_start(&self, page: u32) -> Result<usize, ExtractError> {
-        let page = usize::try_from(page)
-            .map_err(|_| ExtractError::Invalid("SQLite page number is too large".to_owned()))?;
-        page.checked_sub(1)
-            .and_then(|page| page.checked_mul(self.page_size))
-            .filter(|start| *start < self.data.len())
-            .ok_or_else(|| ExtractError::Invalid("SQLite page is out of bounds".to_owned()))
-    }
-
-    fn read_payload(&self, start: usize, length: usize) -> Result<Vec<u8>, ExtractError> {
-        let max_local = self.usable.saturating_sub(35);
-        if length <= max_local {
-            return self
-                .data
-                .get(start..start + length)
-                .map(<[u8]>::to_vec)
-                .ok_or_else(|| ExtractError::Invalid("truncated SQLite payload".to_owned()));
-        }
-        let mut payload = self
-            .data
-            .get(start..start + max_local)
-            .ok_or_else(|| ExtractError::Invalid("truncated SQLite payload".to_owned()))?
-            .to_vec();
-        let mut next = be_u32(self.data, start + max_local)
-            .ok_or_else(|| ExtractError::Invalid("missing SQLite overflow page".to_owned()))?;
-        let mut remaining = length - max_local;
-        while remaining > 0 {
-            let page_start = self.page_start(next)?;
-            next = be_u32(self.data, page_start).ok_or_else(|| {
-                ExtractError::Invalid("truncated SQLite overflow page".to_owned())
-            })?;
-            let chunk = remaining.min(self.usable.saturating_sub(4));
-            let bytes = self
-                .data
-                .get(page_start + 4..page_start + 4 + chunk)
-                .ok_or_else(|| {
-                    ExtractError::Invalid("truncated SQLite overflow data".to_owned())
-                })?;
-            payload.extend_from_slice(bytes);
-            remaining -= chunk;
-        }
-        Ok(payload)
-    }
-
-    fn walk_table(
-        &self,
-        page: u32,
-        callback: &mut impl FnMut(&[u8]) -> Result<(), ExtractError>,
-    ) -> Result<(), ExtractError> {
-        let page_start = self.page_start(page)?;
-        let header = if page == 1 { 100 } else { 0 };
-        let kind = *self
-            .data
-            .get(page_start + header)
-            .ok_or_else(|| ExtractError::Invalid("truncated SQLite page header".to_owned()))?;
-        let cells = usize::from(
-            be_u16(self.data, page_start + header + 3)
-                .ok_or_else(|| ExtractError::Invalid("truncated SQLite cell count".to_owned()))?,
-        );
-        let header_size = match kind {
-            0x0d => 8,
-            0x05 => 12,
-            _ => {
-                return Err(ExtractError::Invalid(
-                    "unsupported SQLite b-tree page".to_owned(),
-                ));
-            }
-        };
-        let pointers = page_start + header + header_size;
-        for index in 0..cells {
-            let pointer = usize::from(
-                be_u16(self.data, pointers + index * 2)
-                    .ok_or_else(|| ExtractError::Invalid("truncated SQLite cell".to_owned()))?,
-            );
-            let cell = page_start + pointer;
-            if kind == 0x05 {
-                let child = be_u32(self.data, cell)
-                    .ok_or_else(|| ExtractError::Invalid("truncated SQLite child".to_owned()))?;
-                self.walk_table(child, callback)?;
-            } else {
-                let mut offset = cell;
-                let length = varint(self.data, &mut offset).ok_or_else(|| {
-                    ExtractError::Invalid("truncated SQLite payload length".to_owned())
-                })? as usize;
-                varint(self.data, &mut offset)
-                    .ok_or_else(|| ExtractError::Invalid("truncated SQLite rowid".to_owned()))?;
-                let payload = self.read_payload(offset, length)?;
-                callback(&payload)?;
-            }
-        }
-        if kind == 0x05 {
-            let right = be_u32(self.data, page_start + header + 8)
-                .ok_or_else(|| ExtractError::Invalid("truncated SQLite right child".to_owned()))?;
-            self.walk_table(right, callback)?;
-        }
-        Ok(())
-    }
-}
-
-fn parse_record(payload: &[u8]) -> Result<Vec<Value<'_>>, ExtractError> {
-    let mut offset = 0;
-    let header_len = varint(payload, &mut offset)
-        .ok_or_else(|| ExtractError::Invalid("truncated SQLite record header".to_owned()))?
-        as usize;
-    if header_len > payload.len() || header_len < offset {
-        return Err(ExtractError::Invalid(
-            "invalid SQLite record header".to_owned(),
-        ));
-    }
-    let mut serials = Vec::new();
-    while offset < header_len {
-        serials.push(
-            varint(payload, &mut offset)
-                .ok_or_else(|| ExtractError::Invalid("truncated SQLite serial type".to_owned()))?,
-        );
-    }
-    let mut body = header_len;
-    let mut values = Vec::with_capacity(serials.len());
-    for serial in serials {
-        let (size, value) = match serial {
-            0 => (0, Value::Null),
-            1..=6 => {
-                let size = match serial {
-                    1 => 1,
-                    2 => 2,
-                    3 => 3,
-                    4 => 4,
-                    5 => 6,
-                    _ => 8,
-                };
-                let bytes = payload
-                    .get(body..body + size)
-                    .ok_or_else(|| ExtractError::Invalid("truncated SQLite integer".to_owned()))?;
-                let mut value = 0i64;
-                for byte in bytes {
-                    value = (value << 8) | i64::from(*byte);
-                }
-                let shift = 64 - size * 8;
-                (size, Value::Int((value << shift) >> shift))
-            }
-            7 => {
-                let bytes = payload
-                    .get(body..body + 8)
-                    .ok_or_else(|| ExtractError::Invalid("truncated SQLite float".to_owned()))?;
-                (8, Value::Int(i64::from_be_bytes(bytes.try_into().unwrap())))
-            }
-            8 => (0, Value::Int(0)),
-            9 => (0, Value::Int(1)),
-            10 | 11 => (0, Value::Null),
-            _ => {
-                let size = if serial % 2 == 0 {
-                    (serial - 12) / 2
-                } else {
-                    (serial - 13) / 2
-                } as usize;
-                let bytes = payload
-                    .get(body..body + size)
-                    .ok_or_else(|| ExtractError::Invalid("truncated SQLite value".to_owned()))?;
-                let value = if serial % 2 == 0 {
-                    Value::Blob(bytes)
-                } else {
-                    Value::Text(bytes)
-                };
-                (size, value)
-            }
-        };
-        body += size;
-        values.push(value);
-    }
-    Ok(values)
-}
-
 fn metadata_row(data: &[u8]) -> Result<(Vec<u8>, Vec<u8>), ExtractError> {
-    let sqlite = Sqlite::new(data)?;
+    let sqlite = Database::new(data)?;
     let mut root = None;
-    sqlite.walk_table(1, &mut |payload| {
+    sqlite.walk_table(1, &mut |payload, _| {
         let values = parse_record(payload)?;
         if values.len() >= 4
             && values[0].text() == Some(b"table")
@@ -293,7 +34,7 @@ fn metadata_row(data: &[u8]) -> Result<(Vec<u8>, Vec<u8>), ExtractError> {
         root.ok_or_else(|| ExtractError::Unsupported("missing key4.db metadata table".to_owned()))?;
 
     let mut row = None;
-    sqlite.walk_table(root, &mut |payload| {
+    sqlite.walk_table(root, &mut |payload, _| {
         let values = parse_record(payload)?;
         if values.len() >= 3
             && values[0].text() == Some(b"password")
@@ -346,14 +87,23 @@ fn parse_tlv(data: &[u8]) -> Result<(u8, &[u8], &[u8]), ExtractError> {
     Ok((tag, value, rest))
 }
 
+const MAX_DER_DEPTH: usize = 32;
+
 fn parse_der(data: &[u8]) -> Result<Der<'_>, ExtractError> {
+    parse_nested_der(data, 0)
+}
+
+fn parse_nested_der(data: &[u8], depth: usize) -> Result<Der<'_>, ExtractError> {
+    if depth > MAX_DER_DEPTH {
+        return Err(ExtractError::Invalid("DER is nested too deep".to_owned()));
+    }
     let (tag, value, _) = parse_tlv(data)?;
     let children = if tag & 0x20 != 0 {
         let mut children = Vec::new();
         let mut rest = value;
         while !rest.is_empty() {
             let (_, _, next) = parse_tlv(rest)?;
-            children.push(parse_der(rest)?);
+            children.push(parse_nested_der(rest, depth + 1)?);
             rest = next;
         }
         children

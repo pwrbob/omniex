@@ -269,7 +269,14 @@ fn drain_stream(buffer: &mut Vec<u8>, parsed: &mut Parsed) {
                 return;
             }
         };
-        let total = position + 4 + content_length(&head);
+        // A length no stream can hold is not a message.
+        let Some(total) = (position + 4)
+            .checked_add(content_length(&head))
+            .filter(|total| *total <= MAX_STREAM)
+        else {
+            buffer.clear();
+            return;
+        };
         if buffer.len() < total {
             break;
         }

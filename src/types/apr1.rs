@@ -26,12 +26,14 @@ pub struct Apr1 {
     pub digest: String,
 }
 
+/// Only hashcat reads a round count.
 pub fn apr1_modes(value: &Apr1) -> Vec<crate::Mode> {
     if value.salt.len() > 8 {
         return Vec::new();
     }
-
-    Apr1::DESCRIPTOR.all_modes.to_vec()
+    let mut modes = Apr1::DESCRIPTOR.all_modes.to_vec();
+    modes.retain(|mode| value.rounds == 0 || matches!(mode, crate::Mode::Hashcat(_)));
+    modes
 }
 
 impl Parse for Apr1 {
@@ -94,10 +96,7 @@ impl Render for Apr1 {
         if self.rounds == 0 {
             format!("$apr1${}${}", self.salt, self.digest)
         } else {
-            format!(
-                "$apr1$rounds=${}${}${}",
-                self.rounds, self.salt, self.digest
-            )
+            format!("$apr1$rounds={}${}${}", self.rounds, self.salt, self.digest)
         }
     }
 }

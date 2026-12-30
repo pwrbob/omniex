@@ -495,6 +495,16 @@ version is zero, a minor release may change the CLI or a serialization.
   string-to-key and keys with only a checksum are extracted, and `gpg -c`
   files over 1 MiB are detected. hashcat 17040 is offered RSA keys only, and
   John no keys of the GnuPG agent, whose IV it refuses.
+- Files that aborted omniex are refused: SQLite b-trees and overflow pages that
+  form a loop, records longer than the file, and deeply nested BER, key4.db and
+  Clipperz data. A SIP message with an impossible length no longer stops the
+  scan.
+- SHA-crypt, md5crypt and apr1 hashes with a round count were written as
+  `rounds=$6000$`, which no tool reads. md5crypt and apr1 hashes with one are
+  offered to hashcat only.
+- PKCS#12 files written by Firefox gave a hash of the wrong data. BitShares and
+  LastPass databases lost about one in eight large records, and a LastPass
+  export its vault after an unrelated `iterations=`.
 
 ## [0.2.4] - 2026-12-14
 

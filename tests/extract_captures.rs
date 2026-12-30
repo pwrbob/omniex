@@ -221,3 +221,32 @@ fn an_odd_mschapv2_login_does_not_hide_others() {
     assert!(skipped[0].starts_with("2 MSCHAPv2 logins whose user name"));
     assert!(skipped[1].starts_with("1 MSCHAPv2 logins with a non-zero"));
 }
+
+fn udp(ports: (u16, u16), payload: &[u8]) -> Vec<u8> {
+    let mut data = ports.0.to_be_bytes().to_vec();
+    data.extend(ports.1.to_be_bytes());
+    data.extend(u16::try_from(8 + payload.len()).unwrap().to_be_bytes());
+    data.extend([0, 0]);
+    data.extend(payload);
+    ip(17, CLIENT, SERVER, &data)
+}
+
+fn sip(user: &str, extra: &str) -> Vec<u8> {
+    format!(
+        "REGISTER sip:example.org SIP/2.0\r\n\
+         Authorization: Digest username=\"{user}\", realm=\"realm\", nonce=\"abc\", \
+         uri=\"sip:example.org\", response=\"{}\", algorithm=MD5\r\n{extra}\r\n",
+        "0a".repeat(16)
+    )
+    .into_bytes()
+}
+
+#[test]
+fn a_sip_length_no_stream_can_hold_does_not_hide_other_logins() {
+    let huge = format!("Content-Length: {}\r\n", u64::MAX);
+    let mut frames = connection(5060, &[(true, sip("eve", &huge))]);
+    frames.push(ethernet(0x0800, &udp((5060, 5060), &sip("alice", ""))));
+    let artifact = artifact(ETHERNET, &frames);
+    assert_eq!(detected(&artifact), ["sip-digest"]);
+    assert_eq!(john("sip-digest", &artifact).len(), 1);
+}

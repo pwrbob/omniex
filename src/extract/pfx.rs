@@ -54,10 +54,18 @@ impl DigestAlgorithm {
     }
 }
 
+/// Finds the end-of-contents marker of the indefinite value that starts at
+/// `pos`. Nested ones are counted, as hostile files nest them without limit.
 fn ber_end(data: &[u8], mut pos: usize) -> Result<usize, ExtractError> {
+    let mut open = 0usize;
     loop {
         if data.get(pos..pos + 2) == Some(&[0, 0]) {
-            return Ok(pos);
+            if open == 0 {
+                return Ok(pos);
+            }
+            open -= 1;
+            pos += 2;
+            continue;
         }
         let tag = *data
             .get(pos)
@@ -72,7 +80,7 @@ fn ber_end(data: &[u8], mut pos: usize) -> Result<usize, ExtractError> {
                     "indefinite BER length on a primitive value".to_owned(),
                 ));
             }
-            pos = ber_end(data, pos)? + 2;
+            open += 1;
             continue;
         }
         let length = if first < 0x80 {
@@ -176,7 +184,15 @@ impl<'a> Der<'a> {
         let (tag, value, _) = self.tlv()?;
         match tag {
             0x04 => Ok(value.to_vec()),
-            0x24 => Ok(value.to_vec()),
+            // BER may split the string, and the MAC covers the joined parts.
+            0x24 => {
+                let mut joined = Vec::with_capacity(value.len());
+                let mut segments = Der::new(value);
+                while !segments.is_empty() {
+                    joined.extend_from_slice(segments.value(0x04, what)?);
+                }
+                Ok(joined)
+            }
             _ => Err(ExtractError::Invalid(format!(
                 "expected {what} OCTET STRING"
             ))),

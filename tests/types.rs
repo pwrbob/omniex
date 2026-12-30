@@ -5788,3 +5788,25 @@ fn sip_digest_follows_each_tools_field_limits() {
     assert_eq!(modes(4, 16, 11, 982, "auth"), [hashcat]);
     assert_eq!(modes(4, 16, 11, 983, "auth"), []);
 }
+
+#[test]
+fn crypt_lines_keep_their_round_count() {
+    for (slug, prefix, digest, john) in [
+        ("md5crypt", "$1$", 22, false),
+        ("apr1", "$apr1$", 22, false),
+        ("sha256crypt", "$5$", 43, true),
+        ("sha512crypt", "$6$", 86, true),
+    ] {
+        let line = format!("{prefix}rounds=6000$saltsalt${}", "a".repeat(digest));
+        let descriptor = registry::by_slug(slug).unwrap();
+        let value = registry::parse(descriptor, &line, &ParseOptions::default()).unwrap();
+        assert_eq!(value.render(&RenderOptions::default()).unwrap(), line);
+        let modes = value.modes();
+        assert!(modes.iter().any(|mode| matches!(mode, Mode::Hashcat(_))));
+        assert_eq!(
+            modes.iter().any(|mode| matches!(mode, Mode::John(_))),
+            john,
+            "{slug}"
+        );
+    }
+}

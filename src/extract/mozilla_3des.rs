@@ -146,7 +146,7 @@ fn parse(artifact: &Artifact) -> Result<Mozilla3des, ExtractError> {
     let data = artifact.primary().read_all().map_err(|error| {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
     })?;
-    if data.starts_with(super::mozilla_aes::SQLITE_MAGIC) {
+    if super::sqlite::is_sqlite(&data) {
         return match super::mozilla_aes::parse_key4(&data)? {
             super::mozilla_aes::Key4::ThreeDes {
                 global_salt,
