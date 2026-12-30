@@ -416,6 +416,17 @@ fn run_rejects_control_characters_in_extracted_fields() {
             text.replacen("alice@example.com", hostile, 1).into_bytes(),
         );
         assert!(extractor.extract(&artifact).is_ok(), "{hostile:?}");
+        // The export's other user is kept, and the reason is noted.
+        let values = extract::run(extractor, &artifact).expect("the other user");
+        assert_eq!(values.len(), 1, "{hostile:?}");
+        assert!(artifact.take_skipped()[0].contains("control character"));
+
+        let only = text.replacen("alice@example.com", hostile, 1).replacen(
+            "bob@example.com",
+            "catchAllUser",
+            1,
+        );
+        let artifact = Artifact::from_bytes("hostile.html", only.into_bytes());
         let error = extract::run(extractor, &artifact).err().expect("rejected");
         assert!(
             matches!(&error, extract::ExtractError::Invalid(message)
