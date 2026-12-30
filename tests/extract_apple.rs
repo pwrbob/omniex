@@ -2,11 +2,13 @@
 //! iTunes write them, beyond the canonical fixtures.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use omniex::extract::{self, Artifact, ExtractError, Probe};
+use omniex::extract::{self, Artifact, ExtractError, Probe, ReadAt};
 use omniex::{RenderOptions, Tool};
 
 fn fixture(slug: &str, name: &str) -> Vec<u8> {
@@ -294,12 +296,37 @@ fn ordinary_words_are_not_keybags() {
     assert_eq!(probe("itunes-backup", &text), Probe::No);
 }
 
+/// Counts the reads, which do not depend on the speed of the machine.
+struct Counted {
+    data: Vec<u8>,
+    reads: Arc<AtomicUsize>,
+}
+
+impl ReadAt for Counted {
+    fn len(&self) -> u64 {
+        self.data.len() as u64
+    }
+
+    fn read_at(&self, offset: u64, out: &mut [u8]) -> std::io::Result<usize> {
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        let rest = &self.data[(offset as usize).min(self.data.len())..];
+        let count = rest.len().min(out.len());
+        out[..count].copy_from_slice(&rest[..count]);
+        Ok(count)
+    }
+}
+
 #[test]
 fn repeated_keybag_headers_do_not_stall_the_scan() {
-    let headers = record(b"VERS", &3_u32.to_be_bytes()).repeat(8_000);
-    let start = Instant::now();
-    assert!(run("iphone-passcode", &artifact(headers)).is_err());
-    assert!(start.elapsed() < Duration::from_secs(20));
+    const HEADERS: usize = 8_000;
+    let reads = Arc::new(AtomicUsize::new(0));
+    let headers = Counted {
+        data: record(b"VERS", &3_u32.to_be_bytes()).repeat(HEADERS),
+        reads: Arc::clone(&reads),
+    };
+    assert!(run("iphone-passcode", &Artifact::new("input", headers)).is_err());
+    let reads = reads.load(Ordering::Relaxed);
+    assert!(reads < 10 * HEADERS, "{reads} reads");
 }
 
 #[test]

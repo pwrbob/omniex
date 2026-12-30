@@ -834,8 +834,8 @@ fn unknown_companions_are_usage_errors() {
 
 #[test]
 fn full_output_of_a_long_value_is_fast_and_complete() {
-    let data = "0123456789abcdef".repeat(4000);
-    let line = format!("$pkzip2$1*1*2*0*7d00*7d00*eda7a8de*0*28*8*7d00*eda7*5096*{data}*$/pkzip2$");
+    let data = "0123456789abcdef".repeat(7000);
+    let line = format!("$pkzip2$1*1*2*0*dac0*dac0*eda7a8de*0*28*8*dac0*eda7*5096*{data}*$/pkzip2$");
     let start = std::time::Instant::now();
     let output = omniex()
         .args(["parse", "--type", "pkzip", "--full", &line])
