@@ -6,7 +6,7 @@
 //! is copied than a database of that size can hold.
 
 use std::cell::Cell;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 
 use super::{Artifact, CompanionSpec, ExtractError, Probe, budget_exceeded};
 
@@ -125,8 +125,11 @@ pub fn for_each_text_row(data: &[u8], mut visit: impl FnMut(&[String])) {
         // Cells do not overlap, so together they fit in the page. A hostile
         // page lists one cell many times.
         let mut room = 2 * page.data.len();
-        let cells: BTreeSet<usize> = page.cells().into_iter().collect();
-        for cell in cells {
+        let mut seen = HashSet::new();
+        for cell in page.cells() {
+            if !seen.insert(cell) {
+                continue;
+            }
             let Ok((payload, _)) = database.leaf_payload(page.data, cell) else {
                 continue;
             };
