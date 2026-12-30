@@ -6,9 +6,14 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, found_or};
+use super::{Artifact, ExtractError, Extracted, Extractor, OptionSpec, Probe, found_or};
 use crate::types::BitwardenMasterHash;
 use crate::{HashType, HashValue};
+
+const OPTIONS: &[OptionSpec] = &[OptionSpec::flag(
+    "legacy",
+    "data of an old client, which hashed the master key once instead of twice",
+)];
 
 pub struct BitwardenMasterHashExtractor;
 
@@ -43,7 +48,6 @@ fn build(
     email: &str,
     iterations: u32,
     key_hash: &str,
-    legacy: bool,
 ) -> Result<BitwardenMasterHash, ExtractError> {
     if email.is_empty() {
         return Err(ExtractError::Invalid(
@@ -66,8 +70,9 @@ fn build(
     Ok(BitwardenMasterHash {
         version: 2,
         iterations,
-        kdf: if legacy { 1 } else { 2 },
-        salt: email.as_bytes().to_vec(),
+        kdf: 2,
+        // The key derivation takes the address in lower case.
+        salt: email.trim().to_lowercase().into_bytes(),
         digest,
     })
 }
@@ -90,12 +95,7 @@ fn profile(value: &Value, out: &mut Found) -> Result<(), ExtractError> {
         }
         match (email, iterations) {
             (Some(email), Some(iterations)) => {
-                let legacy = value
-                    .get("legacy")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                out.accounts
-                    .push(build(email, iterations, key_hash, legacy)?);
+                out.accounts.push(build(email, iterations, key_hash)?);
             }
             _ => {
                 return Err(ExtractError::Invalid(
@@ -144,9 +144,7 @@ fn user_accounts(value: &Value, out: &mut Found) -> Result<(), ExtractError> {
         let Some(iterations) = iterations else {
             continue;
         };
-        let legacy = map.get("legacy").and_then(Value::as_bool).unwrap_or(false);
-        out.accounts
-            .push(build(email, iterations, key_hash, legacy)?);
+        out.accounts.push(build(email, iterations, key_hash)?);
     }
     Ok(())
 }
@@ -179,6 +177,11 @@ fn parse(artifact: &Artifact) -> Result<Vec<BitwardenMasterHash>, ExtractError> 
     let mut found = Found::default();
     scan(&document, &mut found)?;
     let mut accounts = found.accounts;
+    if artifact.flag("legacy") {
+        for account in &mut accounts {
+            account.kdf = 1;
+        }
+    }
     let mut seen = HashSet::new();
     accounts.retain(|account| {
         seen.insert((
@@ -199,6 +202,10 @@ fn parse(artifact: &Artifact) -> Result<Vec<BitwardenMasterHash>, ExtractError> 
 impl Extractor for BitwardenMasterHashExtractor {
     fn slug(&self) -> &'static str {
         BitwardenMasterHash::SLUG
+    }
+
+    fn options(&self) -> &'static [OptionSpec] {
+        OPTIONS
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {

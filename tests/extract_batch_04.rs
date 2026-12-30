@@ -92,7 +92,7 @@ fn select_reports_unique_ambiguous_and_unconfirmed_probes() {
     ));
     assert!(matches!(
         select(&[&JKS], &artifact("jks-private-key", "keystore.jceks")),
-        Selection::Unconfirmed(candidates) if candidates.len() == 1
+        Selection::Unsupported(found) if found.reason.contains("JCEKS")
     ));
     assert!(matches!(
         select(&[&JKS], &artifact("putty", "key.ppk")),
@@ -240,9 +240,9 @@ fn jks_extracts_every_private_key_entry() {
 }
 
 #[test]
-fn jks_reports_jceks_as_an_unconfirmed_candidate() {
+fn jks_reports_jceks_as_unsupported() {
     let jceks = artifact("jks-private-key", "keystore.jceks");
-    assert!(matches!(JKS.probe(&jceks), Probe::Maybe(_)));
+    assert!(matches!(JKS.probe(&jceks), Probe::Unsupported(_)));
     assert!(matches!(
         extract_error(&JKS, &jceks),
         ExtractError::Unsupported(_)

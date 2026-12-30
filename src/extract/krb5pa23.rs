@@ -40,6 +40,9 @@ pub(crate) mod asreq {
         pub(crate) unclear: bool,
     }
 
+    /// Salts kept from replies whose request the capture lacks.
+    const MAX_UNNAMED: usize = 1024;
+
     /// Salts a KRB-ERROR announces through PA-ETYPE-INFO2 or PA-ETYPE-INFO.
     struct SaltHint {
         realm: String,
@@ -310,24 +313,39 @@ pub(crate) mod asreq {
     /// etype. A reply without a name fits when its salt ends with the user's
     /// name; otherwise no salt is taken, since it can be another user's.
     fn attach_salts(messages: &mut [Message], hints: &[SaltHint]) {
+        let mut named: HashMap<(String, String, i32), &String> = HashMap::new();
+        let mut unnamed: HashMap<(String, i32), Vec<&String>> = HashMap::new();
+        for hint in hints {
+            let realm = hint.realm.to_lowercase();
+            for (etype, salt) in &hint.salts {
+                match &hint.username {
+                    Some(user) => {
+                        named
+                            .entry((realm.clone(), user.to_lowercase(), *etype))
+                            .or_insert(salt);
+                    }
+                    None => {
+                        let salts = unnamed.entry((realm.clone(), *etype)).or_default();
+                        if salts.len() < MAX_UNNAMED && !salts.contains(&salt) {
+                            salts.push(salt);
+                        }
+                    }
+                }
+            }
+        }
         for message in messages {
+            let realm = message.realm.to_lowercase();
             let name = message.username.to_lowercase();
-            let salts = || {
-                hints
-                    .iter()
-                    .filter(|hint| hint.realm.eq_ignore_ascii_case(&message.realm))
-                    .filter_map(|hint| {
-                        let (_, salt) = hint.salts.iter().find(|(e, _)| *e == message.etype)?;
-                        Some((hint.username.as_deref().map(str::to_lowercase), salt))
-                    })
-            };
-            let named = salts().find(|(user, _)| user.as_ref() == Some(&name));
-            let fitting = || {
-                salts().find(|(user, salt)| user.is_none() && salt.to_lowercase().ends_with(&name))
-            };
-            let salt = named.or_else(fitting).map(|(_, salt)| salt.clone());
-            message.unclear = salt.is_none() && salts().any(|(user, _)| user.is_none());
-            message.salt = salt;
+            let salts = unnamed.get(&(realm.clone(), message.etype));
+            let salt = named
+                .get(&(realm, name.clone(), message.etype))
+                .copied()
+                .or_else(|| {
+                    let mut salts = salts?.iter().copied();
+                    salts.find(|salt| salt.to_lowercase().ends_with(&name))
+                });
+            message.unclear = salt.is_none() && salts.is_some();
+            message.salt = salt.cloned();
         }
     }
 

@@ -1,6 +1,10 @@
 //! Password hashes embedded in text dumps, exports, and binary profile dumps.
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, decode_text, probe_text};
+use std::collections::HashSet;
+
+use super::{
+    Artifact, ExtractError, Extracted, Extractor, Probe, decode_text, found_or, probe_text,
+};
 use crate::types::{
     As400Des, As400Ssha1, Lotus6, Lotus8, Openvms, OracleOtm, RacfKdfaes, RacfPassphrase,
     SybaseProp,
@@ -27,6 +31,8 @@ const AS400_DIGEST_END: usize = 2000;
 /// Whole length of `(G...)` and `(H...)`.
 const LOTUS_G_LEN: usize = 22;
 const LOTUS_H_LEN: usize = 51;
+
+const WRAPPED: &str = "AS/400 user profile uses wrapped verifier areas";
 
 fn data(artifact: &Artifact) -> Result<Vec<u8>, ExtractError> {
     artifact.primary().read_all().map_err(|error| {
@@ -138,9 +144,7 @@ fn profile_at(data: &[u8], start: usize) -> Result<Profile, ExtractError> {
         .map(blank)
         .unwrap_or(true);
     if !opaque || !digest {
-        return Err(ExtractError::Unsupported(
-            "AS/400 user profile uses wrapped verifier areas".to_owned(),
-        ));
+        return Err(ExtractError::Unsupported(WRAPPED.to_owned()));
     }
 
     let mut des = Vec::new();
@@ -170,9 +174,19 @@ fn profile_at(data: &[u8], start: usize) -> Result<Profile, ExtractError> {
     Ok(Profile { user, des, sha1 })
 }
 
-fn profiles(data: &[u8]) -> Vec<Profile> {
+/// The profiles in the data, and notes on those whose verifiers are wrapped.
+fn profiles(data: &[u8], left_out: &mut Vec<String>) -> Vec<Profile> {
     let mut found: Vec<Profile> = Vec::new();
+    let mut read = |start| match profile_at(data, start) {
+        Ok(profile) => Some(profile),
+        Err(ExtractError::Unsupported(reason)) if reason == WRAPPED => {
+            left_out.push(reason);
+            None
+        }
+        Err(_) => None,
+    };
     let mut index = 0;
+    let mut tried_start = false;
     while index + AS400_PROFILE_FIXED_OFFSET + AS400_PROFILE_FIXED.len() <= data.len() {
         let Some(position) = data[index..]
             .windows(AS400_PROFILE_FIXED.len())
@@ -181,8 +195,9 @@ fn profiles(data: &[u8]) -> Vec<Profile> {
             break;
         };
         let anchor = index + position;
+        tried_start |= anchor == AS400_PROFILE_FIXED_OFFSET;
         if let Some(start) = anchor.checked_sub(AS400_PROFILE_FIXED_OFFSET)
-            && let Ok(profile) = profile_at(data, start)
+            && let Some(profile) = read(start)
             && !found.contains(&profile)
         {
             found.push(profile);
@@ -190,16 +205,17 @@ fn profiles(data: &[u8]) -> Vec<Profile> {
         index = anchor + 1;
     }
     if found.is_empty()
-        && let Ok(profile) = profile_at(data, 0)
+        && !tried_start
+        && let Some(profile) = read(0)
     {
         found.push(profile);
     }
     found
 }
 
-fn as400_des(data: &[u8]) -> Vec<As400Des> {
+fn as400_des(data: &[u8], left_out: &mut Vec<String>) -> Vec<As400Des> {
     let mut hashes = text_hashes::<As400Des>(data);
-    for profile in profiles(data) {
+    for profile in profiles(data, left_out) {
         for digest in profile.des {
             hashes.push(As400Des {
                 salt: profile.user.clone(),
@@ -210,9 +226,9 @@ fn as400_des(data: &[u8]) -> Vec<As400Des> {
     hashes
 }
 
-fn as400_ssha1(data: &[u8]) -> Vec<As400Ssha1> {
+fn as400_ssha1(data: &[u8], left_out: &mut Vec<String>) -> Vec<As400Ssha1> {
     let mut hashes = text_hashes::<As400Ssha1>(data);
-    for profile in profiles(data) {
+    for profile in profiles(data, left_out) {
         if let Some(digest) = profile.sha1 {
             hashes.push(As400Ssha1 {
                 user: profile.user.clone(),
@@ -224,21 +240,18 @@ fn as400_ssha1(data: &[u8]) -> Vec<As400Ssha1> {
 }
 
 /// Finds the parenthesized digests of one Domino version in any file.
-fn lotus<T: Parse + PartialEq>(data: &[u8], version: u8, len: usize) -> Vec<T> {
+fn lotus<T: Parse>(data: &[u8], version: u8, len: usize) -> Vec<T> {
     let opts = ParseOptions::default();
     let mut hashes = Vec::new();
+    let mut seen = HashSet::new();
     for window in data.windows(len) {
-        if window[0] != b'(' || window[1] != version {
+        if window[0] != b'(' || window[1] != version || !seen.insert(window) {
             continue;
         }
         let parsed = std::str::from_utf8(window)
             .ok()
             .and_then(|text| T::parse(text, &opts).ok());
-        if let Some(hash) = parsed
-            && !hashes.contains(&hash)
-        {
-            hashes.push(hash);
-        }
+        hashes.extend(parsed);
     }
     hashes
 }
@@ -308,20 +321,19 @@ impl Extractor for As400DesExtractor {
 
     fn probe(&self, artifact: &Artifact) -> Probe {
         match data(artifact) {
-            Ok(data) if !as400_des(&data).is_empty() => Probe::yes("AS/400 DES password hash"),
+            Ok(data) if !as400_des(&data, &mut Vec::new()).is_empty() => {
+                Probe::yes("AS/400 DES password hash")
+            }
             _ => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
         let data = data(artifact)?;
-        let hashes = as400_des(&data);
-        if hashes.is_empty() {
-            return Err(ExtractError::Unsupported(
-                "no AS/400 DES password hashes found".to_owned(),
-            ));
-        }
-        Ok(boxed(hashes))
+        let mut left_out = Vec::new();
+        let hashes = as400_des(&data, &mut left_out);
+        let none = "no AS/400 DES password hashes found";
+        found_or(artifact, hashes, left_out, none).map(boxed)
     }
 }
 
@@ -339,20 +351,19 @@ impl Extractor for As400Ssha1Extractor {
 
     fn probe(&self, artifact: &Artifact) -> Probe {
         match data(artifact) {
-            Ok(data) if !as400_ssha1(&data).is_empty() => Probe::yes("AS/400 SHA1 password hash"),
+            Ok(data) if !as400_ssha1(&data, &mut Vec::new()).is_empty() => {
+                Probe::yes("AS/400 SHA1 password hash")
+            }
             _ => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
         let data = data(artifact)?;
-        let hashes = as400_ssha1(&data);
-        if hashes.is_empty() {
-            return Err(ExtractError::Unsupported(
-                "no AS/400 SHA1 password hashes found".to_owned(),
-            ));
-        }
-        Ok(boxed(hashes))
+        let mut left_out = Vec::new();
+        let hashes = as400_ssha1(&data, &mut left_out);
+        let none = "no AS/400 SHA1 password hashes found";
+        found_or(artifact, hashes, left_out, none).map(boxed)
     }
 }
 

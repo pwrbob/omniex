@@ -363,6 +363,8 @@ fn parse_artifact(artifact: &Artifact) -> Result<Parsed, ExtractError> {
     Ok(Parsed::Keystore(parse_keystore(&data)?))
 }
 
+const JCEKS_KEYS: &str = "JCEKS keystore, whose keys no tool reads";
+
 pub struct JksPrivateKeyExtractor;
 
 impl Extractor for JksPrivateKeyExtractor {
@@ -372,10 +374,9 @@ impl Extractor for JksPrivateKeyExtractor {
 
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parse_artifact(artifact) {
+            Ok(Parsed::Keystore(keystore)) if keystore.entries.is_empty() => Probe::No,
             Ok(Parsed::Keystore(_)) => Probe::yes("JKS keystore signature"),
-            Ok(Parsed::Jceks) => {
-                Probe::maybe("JCEKS keystore; only JKS-protected keys are modeled")
-            }
+            Ok(Parsed::Jceks) => Probe::unsupported(JCEKS_KEYS),
             Err(_) => Probe::No,
         }
     }
@@ -407,9 +408,7 @@ impl Extractor for JksPrivateKeyExtractor {
                 }
                 Ok(extracted)
             }
-            Parsed::Jceks => Err(ExtractError::Unsupported(
-                "JCEKS private keys use a different key protector".to_owned(),
-            )),
+            Parsed::Jceks => Err(ExtractError::Unsupported(JCEKS_KEYS.to_owned())),
         }
     }
 }

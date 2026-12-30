@@ -134,6 +134,23 @@ pub(crate) mod ntlm {
         }
     }
 
+    /// Bytes that a message with its fields takes. What lies inside is no
+    /// message of its own.
+    fn message_length(data: &[u8], message: Option<&Message>) -> usize {
+        match message {
+            Some(Message::Challenge(_)) => 32,
+            Some(Message::Authenticate(_)) => [12, 20, 28, 36]
+                .iter()
+                .filter_map(|field| {
+                    let start = usize::try_from(u32_at(data, field + 4)?).ok()?;
+                    Some(start + u16_at(data, *field)?)
+                })
+                .max()
+                .unwrap_or(0),
+            None => 0,
+        }
+    }
+
     /// Decodes the base64 token at the start of `data`, and tells whether it
     /// ends before the data does.
     fn token(data: &[u8]) -> (Vec<u8>, bool) {
@@ -173,12 +190,16 @@ pub(crate) mod ntlm {
             let rest = &data[start..];
             let wait = more && rest.len() <= MAX_PENDING;
             if rest.starts_with(SIGNATURE) {
+                let mut length = SIGNATURE.len();
                 match parse(rest) {
-                    Ok(message) => messages.extend(message),
+                    Ok(message) => {
+                        length = length.max(message_length(rest, message.as_ref()));
+                        messages.extend(message);
+                    }
                     Err(_) if wait => return Some(start),
                     Err(_) => *cut += 1,
                 }
-                done = start + SIGNATURE.len();
+                done = start + length;
                 continue;
             }
             let prefix = if rest.starts_with(NEGOTIATE) {
@@ -194,7 +215,7 @@ pub(crate) mod ntlm {
                 Some(Err(_)) => *cut += 1,
                 None => {}
             }
-            done = start + prefix + TOKEN.len();
+            done = start + prefix + TOKEN.len().max(decoded.len() / 3 * 4);
         }
         None
     }
