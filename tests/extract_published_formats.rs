@@ -1641,3 +1641,10 @@ fn the_second_header_of_a_core_storage_volume_is_no_volume() {
     assert_eq!(run("filevault2", &input, Tool::Hashcat).unwrap().len(), 1);
     assert_eq!(input.take_skipped(), Vec::<String>::new());
 }
+
+#[test]
+fn sap_pse_version_4_has_no_encrypted_pin() {
+    let data = fixture("sappse/encrypted-v4.pse");
+    let version_4 = replaced(&data, &[2, 2, 1, 0], &[2, 2, 0, 4]);
+    assert!(unsupported_reason(version_4).contains("version 4"));
+}
