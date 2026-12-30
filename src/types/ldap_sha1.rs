@@ -9,6 +9,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "LDAP SHA1 (Base64)",
     slug = "ldap-sha1",
     hashcat = [101],
+    john = ["Raw-SHA1"],
 )]
 pub struct LdapSha1 {
     /// 20-byte SHA-1 digest

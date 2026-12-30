@@ -148,8 +148,10 @@ Use `assert_cmd` or `trycmd` plus `insta` for snapshots:
    At minimum: canonical parse/render, one boundary case, one invalid case,
    `describe()`, and `modes()` subset.
 2. Add the type to the table-driven hashcat conformance test:
-   mode, canonical hash, password, and expected slug.
-3. Add the John case if a named format exists: format label, hash, password.
+   mode, canonical hash, and expected slug.
+3. Add the John case if a named format exists: format label and hash. Never
+   record a password: that the pairing cracks is checked by hand, outside the
+   tests.
 4. Add an extraction fixture if the type is extractable.
 5. Add a CLI snapshot if the type has a user-visible example.
 6. Run:

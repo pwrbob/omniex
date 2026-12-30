@@ -1,0 +1,6 @@
+type = "lotus85"
+artifact = "user.id"
+hashcat = "-"
+john = "0040B2B17C344C236953F955B28E4865014034D1F664489D7F42B35FB6928A94DCFFEF7750CE029F94C83A582A80B4662D49B3FA45816143"
+generator = "tests/fixtures/artifacts/lotus85/generate.py"
+notes = "John's own test vector in an ID file."

@@ -97,10 +97,10 @@ fn pdf_probe_and_errors() {
     data.truncate(600);
     assert!(pdf.extract(&Artifact::from_bytes("short", data)).is_err());
 
-    let missing_id = b"%PDF-1.4\ntrailer<</Encrypt 1 0 R>>\n1 0 obj<</Filter /Standard /V 2 /Length 128 /R 3 /P -4 /O (a) /U (b)>>endobj\n%%EOF"
+    let truncated = b"%PDF-1.4\ntrailer<</Encrypt 1 0 R>>\n1 0 obj<</Filter /Standard /V 2 /Length 128 /R 3 /P -4 /O (a) /U (b)>>endobj\n%%EOF"
         .to_vec();
     assert!(matches!(
-        pdf.probe(&Artifact::from_bytes("missing-id", missing_id)),
+        pdf.probe(&Artifact::from_bytes("truncated", truncated)),
         Probe::Maybe(_)
     ));
 }
@@ -138,6 +138,30 @@ fn pst_extracts_every_checksum() {
 }
 
 #[test]
+fn pst_encryption_method_is_read_where_each_header_holds_it() {
+    let ansi = std::fs::read(fixture("pst", "checksum-compressible.pst")).unwrap();
+    let mut newer = ansi.clone();
+    newer[10] = 15;
+    let mut unicode = ansi.clone();
+    unicode[0x1cd] = 0;
+    unicode[0x201] = 1;
+    let versions = [23, 36].map(|version| {
+        let mut data = unicode.clone();
+        data[10] = version;
+        data
+    });
+    for data in [newer].into_iter().chain(versions) {
+        let hashes = extractor("pst")
+            .extract(&Artifact::from_bytes("mail.pst", data))
+            .unwrap();
+        assert_eq!(
+            rendered(hashes[0].as_ref(), Tool::John),
+            expected("pst", "checksum-compressible.hash")[0]
+        );
+    }
+}
+
+#[test]
 fn pst_probe_and_errors() {
     let pst = extractor("pst");
     assert!(matches!(
@@ -159,7 +183,7 @@ fn pst_probe_and_errors() {
     assert!(pst.extract(&artifact("pst", "no-password.pst")).is_err());
 
     let mut header = std::fs::read(fixture("pst", "no-password.pst")).unwrap();
-    header[200] = 2;
+    header[0x1cd] = 2;
     assert!(matches!(
         pst.probe(&Artifact::from_bytes("high", header)),
         Probe::Maybe(_)

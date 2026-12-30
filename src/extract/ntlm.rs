@@ -862,9 +862,9 @@ fn data(artifact: &Artifact) -> Result<Vec<u8>, ExtractError> {
 /// Extractor for NTLM hashes in SAM hives and plain hash lists.
 pub struct NtlmExtractor;
 
-const COMPANIONS: &[CompanionSpec] = &[CompanionSpec::required(
+const COMPANIONS: &[CompanionSpec] = &[CompanionSpec::optional(
     "SYSTEM",
-    "SYSTEM hive that accompanies the SAM hive",
+    "SYSTEM hive, which a SAM hive needs; hash lists do not",
 )];
 
 impl Extractor for NtlmExtractor {

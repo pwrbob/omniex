@@ -11,18 +11,18 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     hashcat = [37400]
 )]
 pub struct RacfPassphrase {
-    /// RACF user name
+    /// RACF user name (1 to 8 characters)
     #[field(role = username, encoding = ascii)]
     pub user: String,
 
-    /// Digest bytes
+    /// Digest, one byte for each of the 9 to 100 characters
     #[field(role = digest, encoding = hex)]
     pub digest: Vec<u8>,
 }
 
 /// The lengths that hashcat 37400 reads.
 const MAX_USER: usize = 8;
-const DIGEST_DIGITS: std::ops::RangeInclusive<usize> = 18..=200;
+const DIGEST_BYTES: std::ops::RangeInclusive<usize> = 9..=100;
 
 impl Parse for RacfPassphrase {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
@@ -34,19 +34,20 @@ impl Parse for RacfPassphrase {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
                 0,
-                "RACF user names are 1 to 8 characters",
+                "the RACF user must be 1 to 8 characters",
             ));
         }
-        if !DIGEST_DIGITS.contains(&digest.len()) {
+        let digest = parse::decode_hex(digest, digest_offset)?;
+        if !DIGEST_BYTES.contains(&digest.len()) {
             return Err(parse::error(
                 ParseErrorKind::InvalidLength,
                 digest_offset,
-                "RACF passphrase digests are 18 to 200 hexadecimal digits",
+                "the RACF passphrase digest must be 9 to 100 bytes",
             ));
         }
         Ok(Self {
             user: user.to_owned(),
-            digest: parse::decode_hex(digest, digest_offset)?,
+            digest,
         })
     }
 }

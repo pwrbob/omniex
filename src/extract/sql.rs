@@ -22,7 +22,7 @@ fn found<T>(hashes: Vec<T>) -> Result<Vec<T>, ExtractError> {
 
 fn extract<T>(artifact: &Artifact, prefix: Option<&str>) -> Result<Vec<T>, ExtractError>
 where
-    T: Parse + HashValue + 'static,
+    T: Parse + HashType + HashValue + 'static,
 {
     words(artifact, prefix, true)
 }
@@ -30,7 +30,7 @@ where
 /// Parses each word, and with `named` also what follows a `user:` in it.
 fn words<T>(artifact: &Artifact, prefix: Option<&str>, named: bool) -> Result<Vec<T>, ExtractError>
 where
-    T: Parse + HashValue + 'static,
+    T: Parse + HashType + HashValue + 'static,
 {
     let opts = ParseOptions::default();
     let text = read_text(artifact, "SQL dump")?;
@@ -38,6 +38,10 @@ where
         let candidate = prefix
             .and_then(|prefix| token.strip_prefix(prefix))
             .unwrap_or(token);
+        // hashcat's form without the star is any SHA-1 digest.
+        if T::SLUG == MysqlSha1::SLUG && !candidate.starts_with('*') {
+            return None;
+        }
         T::parse(candidate, &opts).ok()
     };
     found(

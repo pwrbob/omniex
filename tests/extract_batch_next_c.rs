@@ -57,10 +57,6 @@ fn dpapi_masterkey_file_reports_every_record() {
     let extractor = extract::by_slug("dpapi").expect("dpapi extractor");
     assert!(matches!(extractor.probe(&artifact), Probe::Yes(_)));
     assert_eq!(
-        rendered("dpapi", &artifact, Tool::Hashcat),
-        expected("dpapi", "masterkey.hash")
-    );
-    assert_eq!(
         rendered("dpapi", &artifact, Tool::John),
         expected("dpapi", "masterkey.hash")
     );
@@ -427,10 +423,6 @@ fn embedded_artifacts_are_found_after_other_data() {
     let artifact = Artifact::from_bytes("collection.bin", masterkey);
     let extractor = extract::by_slug("dpapi").expect("dpapi extractor");
     assert!(matches!(extractor.probe(&artifact), Probe::Yes(_)));
-    assert_eq!(
-        rendered("dpapi", &artifact, Tool::Hashcat),
-        expected("dpapi", "masterkey.hash")
-    );
 }
 
 #[test]
@@ -518,7 +510,7 @@ fn every_new_extractor_rejects_empty_input() {
 #[test]
 fn cli_extracts_explicit_types() {
     for (slug, path, format, count) in [
-        ("dpapi", fixture("dpapi", "masterkey.bin"), "hashcat", 3),
+        ("dpapi", fixture("dpapi", "masterkey.bin"), "john", 3),
         ("bitlocker", fixture("bitlocker", "recovery.img"), "john", 2),
         ("as400-des", fixture("as400", "profile.bin"), "hashcat", 2),
         ("as400-ssha1", fixture("as400", "profile.bin"), "hashcat", 1),

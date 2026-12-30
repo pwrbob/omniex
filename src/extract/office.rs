@@ -3,6 +3,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use byteorder::{ByteOrder, LittleEndian};
+use memchr::memmem;
 use roxmltree::Node;
 
 use super::oldoffice::Cfb;
@@ -190,12 +191,53 @@ fn standard_hash(data: &[u8]) -> Result<Office, ExtractError> {
     })
 }
 
+/// Access databases and OneNote sections are no OLE files; from Office 2010 on
+/// they hold the same encryption XML near their start.
+const ACCESS_MAGIC: &[u8] = b"Standard ACE DB";
+const ONENOTE_MAGIC: &[u8] = &[
+    0xe4, 0x52, 0x5c, 0x7b, 0x8c, 0xd8, 0xa7, 0x4d, 0xae, 0xb1, 0x53, 0x78, 0xd0, 0x29, 0x96, 0xd3,
+];
+const XML_START: &[u8] = b"<?xml version=\"1.0\"";
+const XML_END: &[u8] = b"</encryption>";
+const XML_WINDOW: u64 = 80 * 1024;
+
+/// Reads the encryption XML of an Access or OneNote file; `None` is another
+/// kind of file.
+fn embedded(source: &dyn ReadAt) -> Result<Option<Vec<Office>>, ExtractError> {
+    let data = source
+        .read_vec(0, source.len().min(32))
+        .map_err(|error| ExtractError::Invalid(format!("cannot read Office file: {error}")))?;
+    let application = if data.get(4..4 + ACCESS_MAGIC.len()) == Some(ACCESS_MAGIC) {
+        "Access database"
+    } else if data.starts_with(ONENOTE_MAGIC) {
+        "OneNote section"
+    } else {
+        return Ok(None);
+    };
+    let data = source
+        .read_vec(0, source.len().min(XML_WINDOW))
+        .map_err(|error| ExtractError::Invalid(format!("cannot read Office file: {error}")))?;
+    let xml = memmem::find(&data, XML_START).and_then(|start| {
+        let end = memmem::find(&data[start..], XML_END)? + XML_END.len();
+        Some(String::from_utf8_lossy(&data[start..start + end]))
+    });
+    let Some(xml) = xml else {
+        return Err(ExtractError::Unsupported(format!(
+            "{application} without agile encryption"
+        )));
+    };
+    agile_hashes(&xml).map(Some)
+}
+
 fn hashes(source: &dyn ReadAt) -> Result<Vec<Office>, ExtractError> {
     let mut magic = [0u8; 4];
     if source.read_exact_at(0, &mut magic).is_ok() && magic == *b"PK\x03\x04" {
         return Err(ExtractError::Unsupported(
             "Office Open XML document is not encrypted; no password hash to extract".to_owned(),
         ));
+    }
+    if let Some(hashes) = embedded(source)? {
+        return Ok(hashes);
     }
     let cfb = Cfb::parse(source)?;
     let Some(stream) = cfb.stream("EncryptionInfo") else {
@@ -238,6 +280,9 @@ impl Extractor for OfficeExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
+        if let Ok(Some(_)) = embedded(artifact.primary()) {
+            return Probe::yes("Access or OneNote file with agile encryption");
+        }
         match Cfb::parse(artifact.primary()) {
             Ok(cfb) if cfb.has_stream("EncryptionInfo") => {
                 Probe::yes("OLE compound file with an EncryptionInfo stream")
@@ -258,7 +303,8 @@ impl Extractor for OfficeExtractor {
 
 #[cfg(test)]
 mod tests {
-    use super::agile_hashes;
+    use super::*;
+    use crate::extract::MemorySource;
 
     #[test]
     fn certificate_encryptors_beside_a_password_are_skipped() {
@@ -284,6 +330,20 @@ mod tests {
         assert_eq!(hashes.len(), 1);
         assert_eq!(hashes[0].year, 2013);
         assert_eq!(hashes[0].spin_count, 100_000);
+
+        let access = [
+            b"\0\x01\0\0Standard ACE DB\0",
+            &[0; 600][..],
+            xml.as_bytes(),
+        ]
+        .concat();
+        let onenote = [ONENOTE_MAGIC, &[0; 2000][..], xml.as_bytes(), &[0; 99][..]].concat();
+        for file in [access, onenote] {
+            let found = embedded(&MemorySource::new(file)).unwrap();
+            assert_eq!(found, Some(hashes.clone()));
+        }
+        let plain = b"\0\x01\0\0Standard ACE DB\0".to_vec();
+        assert!(embedded(&MemorySource::new(plain)).is_err());
 
         let certificate_only = xml.replace(
             r#"<keyEncryptor uri="http://schemas.microsoft.com/office/2006/keyEncryptor/password">"#,

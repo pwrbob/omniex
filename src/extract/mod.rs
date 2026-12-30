@@ -935,6 +935,7 @@ mod pgp;
 mod pgpdisk;
 mod pgpsda;
 mod pgpwde;
+mod plist;
 mod pwsafe;
 mod racf;
 mod shadow;

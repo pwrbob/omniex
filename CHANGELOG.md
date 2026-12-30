@@ -402,18 +402,18 @@ version is zero, a minor release may change the CLI or a serialization.
   `HAVAL-256-3`, `Tiger`, `ripemd-128` and `ripemd-160`, `skein-256`,
   `Stribog-256` and `Stribog-512`, `aix-ssha1`, `aix-ssha256` and
   `aix-ssha512`, `HMAC-SHA224` and `HMAC-SHA384` for 28- and 48-byte
-  `hmac` digests, and `MSCHAPv2` for `mschapv2-naive` lines. `skein-512` is
+  `hmac` digests, and `MSCHAPv2` for `mschapv2` lines. `skein-512` is
   offered only for 64-byte Skein digests.
 - John formats that need their own serialization, which `--tool john` now
   renders: `LM` as `$LM$<digest>`, and `lotus5` and `xsha` (macOS 10.4-10.6
   SHA-1) in upper-case hex, and `Raw-SHA1-AxCrypt` as the 20-byte SHA-1 with
   the four bytes AxCrypt zeroes.
 - Kerberos database keys render for John's `krb5-17`, `krb5-18` and `krb5-3`
-  as `$krb<etype>$<realm><user>$<key>`. `krb5db17`, `krb5db18` and
-  `krb5db-old` now hold the salt (realm, then username) and the username, so
-  John's form, which does not say where the realm ends, parses into the same
-  types; such a value renders only for John. The separate John-only `krb5-18`
-  type is gone, and its lines parse as `krb5db18`.
+  as `$krb<etype>$<realm><user>$<key>`. `krb5db-aes` and `krb5db-old` hold the
+  salt (realm, then username) and the username, so John's form, which does not
+  say where the realm ends, parses into the same types; such a value renders
+  only for John. The separate John-only `krb5-18` type is gone, and its lines
+  parse as `krb5db-aes`.
 - TrueCrypt extraction takes
   `--opt prf=<ripemd160|ripemd160-boot|sha512|whirlpool>` for the header hash
   function the volume does not record. With it, only that function's three
@@ -674,6 +674,59 @@ version is zero, a minor release may change the CLI or a serialization.
   327,520 packed bytes, LastPass CLI addresses over 32 bytes and long Java key
   aliases no longer give lines that a tool refuses, and `bitwarden-master-hash`
   has its second iteration count in place of a `kdf`.
+- `extract --tool` prints every hash the tool reads and warns about the rest,
+  instead of failing at the first one it does not read. `--format human`
+  follows `--tool` too, and `--opt full-data --tool hashcat` no longer prints a
+  line over hashcat's limit. An unknown `--companion` name is a usage error.
+  `--full` no longer takes minutes for values of several kilobytes.
+- PDF extraction reads V 1, 2 and 4 with R 2 to 4, takes the key length from
+  the version and crypt filter as readers do, and gives each of several joined
+  or attached documents its own ID. PDFs without a document ID, with escaped
+  names, or with permissions as a real or 64-bit number are read, files up to
+  2 MiB are detected wherever the dictionary lies, and larger ones are no
+  longer read into memory. Crafted files no longer stall or crash it.
+- Lines are offered only to the tools that load them: NetNTLM names and blobs,
+  POP3 APOP challenges, sheet protection spin counts, SAP CODVN H salts,
+  DPAPI contents, Argon2 variants, IKE payloads, Snefru and Telegram formats,
+  and text with a `:`, at which John splits a line. An LMv2 or NTLMv2 line of
+  the form `DOMAIN\user:::` is split as John splits it.
+- Parsers refuse what no tool loads: `mssql-2025`, `redhat-389ds`,
+  `sap-codvn-h`, `pkzip`, `blockchain-second`, `windows-hello`, `dpapi`,
+  `racf-passphrase` and `lotus85` check their lengths, and `hmac` leaves
+  `$DCC2$` and `M$` lines to their own types. The first three have real salt
+  and digest fields in place of a payload.
+- `mysql-sha1` holds hashcat mode 300, without the `*`, and macOS PBKDF2 lines
+  are offered to John and may hold the full 128-byte entropy.
+- Apple files as macOS and iTunes write them: password plists with 128 bytes of
+  entropy, in XML form or as a decoded `ShadowHashData`, the text shadow files
+  of macOS 10.4 to 10.6, every keychain of a file by its metadata table and
+  with blob versions 0x101 and 0x200, XML `Manifest.plist` files, and
+  AES disk images with more than one key. Unencrypted backups and keybags of
+  another kind no longer give a line that cannot crack.
+- iWork verifiers are all read, also from the `.iwpv2` file of a document in
+  package form.
+- OpenDocument files of OpenOffice.org 1 to 3 are read, a member of at least
+  1024 bytes is chosen, as the tools need, and OpenPGP and encrypted-package
+  documents are named as such.
+- `office2016-sheetprotection` also reads the passwords of chart, macro and
+  dialog sheets, of editable ranges, of the workbook structure and to modify
+  the file, and a sheet it cannot read no longer hides the others.
+- `office` reads password-protected Access databases and OneNote sections of
+  Office 2010 and later, and offers each tool only the key sizes, salts and
+  spin counts it reads.
+- Outlook files with the default compressible encryption give their password
+  checksum; the method was read at the wrong offset.
+- John gets lines for `yescrypt` (`crypt`), `jwt` (HMAC-SHA256 to 512, within
+  their message lengths), `ldap-sha1`, `aix-smd5`, `apfs` (`FVDE`),
+  `multibit-wallet`, `multibit-hd` and `bitshares` (`dynamic_84`).
+- `oldoffice` lines with both a second block and an RC4 key are parsed.
+- **Breaking:** more types that describe the same hash are merged, so their
+  lines are parsed without `--type` and convert between the tools:
+  - `bcrypt` replaces `bcrypt-md5`, `bcrypt-sha1` and `bcrypt-sha512`, and
+    `phpass` replaces `phpass-md5`;
+  - `dcc` replaces `mscash`;
+  - `rakp` replaces `ipmi2-rakp-md5` and `ipmi2-rakp-sha1`;
+  - `juniper-screenos` replaces `md5ns`; its salt is the user name.
 
 ## [0.2.4] - 2026-12-14
 

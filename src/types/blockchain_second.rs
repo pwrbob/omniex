@@ -11,10 +11,12 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     hashcat = [40040]
 )]
 pub struct BlockchainSecond {
-    /// Payload
+    /// `bs:`, 32-byte digest, 16-byte salt, iteration count and CRC-32
     #[field(role = salt, encoding = base64)]
     pub payload: Vec<u8>,
 }
+
+const PAYLOAD_LEN: usize = 59;
 
 impl Parse for BlockchainSecond {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
@@ -22,11 +24,11 @@ impl Parse for BlockchainSecond {
             return Err(parse::empty());
         }
         let payload = parse::decode_base64(input, 0)?;
-        if payload.first() != Some(&b'b') {
+        if payload.len() != PAYLOAD_LEN || !payload.starts_with(b"bs:") {
             return Err(parse::error(
-                ParseErrorKind::InvalidCharacter,
+                ParseErrorKind::InvalidLength,
                 0,
-                "expected a Blockchain second-password blob",
+                "expected `bs:` and 56 bytes of digest, salt, iterations and checksum",
             ));
         }
         Ok(Self { payload })

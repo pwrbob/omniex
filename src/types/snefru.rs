@@ -21,13 +21,11 @@ pub struct Snefru {
 }
 
 pub fn snefru_modes(value: &Snefru) -> Vec<crate::Mode> {
-    let mut modes = match value.digest.len() {
-        16 => vec![crate::Mode::Hashcat(40094)],
-        32 => vec![crate::Mode::Hashcat(40095)],
+    match value.digest.len() {
+        16 => vec![crate::Mode::Hashcat(40094), crate::Mode::John("Snefru-128")],
+        32 => vec![crate::Mode::Hashcat(40095), crate::Mode::John("Snefru-256")],
         _ => Vec::new(),
-    };
-    modes.extend(Snefru::DESCRIPTOR.john_modes());
-    modes
+    }
 }
 
 impl Parse for Snefru {

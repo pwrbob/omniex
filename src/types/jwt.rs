@@ -3,6 +3,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
+use super::hmac::john_format;
 use crate::parse::{self, FieldReader};
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
@@ -12,6 +13,8 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "JWT (JSON Web Token)",
     slug = "jwt",
     hashcat = [16500],
+    john = ["HMAC-SHA256", "HMAC-SHA384", "HMAC-SHA512"],
+    modes_fn = jwt_modes,
 )]
 pub struct Jwt {
     /// Base64url header (signed as text)
@@ -30,6 +33,17 @@ pub struct Jwt {
 const MAX_SEGMENT: usize = 2047;
 /// Room hashcat has for the header, the payload and the dot.
 const MAX_SIGNED: usize = 4096;
+
+/// John's HMAC formats read tokens, within their own message lengths.
+fn jwt_modes(value: &Jwt) -> Vec<crate::Mode> {
+    let mut modes = vec![crate::Mode::Hashcat(16500)];
+    if let Some((format, max_message)) = john_format(value.signature.len())
+        && value.header.len() + 1 + value.payload.len() <= max_message
+    {
+        modes.push(crate::Mode::John(format));
+    }
+    modes
+}
 
 fn segment(fields: &mut FieldReader, name: &str) -> Result<String, ParseError> {
     let text = fields.text(name)?;

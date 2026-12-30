@@ -37,10 +37,10 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - `geli` - FreeBSD GELI metadata from providers, `geli backup` files, and the partitions of disk images.
 - `openbsd-softraid` - OpenBSD softraid crypto metadata from disk images.
 - `pgpsda` - PGP self-decrypting archive stubs.
-- `iwork` - Apple iWork 2013/2014 password verifiers (`iwpv2`).
+- `iwork` - Apple iWork 2009 and later password verifiers: every `.iwpv2` entry of a ZIP, the `.iwpv2` file of a document in package form, and the central directory of iWork 2009 files.
 - `ecryptfs` - eCryptfs version 2 wrapped passphrases.
 - `kwallet` - legacy KDE KWallet files.
-- `odf` - encrypted OpenDocument packages.
+- `odf` - encrypted OpenDocument packages, and those of OpenOffice.org 1 to 3, whose manifests leave out the start key generation and key size. `content.xml` is used, or the first other member of at least 1024 bytes, which hashcat and John hash.
 - `winzip` - WinZip AES ZIP entries.
 - `apple-dmg-v1` - Apple DMG cdsaencr (header v1) images.
 - `apple-dmg-v2-3des` - Apple DMG encrcdsa (header v2) images whose key blob is wrapped with 3DES, as dmg2john reads them.
@@ -104,9 +104,9 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - `rar5` - RAR5 archives.
 - `sevenzip` - 7-Zip archives. Folders whose coders the tools cannot undo give the padding form, which only John reads.
 - `oldoffice` - MS Office 97-2003 documents.
-- `office` - MS Office 2007+ documents.
-- `office2016-sheetprotection` - MS Office sheet protection records.
-- `pdf` - PDF user and owner password encryption dictionaries.
+- `office` - MS Office 2007+ documents, and Access databases and OneNote sections with agile encryption.
+- `office2016-sheetprotection` - Excel SHA-512 protection passwords of sheets, editable ranges, the workbook structure and the password to modify. Binary workbooks (`.xlsb`) are refused.
+- `pdf` - PDF user and owner password encryption dictionaries, each with the document ID of the trailer that names it.
 - `pst` - PST mail stores.
 - `sappse` - SAP PSE files.
 - `openssl-enc` - OpenSSL `enc` files. The `Salted__` envelope is detected directly; the cipher and digest are not stored, so extraction requires `--opt cipher=aes-256|aes-128` and `--opt digest=md5|sha1|sha256`. Ciphertexts that are not a multiple of the AES block size are refused because John's format only serializes AES. Base64 inputs are buffered up to 16 MiB; decode larger files first.
@@ -150,11 +150,11 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - `windows-hello` - `$WINHELLO$` PIN records in text dumps.
 - `bitlocker` - BitLocker FVE volume metadata and VMK material. Raw volumes, MBR partitions including logical ones, GPT partitions, VDI images, and unencrypted QCOW2 images without compressed clusters are read through the shared container layer. Use `--opt deep` to scan also for embedded volumes that are not at a partition start.
 - `veeam` - Veeam VBK backup metadata.
-- `apple-keychain` - macOS login keychains.
+- `apple-keychain` - macOS login keychains, by the database blob in the metadata table of every keychain in the file.
 - `apple-secure-notes` - Apple Secure Notes.
-- `macos-sha1`, `macos-sha512`, `macos-pbkdf2-sha512` - macOS local account password plists.
-- `iphone-passcode` - iOS backup keychain records.
-- `itunes-backup` - iTunes and Finder iOS backups.
+- `macos-sha1`, `macos-sha512`, `macos-pbkdf2-sha512` - macOS local account password plists in binary or XML form, or the decoded `ShadowHashData` value; `macos-sha1` also reads the text shadow files of macOS 10.4 to 10.6. An NT hash beside the salted one is named in a warning.
+- `iphone-passcode` - iOS system keybags, with the device UID key as the required `uid-key` companion.
+- `itunes-backup` - iTunes and Finder iOS backups (`Manifest.plist`, binary or XML). Keybags of another type and backups without a password are refused.
 - `apple-dmg-v2-aes` - Apple DMG encrcdsa (header v2) images whose key blob is AES-192 key-wrapped (hashcat 38300).
 - `android-backup` - Android backups.
 - `android-fde`, `android-fde-samsung` - Android FDE footers. A footer in a partition of its own needs the userdata partition as `--companion data=`.
@@ -192,10 +192,12 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - Plain hash lists also cover `gost`, `keccak`, `md2`, `sha0`, `sha3`, `sm3`, `streebog`, `tiger`, `whirlpool`, and `skein-512`.
 - Plain hash lists also cover `blake2b`, `blake2s-256`, `snefru`, `md6`, `has-160`, `panama`, `mdc2`, `radiogatun`, and `edon-r`.
 - Plain hash lists also cover `fugue`, `groestl`, `hamsi`, `jh`, `luffa`, `shabal`, `shavite3`, and `simd`.
-- `bestcrypt` - BestCrypt containers in the hashcat serialization.
 - `bestcrypt-container` - Jetico BestCrypt containers (`.jbc`) with key generator 5, as bestcrypt2john reads them.
 - `encdatavault-md5`, `encdatavault-pbkdf2` - ENCDataVault key and vault containers.
 - `keystore` - Java KeyStore container passwords.
 - `strip` - STRIP database password verifiers.
 - `o5logon` - Oracle O5LOGON authentication exchanges from TNS captures.
 - `pop3-apop` - POP3 APOP challenge-response exchanges from captures.
+- `vnc` - VNC challenge-response exchanges from captures (John only).
+- `lotus85` - Lotus Notes/Domino 8.5 user ID blobs (John only).
+- `oubliette-blowfish`, `oubliette-idea` - Oubliette password manager files (John only).

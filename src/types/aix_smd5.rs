@@ -9,6 +9,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "AIX {smd5}",
     slug = "aix-smd5",
     hashcat = [6300],
+    john = ["md5crypt"],
 )]
 pub struct AixSmd5 {
     /// Salt (up to 8 characters)

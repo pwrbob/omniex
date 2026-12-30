@@ -38,7 +38,7 @@ fn every_type_describes_every_field() {
         ("phpass", &["prefix", "iterations", "salt", "digest"]),
         ("md5crypt", &["rounds", "salt", "digest"]),
         ("juniper-ive", &["iv", "ciphertext"]),
-        ("juniper-screenos", &["digest", "salt"]),
+        ("juniper-screenos", &["digest", "username"]),
         ("blake2b", &["digest"]),
         ("salted-blake2b", &["digest", "salt"]),
         ("ntlm", &["digest"]),
@@ -99,8 +99,7 @@ fn every_type_describes_every_field() {
         ("whirlpool", &["digest"]),
         ("gost", &["sbox", "digest"]),
         ("cram-md5", &["challenge", "user", "digest"]),
-        ("ipmi2-rakp-sha1", &["salt", "digest"]),
-        ("ipmi2-rakp-md5", &["digest", "salt"]),
+        ("rakp", &["session", "digest"]),
         ("sap-bcode", &["user", "digest"]),
         ("sap-passcode", &["user", "digest"]),
         ("android-fde", &["salt", "digest", "data"]),
@@ -1442,12 +1441,12 @@ fn invalid_inputs_return_stable_error_kinds() {
             ParseErrorKind::InvalidCharacter,
         ),
         (
-            "ipmi2-rakp-sha1".into(),
+            "rakp".into(),
             "abcd:zz".into(),
             ParseErrorKind::InvalidLength,
         ),
         (
-            "ipmi2-rakp-md5".into(),
+            "rakp".into(),
             "zz:abcd".into(),
             ParseErrorKind::InvalidLength,
         ),
@@ -1615,7 +1614,7 @@ fn structured_fields_are_decoded_not_kept_as_whole_strings() {
 
     let screenos =
         JuniperScreenos::parse("nKjiFErqK7TPcZdFZsZMNWPtw4Pv8n:26506173", &opts).unwrap();
-    assert_eq!(screenos.salt, "26506173");
+    assert_eq!(screenos.username, "26506173");
     assert_eq!(screenos.digest.len(), 30);
 
     let ntlm = omniex::types::Ntlm::parse("b4b9b02e6f09a9bd760f388b67351e2b", &opts).unwrap();
@@ -2402,7 +2401,7 @@ fn structured_john_formats_reject_other_serializations() {
         ),
         ("leet", &[office, "salt$deadbeef", "$", "salt$"]),
         (
-            "md5ns",
+            "juniper-screenos",
             &[
                 office,
                 "admin$short",
@@ -2663,7 +2662,6 @@ fn fixed_offset_types_reject_a_multibyte_character_at_a_field_boundary() {
         "mssql-2005",
         "mssql-2012",
         "phpass",
-        "phpass-md5",
         "pwsafe-v2",
         "pwsafe-v3",
         "ssha1-aix",
@@ -5364,10 +5362,19 @@ fn bitcoin_wif_writes_bech32_addresses_in_lower_case() {
 
 #[test]
 fn rakp_digest_selects_the_format() {
-    for (digest, label) in [(16, "RAKP-MD5"), (20, "RAKP-SHA1"), (32, "RAKP-SHA256")] {
+    for (digest, label, hashcat) in [
+        (16, "RAKP-MD5", Some(7350)),
+        (20, "RAKP-SHA1", Some(7300)),
+        (32, "RAKP-SHA256", None),
+    ] {
         let line = format!("$rakp${}${}", "0a".repeat(60), "0a".repeat(digest));
         let value = omniex::types::Rakp::parse(&line, &ParseOptions::default()).unwrap();
-        assert_eq!(value.modes(), [Mode::John(label)]);
+        let modes: Vec<_> = hashcat
+            .map(Mode::Hashcat)
+            .into_iter()
+            .chain([Mode::John(label)])
+            .collect();
+        assert_eq!(value.modes(), modes);
     }
 }
 

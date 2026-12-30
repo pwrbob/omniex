@@ -62,12 +62,23 @@ impl NetNtlmV1 {
     }
 }
 
+/// Longest names hashcat reads, in bytes.
+const HASHCAT_MAX_USERNAME: usize = 60;
+const HASHCAT_MAX_DOMAIN: usize = 45;
+
 /// hashcat and John's NTLM formats crack the NT response; netlm and nethalflm
-/// crack the LM response, which ESS replaces with the client challenge.
+/// crack the LM response, which ESS replaces with the client challenge. The
+/// names take no part in the response, but both tools split the line at `:`.
 pub fn netntlmv1_modes(value: &NetNtlmV1) -> Vec<Mode> {
     let mut modes = Vec::new();
+    if value.username.contains(':') || value.domain.contains(':') {
+        return modes;
+    }
     if value.nt_response.is_some() {
-        modes.extend([Mode::Hashcat(5500), Mode::Hashcat(27000)]);
+        if value.username.len() <= HASHCAT_MAX_USERNAME && value.domain.len() <= HASHCAT_MAX_DOMAIN
+        {
+            modes.extend([Mode::Hashcat(5500), Mode::Hashcat(27000)]);
+        }
         if !value.nt_looks_like_v2() {
             modes.extend([Mode::John("netntlm"), Mode::John("netntlm-naive")]);
         }
@@ -156,8 +167,6 @@ impl Parse for NetNtlmV1 {
             ));
         }
 
-        parse::check_text_length(username, fields[0].1, 60, "username")?;
-        parse::check_text_length(domain, fields[2].1, 45, "domain")?;
         parse::check_hex(lm.0, lm.1, "LM response")?;
         if !lm.0.is_empty() && lm.0.len() != 48 {
             return Err(parse::error(

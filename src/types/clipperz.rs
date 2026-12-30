@@ -10,6 +10,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     slug = "clipperz",
     hashcat = [],
     john = ["Clipperz"],
+    modes_fn = clipperz_modes,
 )]
 pub struct Clipperz {
     /// SRP verifier (big-endian number)
@@ -28,6 +29,14 @@ pub struct Clipperz {
 const TAG: &str = "$clipperz$";
 const MAX_DIGITS: usize = 65;
 const MAX_TEXT: usize = 127;
+
+/// John splits every line at `:`.
+fn clipperz_modes(value: &Clipperz) -> Vec<crate::Mode> {
+    if value.salt.contains(':') || value.username.contains(':') {
+        return Vec::new();
+    }
+    Clipperz::DESCRIPTOR.john_modes().collect()
+}
 
 impl Clipperz {
     /// Reads a verifier, whose leading zeros may be missing.

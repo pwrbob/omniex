@@ -159,50 +159,125 @@ pub struct Pkzip {
     pub payload: PkzipPayload,
 }
 
-pub fn pkzip_modes(value: &Pkzip) -> Vec<crate::Mode> {
-    let decimal = |field| parse::decimal::<u8>(field, 0, "PKZIP field").ok();
-    let mut fields = value.payload.as_str().split('*');
-    let Some(count) = fields
-        .next()
-        .filter(|field| field.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        .and_then(|field| usize::from_str_radix(field, 16).ok())
-    else {
-        return Vec::new();
-    };
-    let Some(_checksum_size) = fields.next() else {
-        return Vec::new();
-    };
-    let mut compression = Vec::new();
-    let mut checksum_only = true;
-    for _ in 0..count {
-        let Some(data_type) = fields.next().and_then(decimal) else {
-            return Vec::new();
-        };
-        if fields.next().is_none() {
-            return Vec::new();
-        }
-        if data_type > 1 {
-            checksum_only = false;
-            for _ in 0..5 {
-                if fields.next().is_none() {
-                    return Vec::new();
-                }
-            }
-        }
-        let Some(kind) = fields.next().and_then(decimal) else {
-            return Vec::new();
-        };
-        compression.push(kind);
-        let skip = if value.version == "pkzip2" { 4 } else { 3 };
-        for _ in 0..skip {
-            if fields.next().is_none() {
-                return Vec::new();
-            }
-        }
-    }
+/// Longest entry hashcat reads.
+const HASHCAT_MAX_DATA: u64 = 320 * 1024;
+/// Most entries in one line.
+const MAX_ENTRIES: usize = 8;
 
-    let compressed = compression.iter().all(|kind| *kind == 8);
-    let uncompressed = compression.iter().all(|kind| *kind == 0);
+/// One entry of a payload, as far as the modes depend on it.
+struct Entry {
+    checksum_only: bool,
+    compression: u8,
+    length: u64,
+}
+
+/// Reads the entries of a payload and checks what both tools check: the field
+/// count, the enumerations, and that each data field has its stated length.
+fn entries(version: &str, payload: &PkzipPayload) -> Result<Vec<Entry>, &'static str> {
+    fn digits<'a>(field: Option<&'a str>, what: &'static str) -> Result<&'a str, &'static str> {
+        field
+            .filter(|field| !field.is_empty() && field.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or(what)
+    }
+    fn number(field: Option<&str>, what: &'static str) -> Result<u64, &'static str> {
+        u64::from_str_radix(digits(field, what)?, 16).map_err(|_| what)
+    }
+    let streamed = match payload {
+        PkzipPayload::Owned(_) => None,
+        PkzipPayload::Streamed(streamed) => Some(streamed.length),
+    };
+    let text = payload.as_str();
+    let mut fields = text.split('*');
+    let count = number(fields.next(), "invalid PKZIP entry count")?;
+    let count = usize::try_from(count)
+        .ok()
+        .filter(|count| (1..=MAX_ENTRIES).contains(count))
+        .ok_or("a PKZIP line holds 1 to 8 entries")?;
+    if !matches!(fields.next(), Some("0" | "1" | "2")) {
+        return Err("the PKZIP checksum size must be 0 to 2");
+    }
+    let mut entries = Vec::with_capacity(count);
+    for index in 0..count {
+        let data_type = match fields.next() {
+            Some("1") => 1,
+            Some("2") => 2,
+            Some("3") => 3,
+            _ => return Err("the PKZIP data type must be 1 to 3"),
+        };
+        digits(fields.next(), "invalid PKZIP magic type")?;
+        let mut compressed = None;
+        if data_type > 1 {
+            compressed = Some(number(fields.next(), "invalid PKZIP compressed length")?);
+            for what in [
+                "invalid PKZIP uncompressed length",
+                "invalid PKZIP CRC",
+                "invalid PKZIP offset",
+                "invalid PKZIP additional offset",
+            ] {
+                digits(fields.next(), what)?;
+            }
+        }
+        let compression = match fields.next() {
+            Some("0") => 0,
+            Some("8") => 8,
+            _ => return Err("the PKZIP compression type must be 0 or 8"),
+        };
+        let length = number(fields.next(), "invalid PKZIP data length")?;
+        let checksums = if version == "pkzip2" { 2 } else { 1 };
+        for _ in 0..checksums {
+            if digits(fields.next(), "invalid PKZIP checksum")?.len() != 4 {
+                return Err("a PKZIP checksum must be four digits");
+            }
+        }
+        let data = fields.next().ok_or("missing PKZIP data")?;
+        if data_type == 3 {
+            if data.is_empty() {
+                return Err("missing PKZIP file name");
+            }
+        } else {
+            if compressed.is_some_and(|compressed| compressed != length) {
+                return Err("the PKZIP data length does not match the compressed length");
+            }
+            let given = match streamed {
+                Some(streamed) if index + 1 == count => streamed,
+                _ => {
+                    digits(Some(data), "invalid PKZIP data")
+                        .ok()
+                        .filter(|data| data.len().is_multiple_of(2))
+                        .ok_or("invalid PKZIP data")?
+                        .len() as u64
+                        / 2
+                }
+            };
+            if given != length {
+                return Err("the PKZIP data does not have its stated length");
+            }
+        }
+        entries.push(Entry {
+            checksum_only: data_type == 1,
+            compression,
+            length,
+        });
+    }
+    let end = if streamed.is_some() { None } else { Some("") };
+    if fields.next() != end || fields.next().is_some() {
+        return Err("unexpected fields after the PKZIP entries");
+    }
+    Ok(entries)
+}
+
+pub fn pkzip_modes(value: &Pkzip) -> Vec<crate::Mode> {
+    let Ok(entries) = entries(&value.version, &value.payload) else {
+        return Vec::new();
+    };
+    if entries.iter().any(|entry| entry.length > HASHCAT_MAX_DATA) {
+        return Pkzip::DESCRIPTOR.john_modes().collect();
+    }
+    let count = entries.len();
+    let checksum_only = entries.iter().all(|entry| entry.checksum_only);
+
+    let compressed = entries.iter().all(|entry| entry.compression == 8);
+    let uncompressed = entries.iter().all(|entry| entry.compression == 0);
     let mut modes = Vec::new();
     if count == 1 && !checksum_only {
         if compressed {
@@ -266,9 +341,12 @@ impl Parse for Pkzip {
                 "PKZIP payload is empty",
             ));
         }
+        let payload = PkzipPayload::Owned(payload.to_owned());
+        entries(version, &payload)
+            .map_err(|reason| parse::error(ParseErrorKind::Other, version.len() + 2, reason))?;
         Ok(Self {
             version: version.to_owned(),
-            payload: PkzipPayload::Owned(payload.to_owned()),
+            payload,
         })
     }
 }

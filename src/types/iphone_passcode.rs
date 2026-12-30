@@ -9,6 +9,7 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
     name = "iPhone passcode",
     slug = "iphone-passcode",
     hashcat = [26500],
+    modes_fn = iphone_passcode_modes,
 )]
 pub struct IphonePasscode {
     /// 16-byte UID key
@@ -28,6 +29,16 @@ pub struct IphonePasscode {
     pub class_key: [u8; 40],
 }
 
+const HASHCAT_MAX_ITERATIONS: u32 = 9_999_999;
+
+pub fn iphone_passcode_modes(value: &IphonePasscode) -> Vec<crate::Mode> {
+    if value.iterations <= HASHCAT_MAX_ITERATIONS {
+        vec![crate::Mode::Hashcat(26500)]
+    } else {
+        Vec::new()
+    }
+}
+
 impl Parse for IphonePasscode {
     fn parse(input: &str, _opts: &ParseOptions) -> Result<Self, ParseError> {
         if input.is_empty() {
@@ -38,7 +49,7 @@ impl Parse for IphonePasscode {
         Ok(Self {
             uid_key: parse::decode_hex_field::<16>(fields[0].0, fields[0].1, "UID key")?,
             salt: parse::decode_hex_field::<20>(fields[1].0, fields[1].1, "salt")?,
-            iterations: parse::decimal(fields[2].0, fields[2].1, "iPhone PBKDF2 iteration count")?,
+            iterations: parse::iterations(fields[2].0, fields[2].1)?,
             class_key: parse::decode_hex_field::<40>(fields[3].0, fields[3].1, "class key")?,
         })
     }

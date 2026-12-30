@@ -72,8 +72,8 @@ When adding a mode:
 
 Slugs are lowercase kebab-case and describe the hash type, not the tool that
 consumes it. Encode the algorithm plus the distinguishing parameter or
-representation, for example `salted-md5`, `pkcs8-pbes2`, `dmg-encrcdsa-v2`, or
-`office-agile`. The rule applies to display names too: `slugs_and_names_do_not_name_the_cracker`
+representation, for example `salted-md5`, `ethereum-scrypt`, `apple-dmg-v2-aes`, or
+`luks-v2`. The rule applies to display names too: `slugs_and_names_do_not_name_the_cracker`
 `tests/coverage.rs` test enforces it for both.
 
 Do not put `hashcat`, `john`, `opencl`, mode numbers, product names, or a file
@@ -271,9 +271,11 @@ omniex extract <artifact> [--type <slug>|--all] [--format human|hash|json] [--to
 - `extract` values whose payload streams from the artifact, such as a PKZIP
   data record above hashcat's 320 KiB limit, require `--format hash`; JSON and
   human output reject them instead of buffering the payload.
-- `--tool` defaults to `hashcat` and selects only the output serialization:
-  `hashcat` or `john`. It never changes input parsing. Rendering fails when the
-  concrete value has no mode for the selected tool.
+- `--tool` selects only the output serialization: `hashcat` or `john`. Without
+  it, a hash is written for hashcat when a mode fits its values, and for John
+  otherwise. It never changes input parsing. `parse` fails when a value has no
+  mode for the selected tool; `extract` prints the others, warns, and fails
+  only when none is left.
 - `--format` controls presentation: `human`, `hash`, or `json`. `parse`
   defaults to `human`; `extract` defaults to `hash`.
 - `--full` disables center truncation of long values in human output.

@@ -7,7 +7,7 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
 #[hash(name = "Lotus Notes 8.5", slug = "lotus85", hashcat = [], john = ["lotus85"])]
 pub struct Lotus85 {
-    /// User blob (16-100 bytes)
+    /// User blob (40 to 100 bytes)
     #[field(role = ciphertext, encoding = hex)]
     pub data: Vec<u8>,
 }
@@ -18,11 +18,11 @@ impl Parse for Lotus85 {
             return Err(parse::empty());
         }
         let data = parse::decode_hex(input, 0)?;
-        if !(16..=100).contains(&data.len()) {
+        if !(40..=100).contains(&data.len()) {
             return Err(parse::error(
                 crate::ParseErrorKind::InvalidLength,
                 0,
-                "Lotus Notes 8.5 blob must be 16 to 100 bytes",
+                "Lotus Notes 8.5 blob must be 40 to 100 bytes",
             ));
         }
         Ok(Self { data })

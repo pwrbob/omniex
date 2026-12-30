@@ -9,7 +9,7 @@ use std::env;
 use std::io::{self, IsTerminal};
 
 use comfy_table::presets::NOTHING;
-use comfy_table::{Attribute, Cell, Color, ContentArrangement, Table};
+use comfy_table::{Attribute, Cell, Color, ColumnConstraint, ContentArrangement, Table, Width};
 use textwrap::{Options, WordSeparator, WordSplitter};
 use unicode_width::UnicodeWidthStr;
 
@@ -226,6 +226,10 @@ pub fn table_with_accents(
         }
     }
 
+    // The table library takes quadratic time to break one long word, so a
+    // value longer than a whole line is broken into lines beforehand.
+    let wrapped_width = detail_width(context);
+    let mut wrapped_columns = vec![false; headers.len()];
     for (row_index, row) in rows.iter().enumerate() {
         let accent = accents.get(row_index).copied().flatten();
         let cells = headers
@@ -237,6 +241,10 @@ pub fn table_with_accents(
                     Some((value_column, width)) if index == value_column => {
                         truncate_blocks(text, width)
                     }
+                    _ if text.len() > context.width => {
+                        wrapped_columns[index] = true;
+                        wrap_text(text, wrapped_width).join("\n")
+                    }
                     _ => text.to_owned(),
                 };
                 let mut cell = Cell::new(cell_or_dash(&text));
@@ -247,6 +255,12 @@ pub fn table_with_accents(
             })
             .collect::<Vec<_>>();
         table.add_row(cells);
+    }
+    for index in (0..headers.len()).filter(|index| wrapped_columns[*index]) {
+        if let Some(column) = table.column_mut(index) {
+            let width = u16::try_from(wrapped_width + GAP).unwrap_or(u16::MAX);
+            column.set_constraint(ColumnConstraint::Absolute(Width::Fixed(width)));
+        }
     }
 
     let natural_width = table

@@ -1,7 +1,7 @@
 //! Windows DPAPI master key hashes, rendered as
 //! `$DPAPImk$*<version>*<context>*<SID>*<cipher>*<hash>*<rounds>*<salt>*<contents length>*<contents>`.
 
-use crate::parse;
+use crate::parse::{self, FieldReader};
 use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
 
 /// Windows DPAPI master key hashes.
@@ -50,14 +50,32 @@ pub struct Dpapi {
     pub contents: Vec<u8>,
 }
 
+/// Contents sizes the reference loaders take, in hexadecimal digits: hashcat
+/// one for each version, John a range.
+const HASHCAT_CONTENTS: [(u8, u32); 2] = [(1, 208), (2, 288)];
+const JOHN_CONTENTS: std::ops::RangeInclusive<u32> = 128..=1024;
+const HASHCAT_SID: std::ops::RangeInclusive<usize> = 10..=60;
+const HASHCAT_MAX_ROUNDS: u32 = 999_999;
+
 pub fn dpapi_modes(value: &Dpapi) -> Vec<crate::Mode> {
-    match (value.version, value.context) {
-        (1, 1 | 2) => vec![crate::Mode::Hashcat(15300), crate::Mode::John("DPAPImk")],
-        (1, 3) => vec![crate::Mode::Hashcat(15310), crate::Mode::John("DPAPImk")],
-        (2, 1 | 2) => vec![crate::Mode::Hashcat(15900), crate::Mode::John("DPAPImk")],
-        (2, 3) => vec![crate::Mode::Hashcat(15910), crate::Mode::John("DPAPImk")],
-        _ => Vec::new(),
+    let mode = match (value.version, value.context) {
+        (1, 1 | 2) => 15300,
+        (1, 3) => 15310,
+        (2, 1 | 2) => 15900,
+        (2, 3) => 15910,
+        _ => return Vec::new(),
+    };
+    let mut modes = Vec::new();
+    if HASHCAT_CONTENTS.contains(&(value.version, value.contents_size))
+        && HASHCAT_SID.contains(&value.sid.len())
+        && value.rounds <= HASHCAT_MAX_ROUNDS
+    {
+        modes.push(crate::Mode::Hashcat(mode));
     }
+    if JOHN_CONTENTS.contains(&value.contents_size) {
+        modes.push(crate::Mode::John("DPAPImk"));
+    }
+    modes
 }
 
 impl Parse for Dpapi {
@@ -65,45 +83,62 @@ impl Parse for Dpapi {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        let rest = parse::strip_prefix(input, "$DPAPImk$", 0)?;
-        let fields = parse::split_fields_at(rest, input.len() - rest.len(), '*', 9)?;
-        fn number(value: &str, offset: usize, name: &str) -> Result<u32, ParseError> {
-            parse::decimal(value, offset, &format!("DPAPI {name}"))
+        let mut fields = FieldReader::new(input, "$DPAPImk$", '*')?;
+        let version = fields.decimal("version")?;
+        if !matches!(version, 1 | 2) {
+            return Err(fields.error(ParseErrorKind::Unsupported, "the version must be 1 or 2"));
         }
-
-        let contents = parse::decode_hex(fields[8].0, fields[8].1)?;
-        let contents_size = number(fields[7].0, fields[7].1, "contents size")?;
-        if contents.len() * 2 != contents_size as usize {
-            return Err(parse::error(
+        let context = fields.decimal("context")?;
+        if !matches!(context, 1..=3) {
+            return Err(fields.error(ParseErrorKind::Unsupported, "the context must be 1 to 3"));
+        }
+        let sid = fields.text("SID")?;
+        if sid.is_empty() {
+            return Err(fields.error(ParseErrorKind::InvalidLength, "the SID must not be empty"));
+        }
+        let cipher = fields.text("cipher")?;
+        if !matches!(cipher, "des3" | "aes256") {
+            return Err(fields.error(
+                ParseErrorKind::Unsupported,
+                "the cipher must be des3 or aes256",
+            ));
+        }
+        let hash = fields.text("hash algorithm")?;
+        if !matches!(hash, "sha1" | "sha512") {
+            return Err(fields.error(
+                ParseErrorKind::Unsupported,
+                "the hash algorithm must be sha1 or sha512",
+            ));
+        }
+        let rounds = fields.iterations()?;
+        let salt = fields.hex_array("salt")?;
+        let contents_size = fields.decimal("contents size")?;
+        if !JOHN_CONTENTS.contains(&contents_size) {
+            return Err(fields.error(
                 ParseErrorKind::InvalidLength,
-                fields[8].1,
+                "the contents must be 128 to 1024 digits",
+            ));
+        }
+        let contents = fields.hex("contents", *JOHN_CONTENTS.end() as usize / 2)?;
+        if contents.len() * 2 != contents_size as usize {
+            return Err(fields.error(
+                ParseErrorKind::InvalidLength,
                 "DPAPI contents length does not match its header",
             ));
         }
-
-        Ok(Self {
-            version: u8::try_from(number(fields[0].0, fields[0].1, "version")?).map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[0].1,
-                    "invalid DPAPI version",
-                )
-            })?,
-            context: u8::try_from(number(fields[1].0, fields[1].1, "context")?).map_err(|_| {
-                parse::error(
-                    ParseErrorKind::InvalidCharacter,
-                    fields[1].1,
-                    "invalid DPAPI context",
-                )
-            })?,
-            sid: fields[2].0.to_owned(),
-            cipher: fields[3].0.to_owned(),
-            hash: fields[4].0.to_owned(),
-            rounds: number(fields[5].0, fields[5].1, "rounds")?,
-            salt: parse::decode_hex_field::<16>(fields[6].0, fields[6].1, "salt")?,
+        let value = Self {
+            version,
+            context,
+            sid: sid.to_owned(),
+            cipher: cipher.to_owned(),
+            hash: hash.to_owned(),
+            rounds,
+            salt,
             contents_size,
             contents,
-        })
+        };
+        fields.finish()?;
+        Ok(value)
     }
 }
 

@@ -30,14 +30,13 @@ pub struct Telegram {
 }
 
 pub fn telegram_modes(value: &Telegram) -> Vec<crate::Mode> {
-    let mut modes = match value.version {
+    let john = crate::Mode::John("telegram");
+    match value.version {
         0 => vec![crate::Mode::Hashcat(22301)],
-        1 => vec![crate::Mode::Hashcat(22600)],
-        2 => vec![crate::Mode::Hashcat(24500)],
+        1 => vec![crate::Mode::Hashcat(22600), john],
+        2 => vec![crate::Mode::Hashcat(24500), john],
         _ => Vec::new(),
-    };
-    modes.extend(Telegram::DESCRIPTOR.john_modes());
-    modes
+    }
 }
 
 impl Parse for Telegram {

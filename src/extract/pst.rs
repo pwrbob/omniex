@@ -12,6 +12,10 @@ const SIGNATURE: &[u8] = b"!BDN";
 const HEADER_SIZE: usize = 564;
 const PASSWORD_PROPERTY: &[u8] = &[0xff, 0x67, 0x03, 0x00];
 
+/// Offset of `bCryptMethod` in the two header forms, by [MS-PST] 2.2.2.6.
+const ANSI_METHOD: usize = 0x1cd;
+const UNICODE_METHOD: usize = 0x201;
+
 const ENCRYPTION_NONE: u8 = 0;
 const ENCRYPTION_COMPRESSIBLE: u8 = 1;
 const ENCRYPTION_HIGH: u8 = 2;
@@ -57,15 +61,19 @@ fn header(data: &[u8]) -> Result<Header, ExtractError> {
     }
     let version = u16::from_le_bytes([data[10], data[11]]);
     let is_64_bit = match version {
-        0x000e => false,
-        0x0015 | 0x0017 => true,
+        14 | 15 => false,
+        21 | 23.. => true,
         other => {
             return Err(ExtractError::Unsupported(format!(
                 "unsupported PST data version 0x{other:04x}"
             )));
         }
     };
-    let encryption = if is_64_bit { data[538] } else { data[200] };
+    let encryption = data[if is_64_bit {
+        UNICODE_METHOD
+    } else {
+        ANSI_METHOD
+    }];
     if !matches!(
         encryption,
         ENCRYPTION_NONE | ENCRYPTION_COMPRESSIBLE | ENCRYPTION_HIGH

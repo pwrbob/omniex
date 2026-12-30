@@ -1,0 +1,7 @@
+type = "vnc"
+password = "password"
+artifact = "login.pcap"
+hashcat = "-"
+john = "$vnc$*101112131415161718191A1B1C1D1E1F*94E99E3A43013075D70943A454976A95"
+generator = "tests/fixtures/artifacts/vnc/generate.py"
+notes = "Synthetic capture; the password is `password`."
