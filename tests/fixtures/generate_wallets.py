@@ -151,19 +151,22 @@ def armory():
 
 
 def bitshares():
-    # The master key record of a BitShares 0.x wallet, in a LevelDB log.
+    # The master key record of a BitShares 0.x wallet in a LevelDB log, laid out
+    # as wallet_records.hpp declares it and fc::raw packs it: the record type,
+    # then an object of the index, the encrypted key and the checksum.
+    def text(value):
+        return varint(len(value)) + value
+
+    def string(value):
+        return b"\x05" + text(value.encode())
+
     checksum = hashlib.sha512(hashlib.sha512(PASSWORD).digest()).hexdigest()
-    record = {
-        "type": "master_key_record_type",
-        "data": {
-            "index": -1,
-            "encrypted_key": random_bytes("bitshares key", 80).hex(),
-            "checksum": checksum,
-        },
-    }
-    value = json.dumps(record, separators=(",", ":")).encode()
+    value = b"\x00\x07" + varint(3)
+    value += text(b"index") + b"\x01" + struct.pack("<q", -1)
+    value += text(b"encrypted_key") + string(random_bytes("bitshares key", 80).hex())
+    value += text(b"checksum") + string(checksum)
     batch = struct.pack("<QI", 1, 1) + b"\x01"
-    batch += message(0, struct.pack("<i", -1))[1:] + message(0, value)[1:]
+    batch += text(struct.pack("<i", -1)) + text(value)
     (OUT / "bitshares/wallet.log").write_bytes(
         struct.pack("<IHB", crc32c_masked(b"\x01" + batch), len(batch), 1) + batch
     )
