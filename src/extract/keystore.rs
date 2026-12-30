@@ -5,6 +5,9 @@ use crate::types::{KEYSTORE_MAX_DATA, KEYSTORE_TARGET_KEY, KEYSTORE_TARGET_STORE
 use crate::{HashType, HashValue};
 
 const JKS_MAX_BYTES: u64 = 16 * 1024 * 1024;
+/// Most bytes the copies of a keystore in the hashes of its keys may have.
+/// Every hash must hold the whole keystore.
+const MAX_OUTPUT: usize = 16 * 1024 * 1024;
 const JKS_MAGIC: u32 = 0xfeed_feed;
 const JCEKS_MAGIC: u32 = 0xcece_cece;
 
@@ -143,6 +146,15 @@ fn values(artifact: &Artifact) -> Result<Vec<Keystore>, ExtractError> {
         key: keys.first().map(|key| key.to_vec()),
     };
     let mut values = vec![store.clone()];
+    let most = MAX_OUTPUT / (store.data.len() + 1);
+    if keys.len() > most {
+        artifact.note_skipped(format!(
+            "{} of the private keys, since each hash repeats the keystore of {} bytes",
+            keys.len() - most,
+            store.data.len()
+        ));
+        keys.truncate(most);
+    }
     for key in keys {
         values.push(Keystore {
             target: KEYSTORE_TARGET_KEY,

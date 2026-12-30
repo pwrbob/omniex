@@ -58,7 +58,7 @@ fn pgpsda_extracts_the_header() {
 fn pgpsda_extracts_every_valid_header() {
     let extractor = extract::by_slug("pgpsda").expect("PGP SDA extractor");
     let mut data = std::fs::read(fixture("sample.sda")).unwrap();
-    let extra = data[100..144].to_vec();
+    let extra = data[192..236].to_vec();
     data.extend_from_slice(&extra);
     let hashes = extractor
         .extract(&Artifact::from_bytes("multi.sda", data))
@@ -89,13 +89,21 @@ fn pgpsda_auto_detects_and_reports_json() {
 }
 
 #[test]
-fn pgpsda_ignores_headers_with_out_of_range_offsets() {
+fn pgpsda_ignores_headers_with_implausible_fields() {
     let extractor = extract::by_slug("pgpsda").expect("PGP SDA extractor");
     let mut data = std::fs::read(fixture("sample.sda")).unwrap();
-    data[100 + 6..100 + 10].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert!(
-        extractor
-            .extract(&Artifact::from_bytes("bad-offset.sda", data))
-            .is_err()
-    );
+    let good = data.clone();
+    let header = data.len() - 44;
+    data[header + 6..header + 10].copy_from_slice(&u32::MAX.to_le_bytes());
+    let mut zeros = b"text PGPSDA".to_vec();
+    zeros.resize(4096, 0);
+    let mut no_files = good.clone();
+    no_files[header + 18] = 0;
+    let mut no_iterations = good;
+    no_iterations[header + 34..header + 36].fill(0);
+    for data in [data, zeros, no_files, no_iterations] {
+        let artifact = Artifact::from_bytes("other.sda", data);
+        assert_eq!(extractor.probe(&artifact), Probe::No);
+        assert!(extractor.extract(&artifact).is_err());
+    }
 }

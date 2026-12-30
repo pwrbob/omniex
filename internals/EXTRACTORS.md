@@ -14,7 +14,7 @@ This file documents the extractors currently registered in
   public-key algorithm.
 - `ansible-vault` - Ansible Vault files (hashcat `16900`).
 - `filezilla-server` - FileZilla Server XML configurations (hashcat `15000`).
-- `enpass` - Enpass databases (John only), selected by the `.enpassdb`
+- `enpass` - Enpass databases (John only), selected by the `.enpassdb` or `.walletx`
   extension and requiring `--type` and `--opt version=<5|6|6.8>`, since the
   database does not record its KDF parameters.
 - `fernet` - Fernet tokens whose version, timestamp, IV, ciphertext, and HMAC
@@ -28,9 +28,9 @@ This file documents the extractors currently registered in
 - `encfs` - EncFS `.encfs6.xml` configurations (John only).
 - `onepassword-agile` - 1Password agilekeychain `encryptionKeys.js` files, one hash per key.
 - `monero` - Monero `.keys` wallet files (John only).
-- `bks` - Bouncy Castle BKS v1/v2 keystores (John only).
-- `dashlane` - Dashlane `.aes` databases and secure archives (John only).
-- `geli` - FreeBSD GELI metadata from disk images.
+- `bks` - Bouncy Castle BKS v1/v2 and UBER keystores (John only).
+- `dashlane` - Dashlane `KWC3` vaults and secure archives (John only).
+- `geli` - FreeBSD GELI metadata from providers, `geli backup` files, and the partitions of disk images.
 - `openbsd-softraid` - OpenBSD softraid crypto metadata from disk images.
 - `pgpsda` - PGP self-decrypting archive stubs.
 - `iwork` - Apple iWork 2013/2014 password verifiers (`iwpv2`).
@@ -155,14 +155,14 @@ This file documents the extractors currently registered in
 - `android-fde`, `android-fde-samsung` - Android FDE footers.
 - `luks-v1`, `luks-v2` - LUKS volume headers.
 - `truecrypt`, `veracrypt` - TrueCrypt and VeraCrypt volume headers; `--opt offset=bootable|hidden|bootable+hidden|N` selects a system drive's or hidden volume's header; TrueCrypt's `--opt prf=ripemd160|ripemd160-boot|sha512|whirlpool` names the header hash function, which narrows the hashcat modes and enables John.
-- `diskcryptor` - DiskCryptor volumes.
+- `diskcryptor` - DiskCryptor volumes, at `--opt offset` in the image of a whole disk.
 - `filevault2` - FileVault 2 volumes.
 - `apfs` - APFS volumes.
 - `fscrypt` - Google fscrypt policy and key material.
 - `vmware-vmx` - VMware VMX encryption keySafe entries.
-- `signal` - Signal backups.
+- `signal` - `SecureSMS-Preferences.xml` of old Signal versions for Android; backups are not supported.
 - `telegram` - Telegram local data.
-- `sqlcipher` - SQLCipher databases.
+- `sqlcipher` - SQLCipher databases; the key derivation is given with `--opt preset` or `type` and `iterations`.
 - `flask-session` - Flask signed session cookies.
 - `racf-kdfaes-passphrase` - RACF KDFAES passphrase records.
 - `krb5tgs-aes` - Kerberos TGS-REP AES exchanges. The ticket key is salted with the service account, which the reply does not name, so it comes from `--opt account=`; the ticket realm completes the salt.

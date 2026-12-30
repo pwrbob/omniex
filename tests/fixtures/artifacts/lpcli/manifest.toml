@@ -1,7 +1,7 @@
 type = "lpcli"
 artifact = "verify.bin"
 companions = { "username" = "username.txt", "iterations" = "iterations.txt" }
-generator = "synthetic LastPass CLI verify, username and iterations files"
-notes = "Synthetic LastPass CLI state; no real credentials."
+generator = "tests/fixtures/generate_wallets.py"
+notes = "Laid out and encrypted as lastpass-cli does; the password is hashcat."
 hashcat = "-"
-john = "$lpcli$0$lulu@mailinator.com$1234$202122232425262728292a2b2c2d2e2f$606162636465666768696a6b6c6d6e6f"
+john = "$lpcli$0$lulu@mailinator.com$1234$42f251fa733b7bd8c1b1057946c9c0b5$9459f0c2ee8b52d03430ed8db75eebec"

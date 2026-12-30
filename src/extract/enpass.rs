@@ -1,6 +1,6 @@
 //! Enpass database extraction.
 
-use super::{Artifact, ExtractError, Extracted, Extractor, OptionSpec, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, OptionSpec, Probe, sqlite};
 use crate::types::Enpass;
 use crate::{HashType, HashValue};
 
@@ -68,7 +68,13 @@ impl Extractor for EnpassExtractor {
         if artifact.primary().is_empty() {
             return Probe::No;
         }
-        if artifact.label().to_ascii_lowercase().ends_with(".enpassdb") {
+        // Version 6 writes `.enpassdb` and version 5 `.walletx`.
+        let label = artifact.label().to_ascii_lowercase();
+        let mut header = [0; 16];
+        if artifact.primary().read_at(0, &mut header).is_err() || sqlite::is_sqlite(&header) {
+            return Probe::No;
+        }
+        if label.ends_with(".enpassdb") || label.ends_with(".walletx") {
             Probe::maybe("Enpass database file extension")
         } else {
             Probe::No
@@ -84,6 +90,11 @@ impl Extractor for EnpassExtractor {
             .map_err(|error| {
                 ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
             })?;
+        if sqlite::is_sqlite(&data) {
+            return Err(ExtractError::Unsupported(
+                "the database is not encrypted".to_owned(),
+            ));
+        }
         let (version, iterations) = parameters(artifact)?;
         let value = Enpass::from_header(version, iterations, &data).ok_or_else(|| {
             ExtractError::Invalid("Enpass database is shorter than its first page".to_owned())

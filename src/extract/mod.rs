@@ -887,6 +887,7 @@ mod multibit;
 mod odf;
 mod onepassword_agile;
 mod openbsd_softraid;
+mod partitions;
 mod pgp;
 mod pgpdisk;
 mod pgpsda;
@@ -1263,6 +1264,10 @@ impl LeftOut {
         *self.0.entry(reason.into()).or_default() += 1;
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Notes each reason on the artifact when hashes were found, and makes
     /// the reasons the error when only such records were.
     pub(crate) fn report(&self, artifact: &Artifact, found: bool) -> Result<(), ExtractError> {
@@ -1278,6 +1283,53 @@ impl LeftOut {
         }
         Ok(())
     }
+}
+
+/// Reads a companion that holds one line of text, without a byte order mark
+/// and the space around it. `None` means that it was not given or is empty.
+pub(crate) fn companion_text(
+    artifact: &Artifact,
+    name: &str,
+) -> Result<Option<String>, ExtractError> {
+    let Some(source) = artifact.member(name) else {
+        return Ok(None);
+    };
+    let data = source.read_all().map_err(|error| {
+        ExtractError::Invalid(format!("cannot read the companion `{name}`: {error}"))
+    })?;
+    let utf16 = |decode: fn([u8; 2]) -> u16, data: &[u8]| {
+        let (units, rest) = data.as_chunks::<2>();
+        rest.is_empty()
+            .then(|| {
+                String::from_utf16(&units.iter().map(|unit| decode(*unit)).collect::<Vec<_>>())
+            })
+            .and_then(Result::ok)
+    };
+    let text = if let Some(data) = data.strip_prefix(b"\xff\xfe") {
+        utf16(u16::from_le_bytes, data)
+    } else if let Some(data) = data.strip_prefix(b"\xfe\xff") {
+        utf16(u16::from_be_bytes, data)
+    } else {
+        String::from_utf8(json::skip_bom(&data).to_vec()).ok()
+    };
+    let text = text.ok_or_else(|| {
+        ExtractError::Invalid(format!(
+            "the companion `{name}` is neither UTF-8 nor UTF-16 text"
+        ))
+    })?;
+    Ok(Some(text.trim().to_owned()).filter(|text| !text.is_empty()))
+}
+
+/// Whether bytes may be salt or ciphertext: random data has many different
+/// byte values, and text, code and tables have few.
+pub(crate) fn looks_random(data: &[u8]) -> bool {
+    let mut seen = [false; 256];
+    for byte in data {
+        seen[usize::from(*byte)] = true;
+    }
+    let different = seen.iter().filter(|seen| **seen).count() as f64;
+    let missed = (255.0f64 / 256.0).powf(data.len() as f64);
+    different >= 0.75 * 256.0 * (1.0 - missed)
 }
 
 /// Fails if an extractor found only records longer than the tools read, and

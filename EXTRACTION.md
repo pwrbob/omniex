@@ -168,7 +168,7 @@ README badge counts checked lines in this file.
 - [x] Lotus Notes/Domino 6/8 user ID files (`lotus6`, `lotus8`)
 - [x] FileZilla Server XML configuration (`filezilla-server`)
 - [x] Android backups (`android-backup`)
-- [x] Signal backups (`signal`)
+- [x] Signal `SecureSMS-Preferences.xml` of old Android versions (`signal`)
 - [x] Telegram local data (`telegram`)
 - [x] SQLCipher databases (`sqlcipher`)
 - [x] Fernet-encrypted application secrets (`fernet`)

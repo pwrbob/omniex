@@ -522,7 +522,7 @@ fn android_backup_probe_and_errors() {
     unsupported[position + 4..position + 7].copy_from_slice(b"128");
     assert!(matches!(
         android.probe(&Artifact::from_bytes("unsupported", unsupported)),
-        Probe::Maybe(_)
+        Probe::Unsupported(reason) if reason.contains("AES-128")
     ));
     assert!(matches!(
         extract::select(extract::EXTRACTORS, &artifact("android-backup", "sample.ab")),

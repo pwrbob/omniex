@@ -1,14 +1,17 @@
-//! Bouncy Castle BKS keystore extraction.
+//! Bouncy Castle BKS and UBER keystore extraction.
 
 use std::str;
 
 use byteorder::{BigEndian, ByteOrder};
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, looks_random};
 use crate::types::Bks;
 use crate::{HashType, HashValue};
 
 pub struct BksExtractor;
+
+const SALT_LEN: u32 = 20;
+const MAX_ITERATIONS: u32 = 10_000_000;
 
 struct Reader<'a> {
     data: &'a [u8],
@@ -68,14 +71,64 @@ fn parse(artifact: &Artifact) -> Result<Bks, ExtractError> {
             "unsupported BKS keystore version {version}"
         )));
     }
-    let salt_len = reader.u32()? as usize;
-    if !(1..=1024).contains(&salt_len) {
+    // Bouncy Castle always writes a salt of the size of SHA-1 and picks 1024
+    // to 2047 iterations.
+    if reader.u32()? != SALT_LEN {
         return Err(ExtractError::Invalid("invalid BKS salt length".to_owned()));
     }
-    let salt = reader.take(salt_len)?;
+    let salt = reader.take(SALT_LEN as usize)?;
     let iterations = reader.u32()?;
+    if !(1..=MAX_ITERATIONS).contains(&iterations) {
+        return Err(ExtractError::Invalid(
+            "implausible BKS iteration count".to_owned(),
+        ));
+    }
 
     let store_start = reader.pos;
+    let store = match bks_entries(&mut reader) {
+        Ok(()) => {
+            let hmac = reader
+                .take(20)?
+                .try_into()
+                .map_err(|_| ExtractError::Invalid("truncated BKS HMAC".to_owned()))?;
+            Bks {
+                format: 0,
+                version: version as u8,
+                key_size: if version == 1 { 20 } else { 160 },
+                iterations,
+                salt: salt.to_vec(),
+                data: data[store_start..reader.pos - 20].to_vec(),
+                digest: hmac,
+            }
+        }
+        // An UBER store has the same header and encrypts the rest with
+        // Twofish. bks2john gives the unused fields these values.
+        Err(_) if version == 1 && is_ciphertext(&data[store_start..]) => Bks {
+            format: 1,
+            version: 1,
+            key_size: 20,
+            iterations,
+            salt: salt.to_vec(),
+            data: data[store_start..].to_vec(),
+            digest: [0; 20],
+        },
+        Err(error) => return Err(error),
+    };
+    if !store.fits() {
+        return Err(ExtractError::Unsupported(
+            "the BKS salt or keystore is too long".to_owned(),
+        ));
+    }
+    Ok(store)
+}
+
+fn is_ciphertext(data: &[u8]) -> bool {
+    data.len() >= 32 && data.len().is_multiple_of(16) && looks_random(data)
+}
+
+/// Reads the entries of a BKS store up to its check value, which must be the
+/// end of the file.
+fn bks_entries(reader: &mut Reader<'_>) -> Result<(), ExtractError> {
     loop {
         let entry_type = reader.u8()?;
         if entry_type == 0 {
@@ -109,27 +162,12 @@ fn parse(artifact: &Artifact) -> Result<Bks, ExtractError> {
             }
         }
     }
-    let store = &data[store_start..reader.pos];
-    let hmac = reader.take(20)?;
-    let hmac_key_size = if version == 1 { 20 } else { 160 };
-
-    let store = Bks {
-        format: 0,
-        version: version as u8,
-        key_size: hmac_key_size,
-        iterations,
-        salt: salt.to_vec(),
-        data: store.to_vec(),
-        digest: hmac
-            .try_into()
-            .map_err(|_| ExtractError::Invalid("truncated BKS HMAC".to_owned()))?,
-    };
-    if !store.fits() {
-        return Err(ExtractError::Unsupported(
-            "the BKS salt or keystore is too long".to_owned(),
+    if reader.data.len() != reader.pos + 20 {
+        return Err(ExtractError::Invalid(
+            "the BKS keystore does not end behind its check value".to_owned(),
         ));
     }
-    Ok(store)
+    Ok(())
 }
 
 impl Extractor for BksExtractor {
@@ -139,7 +177,7 @@ impl Extractor for BksExtractor {
 
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parse(artifact) {
-            Ok(_) => Probe::yes("BKS keystore structure"),
+            Ok(_) => Probe::yes("Bouncy Castle keystore structure"),
             Err(_) => Probe::No,
         }
     }

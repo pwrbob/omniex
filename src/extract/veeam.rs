@@ -1,6 +1,6 @@
 //! Veeam VBK backup metadata.
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, ReadAt, looks_random};
 use crate::types::Veeam;
 use crate::{HashType, HashValue};
 
@@ -15,12 +15,6 @@ const PROBE_WINDOW: u64 = 1 << 20;
 const CHUNK: usize = 1 << 20;
 const OVERLAP: usize = 256;
 const ITERATIONS: u32 = 10_000;
-
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
-}
 
 fn offsets(source: &dyn ReadAt, window: u64) -> Result<Vec<u64>, ExtractError> {
     let total = source.len().min(window);
@@ -41,7 +35,7 @@ fn offsets(source: &dyn ReadAt, window: u64) -> Result<Vec<u64>, ExtractError> {
         buffer.extend_from_slice(&chunk);
 
         let mut index = 0;
-        while let Some(position) = find(&buffer[index..], SIGNATURE) {
+        while let Some(position) = memchr::memmem::find(&buffer[index..], SIGNATURE) {
             let absolute = base + (index + position) as u64;
             if found.last() != Some(&absolute) {
                 found.push(absolute);
@@ -57,14 +51,21 @@ fn offsets(source: &dyn ReadAt, window: u64) -> Result<Vec<u64>, ExtractError> {
     Ok(found)
 }
 
-fn extract(artifact: &Artifact) -> Result<Vec<Veeam>, ExtractError> {
+fn extract(artifact: &Artifact, window: u64) -> Result<Vec<Veeam>, ExtractError> {
     let source = artifact.primary();
     let mut hashes = Vec::new();
-    for offset in offsets(source, u64::MAX)? {
+    let mut left_out = LeftOut::default();
+    for offset in offsets(source, window)? {
         let mut record = [0u8; RECORD];
-        source
-            .read_exact_at(offset, &mut record)
-            .map_err(|_| ExtractError::Invalid("truncated Veeam VBK backup block".to_owned()))?;
+        if source.read_exact_at(offset, &mut record).is_err() {
+            left_out.add("Veeam VBK backup blocks that are cut off");
+            continue;
+        }
+        // The three lengths alone also occur in program files, where no
+        // ciphertext, digest and salt follow.
+        if !looks_random(&record[SIGNATURE.len()..]) {
+            continue;
+        }
         let digest_start = SIGNATURE.len() + PREFIX;
         let data_start = digest_start + DIGEST;
         let mut digest = [0u8; DIGEST];
@@ -77,6 +78,7 @@ fn extract(artifact: &Artifact) -> Result<Vec<Veeam>, ExtractError> {
             ciphertext: digest,
         });
     }
+    left_out.report(artifact, !hashes.is_empty())?;
     if hashes.is_empty() {
         return Err(ExtractError::Unsupported(
             "no Veeam VBK backup blocks found".to_owned(),
@@ -94,14 +96,14 @@ impl Extractor for VeeamExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match offsets(artifact.primary(), PROBE_WINDOW) {
-            Ok(found) if !found.is_empty() => Probe::yes("Veeam VBK backup block"),
+        match extract(artifact, PROBE_WINDOW) {
+            Ok(_) => Probe::yes("Veeam VBK backup block"),
             _ => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(extract(artifact)?
+        Ok(extract(artifact, u64::MAX)?
             .into_iter()
             .map(|hash| Box::new(hash) as Box<dyn HashValue>)
             .collect())

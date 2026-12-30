@@ -1,7 +1,5 @@
 //! Extraction fixtures for PFX, PEM, JKS, OpenSSH, and PuTTY keys.
 
-#[path = "../src/extract/diskcryptor.rs"]
-mod diskcryptor;
 #[path = "../src/extract/jks_private_key.rs"]
 mod jks_private_key;
 #[path = "../src/extract/luks_v1.rs"]
@@ -16,15 +14,15 @@ mod pfx;
 mod putty;
 #[path = "../src/extract/sshng.rs"]
 mod sshng;
-#[path = "../src/extract/truecrypt.rs"]
-mod truecrypt;
-#[path = "../src/extract/veracrypt.rs"]
-mod veracrypt;
 
 use std::path::{Path, PathBuf};
 
 use omniex::extract::{Artifact, ExtractError, Extractor, Probe, Selection, select};
 use omniex::{Mode, RenderOptions, Tool};
+
+fn registered(slug: &str) -> &'static dyn Extractor {
+    omniex::extract::by_slug(slug).expect("registered extractor")
+}
 
 fn fixture(kind: &str, name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -76,9 +74,6 @@ static SSHNG: sshng::SshngExtractor = sshng::SshngExtractor;
 static PUTTY: putty::PuttyExtractor = putty::PuttyExtractor;
 static LUKS_V1: luks_v1::LuksV1Extractor = luks_v1::LuksV1Extractor;
 static LUKS_V2: luks_v2::LuksV2Extractor = luks_v2::LuksV2Extractor;
-static TRUECRYPT: truecrypt::TrueCryptExtractor = truecrypt::TrueCryptExtractor;
-static VERACRYPT: veracrypt::VeraCryptExtractor = veracrypt::VeraCryptExtractor;
-static DISKCRYPTOR: diskcryptor::DiskcryptorExtractor = diskcryptor::DiskcryptorExtractor;
 
 #[test]
 fn select_reports_unique_ambiguous_and_unconfirmed_probes() {
@@ -414,21 +409,31 @@ fn luks_v2_rejects_other_versions_and_malformed_headers() {
 #[test]
 fn truecrypt_extracts_the_volume_header_without_autodetection() {
     let volume = artifact("truecrypt", "volume.img");
-    assert!(!TRUECRYPT.exact());
-    assert!(matches!(TRUECRYPT.probe(&volume), Probe::Maybe(_)));
+    assert!(!registered("truecrypt").exact());
+    assert!(matches!(
+        registered("truecrypt").probe(&volume),
+        Probe::Maybe(_)
+    ));
     assert_eq!(
-        render(&TRUECRYPT, &volume),
+        render(registered("truecrypt"), &volume),
         [expected("truecrypt", "volume.hash")]
     );
     assert!(matches!(
-        select(&[&TRUECRYPT, &VERACRYPT], &volume),
+        select(&[registered("truecrypt"), registered("veracrypt")], &volume),
         Selection::Unconfirmed(candidates) if candidates.len() == 2
     ));
 
     for name in ["empty.img", "truncated.img"] {
         let artifact = artifact("truecrypt", name);
-        assert_eq!(TRUECRYPT.probe(&artifact), Probe::No, "{name}");
-        assert!(TRUECRYPT.extract(&artifact).is_err(), "{name}");
+        assert_eq!(
+            registered("truecrypt").probe(&artifact),
+            Probe::No,
+            "{name}"
+        );
+        assert!(
+            registered("truecrypt").extract(&artifact).is_err(),
+            "{name}"
+        );
     }
 }
 
@@ -440,7 +445,7 @@ fn truecrypt_hash_function_narrows_hashcat_modes_and_enables_john() {
             options.set("prf", Some(prf.to_owned()));
         }
         let volume = artifact("truecrypt", "volume.img").with_options(options);
-        TRUECRYPT
+        registered("truecrypt")
             .extract(&volume)
             .map(|mut values| values.remove(0))
     };
@@ -517,38 +522,58 @@ fn truecrypt_hash_function_narrows_hashcat_modes_and_enables_john() {
 #[test]
 fn veracrypt_extracts_the_volume_header_without_autodetection() {
     let volume = artifact("veracrypt", "volume.img");
-    assert!(!VERACRYPT.exact());
-    assert!(matches!(VERACRYPT.probe(&volume), Probe::Maybe(_)));
+    assert!(!registered("veracrypt").exact());
+    assert!(matches!(
+        registered("veracrypt").probe(&volume),
+        Probe::Maybe(_)
+    ));
     assert_eq!(
-        render(&VERACRYPT, &volume),
+        render(registered("veracrypt"), &volume),
         [expected("veracrypt", "volume.hash")]
     );
 
     for name in ["empty.img", "truncated.img"] {
         let artifact = artifact("veracrypt", name);
-        assert_eq!(VERACRYPT.probe(&artifact), Probe::No, "{name}");
-        assert!(VERACRYPT.extract(&artifact).is_err(), "{name}");
+        assert_eq!(
+            registered("veracrypt").probe(&artifact),
+            Probe::No,
+            "{name}"
+        );
+        assert!(
+            registered("veracrypt").extract(&artifact).is_err(),
+            "{name}"
+        );
     }
 }
 
 #[test]
 fn diskcryptor_extracts_the_volume_header_without_autodetection() {
     let volume = artifact("diskcryptor", "volume.img");
-    assert!(!DISKCRYPTOR.exact());
-    assert!(matches!(DISKCRYPTOR.probe(&volume), Probe::Maybe(_)));
+    assert!(!registered("diskcryptor").exact());
+    assert!(matches!(
+        registered("diskcryptor").probe(&volume),
+        Probe::Maybe(_)
+    ));
     assert_eq!(
-        render(&DISKCRYPTOR, &volume),
+        render(registered("diskcryptor"), &volume),
         [expected("diskcryptor", "volume.hash")]
     );
     assert!(matches!(
-        select(&[&DISKCRYPTOR], &volume),
+        select(&[registered("diskcryptor")], &volume),
         Selection::Unconfirmed(candidates) if candidates.len() == 1
     ));
 
     for name in ["empty.img", "truncated.img"] {
         let artifact = artifact("diskcryptor", name);
-        assert_eq!(DISKCRYPTOR.probe(&artifact), Probe::No, "{name}");
-        assert!(DISKCRYPTOR.extract(&artifact).is_err(), "{name}");
+        assert_eq!(
+            registered("diskcryptor").probe(&artifact),
+            Probe::No,
+            "{name}"
+        );
+        assert!(
+            registered("diskcryptor").extract(&artifact).is_err(),
+            "{name}"
+        );
     }
 }
 
@@ -576,8 +601,8 @@ fn truecrypt_and_veracrypt_read_hidden_and_system_headers_at_their_offsets() {
             .map(|values| values[0].render(&RenderOptions::default()).unwrap())
     };
     for (extractor, tag) in [
-        (&TRUECRYPT as &dyn Extractor, "$truecrypt$"),
-        (&VERACRYPT as &dyn Extractor, "$veracrypt$"),
+        (registered("truecrypt") as &dyn Extractor, "$truecrypt$"),
+        (registered("veracrypt") as &dyn Extractor, "$veracrypt$"),
     ] {
         for (name, offset) in [
             (None, 0),

@@ -3,7 +3,9 @@
 use byteorder::{ByteOrder, LittleEndian};
 use pgp::crypto::hash::HashAlgorithm;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::container::Container;
+use super::partitions::partitions;
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, ReadAt};
 use crate::types::Geli;
 use crate::{HashType, HashValue};
 
@@ -90,29 +92,30 @@ fn decode(sector: &[u8]) -> Result<Option<Metadata>, ExtractError> {
     }))
 }
 
-fn metadata(artifact: &Artifact) -> Result<Metadata, ExtractError> {
-    let source = artifact.primary();
-    let size = source.len();
-    let mut offsets: Vec<u64> = SECTOR_SIZES
-        .iter()
-        .filter(|sector| size >= **sector)
-        .map(|sector| size - sector)
-        .collect();
-    if !offsets.contains(&0) {
-        offsets.push(0);
-    }
-    for offset in offsets {
-        let mut sector = [0; SECTOR];
-        if source.read_exact_at(offset, &mut sector).is_err() {
-            continue;
-        }
-        if let Some(metadata) = decode(&sector)? {
-            return Ok(metadata);
+/// The metadata of every provider: the whole image, a backup file, and each
+/// partition of a disk.
+fn metadata(artifact: &Artifact) -> Result<Vec<Result<Metadata, ExtractError>>, ExtractError> {
+    let source = Container::open(artifact)?;
+    let mut ends = vec![(0, source.len())];
+    ends.extend(partitions(&source));
+    let mut offsets = vec![0];
+    for (start, end) in ends {
+        for sector in SECTOR_SIZES {
+            if let Some(offset) = end.checked_sub(sector).filter(|offset| *offset >= start)
+                && !offsets.contains(&offset)
+            {
+                offsets.push(offset);
+            }
         }
     }
-    Err(ExtractError::Unsupported(
-        "GELI metadata not found".to_owned(),
-    ))
+    Ok(offsets
+        .into_iter()
+        .filter_map(|offset| {
+            let mut sector = [0; SECTOR];
+            source.read_exact_at(offset, &mut sector).ok()?;
+            decode(&sector).transpose()
+        })
+        .collect())
 }
 
 /// Refuses metadata no passphrase can open, as geli2hashcat does, and
@@ -153,8 +156,7 @@ fn check(metadata: &Metadata) -> Result<u32, ExtractError> {
         .map_err(|_| ExtractError::Invalid("GELI iteration count is negative".to_owned()))
 }
 
-fn parse(artifact: &Artifact) -> Result<Geli, ExtractError> {
-    let metadata = metadata(artifact)?;
+fn hash(metadata: Metadata) -> Result<Geli, ExtractError> {
     let iterations = check(&metadata)?;
     Ok(Geli {
         version: metadata.version,
@@ -166,6 +168,34 @@ fn parse(artifact: &Artifact) -> Result<Geli, ExtractError> {
         salt: metadata.salt,
         master_keys: metadata.mkeys,
     })
+}
+
+fn parse(artifact: &Artifact) -> Result<Vec<Geli>, ExtractError> {
+    let mut hashes = Vec::new();
+    let mut left_out = LeftOut::default();
+    let mut only_error = None;
+    let found = metadata(artifact)?;
+    let single = found.len() == 1;
+    for result in found {
+        match result.and_then(hash) {
+            Ok(hash) if !hashes.contains(&hash) => hashes.push(hash),
+            Ok(_) => {}
+            Err(error) => {
+                left_out.add(format!("GELI providers that cannot be used: {error}"));
+                only_error = Some(error);
+            }
+        }
+    }
+    if let Some(error) = only_error.filter(|_| single) {
+        return Err(error);
+    }
+    left_out.report(artifact, !hashes.is_empty())?;
+    if hashes.is_empty() {
+        return Err(ExtractError::Unsupported(
+            "GELI metadata not found".to_owned(),
+        ));
+    }
+    Ok(hashes)
 }
 
 impl Extractor for GeliExtractor {
@@ -181,6 +211,9 @@ impl Extractor for GeliExtractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(vec![Box::new(parse(artifact)?) as Box<dyn HashValue>])
+        Ok(parse(artifact)?
+            .into_iter()
+            .map(|hash| Box::new(hash) as Box<dyn HashValue>)
+            .collect())
     }
 }

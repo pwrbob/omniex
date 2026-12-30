@@ -1,8 +1,9 @@
 //! SQLCipher database header extraction.
 
-use std::str;
-
-use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe};
+use super::{
+    Artifact, CompanionSpec, ExtractError, Extracted, Extractor, OptionSpec, Probe, companion_text,
+    looks_random,
+};
 use crate::types::Sqlcipher;
 use crate::{HashType, HashValue};
 
@@ -11,13 +12,38 @@ pub struct SqlcipherExtractor;
 const HEADER_SIZE: usize = 96;
 const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
 
-fn member_text(artifact: &Artifact, name: &str) -> Option<String> {
-    let data = artifact.member(name)?.read_all().ok()?;
-    Some(str::from_utf8(&data).ok()?.trim().to_owned())
+const OPTIONS: &[OptionSpec] = &[
+    OptionSpec::value(
+        "preset",
+        "`1` (64,000 PBKDF2-SHA1, SQLCipher 3) or `2` (256,000 PBKDF2-SHA512, SQLCipher 4)",
+    ),
+    OptionSpec::value(
+        "type",
+        "KDF hash function: `1` (SHA1), `2` (SHA256) or `3` (SHA512); required without `preset`",
+    ),
+    OptionSpec::value(
+        "iterations",
+        "KDF iteration count; required without `preset`",
+    ),
+];
+
+/// A parameter from its option, or from the companion file of the same name.
+fn parameter(artifact: &Artifact, name: &str) -> Result<Option<String>, ExtractError> {
+    if let Some(value) = artifact.option(name) {
+        return Ok(Some(value.trim().to_owned()));
+    }
+    companion_text(artifact, &format!("sqlcipher-{name}"))
+}
+
+/// Whether the first page is encrypted: only its salt is stored as it is, and
+/// that is random too.
+fn random_page(artifact: &Artifact) -> bool {
+    let mut page = [0; 512];
+    artifact.primary().read_exact_at(0, &mut page).is_ok() && looks_random(&page)
 }
 
 fn parameters(artifact: &Artifact) -> Result<(u8, u32), ExtractError> {
-    if let Some(preset) = member_text(artifact, "sqlcipher-preset") {
+    if let Some(preset) = parameter(artifact, "preset")? {
         return match preset.as_str() {
             "1" => Ok((1, 64_000)),
             "2" => Ok((3, 256_000)),
@@ -27,17 +53,17 @@ fn parameters(artifact: &Artifact) -> Result<(u8, u32), ExtractError> {
         };
     }
 
-    let kind = member_text(artifact, "sqlcipher-type").ok_or_else(|| {
+    let kind = parameter(artifact, "type")?.ok_or_else(|| {
         ExtractError::Unsupported(
-            "SQLCipher KDF type is not encoded in the database; provide a \
-             `sqlcipher-type` companion or a `sqlcipher-preset` companion"
+            "SQLCipher KDF type is not encoded in the database; pass \
+             `--opt preset=1`, `--opt preset=2`, or `--opt type=` and `--opt iterations=`"
                 .to_owned(),
         )
     })?;
-    let iterations = member_text(artifact, "sqlcipher-iterations").ok_or_else(|| {
+    let iterations = parameter(artifact, "iterations")?.ok_or_else(|| {
         ExtractError::Unsupported(
-            "SQLCipher iteration count is not encoded in the database; provide a \
-             `sqlcipher-iterations` companion"
+            "SQLCipher iteration count is not encoded in the database; pass \
+             `--opt iterations=`"
                 .to_owned(),
         )
     })?;
@@ -112,6 +138,10 @@ const COMPANIONS: &[CompanionSpec] = &[
 ];
 
 impl Extractor for SqlcipherExtractor {
+    fn options(&self) -> &'static [OptionSpec] {
+        OPTIONS
+    }
+
     fn companions(&self) -> &'static [CompanionSpec] {
         COMPANIONS
     }
@@ -131,7 +161,7 @@ impl Extractor for SqlcipherExtractor {
         }
         let mut magic = [0; 16];
         match artifact.primary().read_exact_at(0, &mut magic) {
-            Ok(()) if &magic != SQLITE_MAGIC => {
+            Ok(()) if &magic != SQLITE_MAGIC && random_page(artifact) => {
                 Probe::maybe("SQLCipher database page layout; KDF parameters are external")
             }
             Ok(()) => Probe::No,

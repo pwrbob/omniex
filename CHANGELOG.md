@@ -498,6 +498,24 @@ version is zero, a minor release may change the CLI or a serialization.
   the kind of their public key.
 - Crafted CBOR, LevelDB, SQLite and Tezos files no longer crash omniex or keep
   it busy, and files with many WIF keys are read quickly.
+- Backups, keystores and vaults: Xiaomi's Android backups, UBER keystores,
+  GELI providers in the partitions of a disk image, Dashlane vaults of any
+  name and Enpass 5 `.walletx` files are recognized. An unencrypted or cut
+  record no longer hides others in Android and Veeam backups, and Flask
+  cookies and `known_hosts` entries that were dropped in silence are read or
+  reported.
+- Unrelated files are no longer claimed as Veeam backups, PGP self-decrypting
+  archives, Bouncy Castle keystores, STRIP or Enpass databases, encrypted
+  volumes or LastPass CLI files, so plain text is reported as not recognized.
+- `sqlcipher` takes `--opt preset`, `type` and `iterations`, and
+  `diskcryptor` an `--opt offset`. Companion files may have a byte order mark
+  or be UTF-16, and a wrong value is reported as such.
+- Signal preferences are read by their names. A crafted XML file or Java
+  keystore no longer makes omniex busy or run out of memory.
+- John's `BitLocker-opencl` is named for recovery passwords. RAR3 files over
+  327,520 packed bytes, LastPass CLI addresses over 32 bytes and long Java key
+  aliases no longer give lines that a tool refuses, and `bitwarden-master-hash`
+  has its second iteration count in place of a `kdf`.
 
 ## [0.2.4] - 2026-12-14
 

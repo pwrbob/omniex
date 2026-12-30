@@ -4,7 +4,10 @@
 - bisq/bisq.wallet: a bitcoinj `Wallet` message (wallet.proto, as John's
   run/protobuf/wallet_pb2.py has it) with Bisq's scrypt parameters.
 - blockchain/wallet.json: a version 3 wallet, PBKDF2-SHA1 and AES-256-CBC.
+- lpcli/verify.bin: an HMAC-SHA256, an IV and AES-256-CBC ciphertext, as
+  `config_write_encrypted_string` of lastpass-cli writes them.
 - multibit/classic.key: `openssl enc` with MD5, in lines of 76 characters.
+- pgpsda/sample.sda: the SDAHEADER of pgpsda2john.py behind its data.
 - bitshares/wallet.log: the master key record of a 0.x wallet.
 - armory/test.hash: the payload of John's armory format for test.wallet.
 
@@ -15,6 +18,7 @@ reproducible. Requires pycryptodome. The passwords are in the manifests.
 import base64
 import binascii
 import hashlib
+import hmac
 import json
 import pathlib
 import struct
@@ -111,6 +115,20 @@ def blockchain():
     )
 
 
+def lpcli():
+    folder = OUT / "lpcli"
+    username = (folder / "username.txt").read_text().strip().lower()
+    iterations = int((folder / "iterations.txt").read_text())
+    key = hashlib.pbkdf2_hmac("sha256", PASSWORD, username.encode(), iterations, 32)
+    iv = random_bytes("lpcli iv", 16)
+    data = iv + encrypt(key, iv, b"`lpass` was written by LastPass.\n")
+    mac = hmac.new(key, data, hashlib.sha256).digest()
+    (folder / "verify.bin").write_bytes(mac + data)
+    (folder / "verify.hash").write_text(
+        f"$lpcli$0${username}${iterations}${iv.hex()}${data[16:32].hex()}\n"
+    )
+
+
 def multibit():
     salt = random_bytes("multibit salt", 8)
     digests = [b""]
@@ -129,6 +147,17 @@ def multibit():
     (OUT / "multibit/classic.hash").write_text(
         f"$multibit$1*{salt.hex()}*{data[16:48].hex()}\n"
     )
+
+
+def pgpsda():
+    stub = random_bytes("pgpsda stub", 64)
+    data = random_bytes("pgpsda data", 128)
+    salt = bytes.fromhex("1122334455667788")
+    check = bytes.fromhex("99aabbccddeeff00")
+    header = struct.pack(
+        "<6sIQQ8sH8s", b"PGPSDA", len(stub), len(data), 1, salt, 1000, check
+    )
+    (OUT / "pgpsda/sample.sda").write_bytes(stub + data + header)
 
 
 def armory():
@@ -183,5 +212,7 @@ if __name__ == "__main__":
     bitshares()
     bisq()
     blockchain()
+    lpcli()
     multibit()
+    pgpsda()
     armory()
