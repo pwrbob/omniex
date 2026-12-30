@@ -83,6 +83,7 @@ fn ospf(length: usize) -> Vec<u8> {
     data[0] = 2;
     data[2..4].copy_from_slice(&u16::try_from(length).unwrap().to_be_bytes());
     data[14..16].copy_from_slice(&[0, 2]);
+    data[19] = 16;
     send(OSPF, &data)
 }
 

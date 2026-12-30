@@ -488,10 +488,10 @@ fn parse_block(block: &[u8]) -> Result<Vec<Recovery>, ExtractError> {
         let value = &block[position + 8..position + size];
         position += size;
 
-        if value_type == 0x8 {
-            if let Err(error) = parse_vmk(value, &mut found) {
-                failure.get_or_insert(error);
-            }
+        if value_type == 0x8
+            && let Err(error) = parse_vmk(value, &mut found)
+        {
+            failure.get_or_insert(error);
         }
     }
     match failure {

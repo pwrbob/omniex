@@ -91,7 +91,7 @@ fn parse(source: &dyn ReadAt, window: u64) -> Result<Rar3hp, ExtractError> {
         let padding = end.saturating_sub(start) % 8;
         end -= padding;
     }
-    if end < start + TRAILER as u64 || (end - start) % 8 != 0 {
+    if end < start + TRAILER as u64 || !(end - start).is_multiple_of(8) {
         return Err(ExtractError::Invalid(
             "the RAR3 archive is incomplete or has data behind it, so its end block is unknown"
                 .to_owned(),

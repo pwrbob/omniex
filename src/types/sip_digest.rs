@@ -117,6 +117,20 @@ fn john_loads(value: &SipDigest) -> bool {
         && value.method.len() <= 16
         && value.uri_prefix.len() + value.uri_resource.len() + value.uri_suffix.len() <= 256
         && value.qop.len() <= 8
+        // John splits every line at the colon.
+        && [
+            &value.address1,
+            &value.address2,
+            &value.username,
+            &value.realm,
+            &value.uri_prefix,
+            &value.uri_resource,
+            &value.uri_suffix,
+            &value.nonce,
+            &value.nonce_client,
+        ]
+        .iter()
+        .all(|text| !text.contains(':'))
 }
 
 fn sip_digest_modes(value: &SipDigest) -> Vec<Mode> {

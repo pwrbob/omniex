@@ -1,16 +1,13 @@
 //! IKEv1 aggressive-mode extraction tests.
 
-#[path = "../src/extract/ike_psk.rs"]
-mod ike_psk;
-
 use std::path::{Path, PathBuf};
 
 use omniex::extract::{Artifact, Extractor, Probe};
 use omniex::{Mode, RenderOptions, Tool};
 
-use ike_psk::IkePskExtractor;
-
-static IKE: IkePskExtractor = IkePskExtractor;
+fn ike() -> &'static dyn Extractor {
+    omniex::extract::by_slug("ike-psk").unwrap()
+}
 
 fn fixture(kind: &str, name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -47,11 +44,11 @@ fn render(extractor: &dyn Extractor, artifact: &Artifact, tool: Tool) -> Vec<Str
 }
 
 fn hashes(artifact: &Artifact) -> Vec<String> {
-    render(&IKE, artifact, Tool::Hashcat)
+    render(ike(), artifact, Tool::Hashcat)
 }
 
 fn john_hashes(artifact: &Artifact) -> Vec<String> {
-    render(&IKE, artifact, Tool::John)
+    render(ike(), artifact, Tool::John)
 }
 
 fn lines(name: &str) -> Vec<String> {
@@ -88,7 +85,7 @@ fn ike_psk_extracts_md5_and_sha1_exchanges_for_both_tools() {
 
 #[test]
 fn ike_psk_offers_the_hashcat_mode_of_its_digest() {
-    let values = IKE.extract(&artifact("ike-psk", "mixed.pcap")).unwrap();
+    let values = ike().extract(&artifact("ike-psk", "mixed.pcap")).unwrap();
     let modes = values.iter().map(|value| value.modes()).collect::<Vec<_>>();
     assert_eq!(
         modes,
@@ -111,27 +108,27 @@ fn ike_probes_require_structural_evidence() {
         "mixed.pcapng",
     ] {
         assert!(
-            matches!(IKE.probe(&artifact("ike-psk", name)), Probe::Yes(_)),
+            matches!(ike().probe(&artifact("ike-psk", name)), Probe::Yes(_)),
             "{name}"
         );
     }
-    assert_eq!(IKE.probe(&artifact("wpa-pmkid", "eapol.pcap")), Probe::No);
+    assert_eq!(ike().probe(&artifact("wpa-pmkid", "eapol.pcap")), Probe::No);
 
     let text = Artifact::from_bytes("note.txt", b"not a capture".to_vec());
-    assert_eq!(IKE.probe(&text), Probe::No);
-    assert!(IKE.extract(&text).is_err());
+    assert_eq!(ike().probe(&text), Probe::No);
+    assert!(ike().extract(&text).is_err());
 }
 
 #[test]
 fn truncated_captures_probe_maybe_and_fail_to_extract() {
     let truncated = artifact("ike-psk", "truncated.pcap");
-    assert!(matches!(IKE.probe(&truncated), Probe::Maybe(_)));
-    assert!(IKE.extract(&truncated).is_err());
+    assert!(matches!(ike().probe(&truncated), Probe::Maybe(_)));
+    assert!(ike().extract(&truncated).is_err());
 }
 
 #[test]
 fn empty_input_is_never_recognized() {
     let empty = Artifact::from_bytes("empty", Vec::new());
-    assert_eq!(IKE.probe(&empty), Probe::No);
-    assert!(IKE.extract(&empty).is_err());
+    assert_eq!(ike().probe(&empty), Probe::No);
+    assert!(ike().extract(&empty).is_err());
 }

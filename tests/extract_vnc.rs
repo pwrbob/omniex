@@ -3,7 +3,7 @@
 use omniex::extract::{self, Artifact, Probe};
 use omniex::{RenderOptions, Tool};
 
-fn frame(source_port: u16, destination_port: u16, payload: &[u8]) -> Vec<u8> {
+fn frame(source_port: u16, destination_port: u16, sequence: u32, payload: &[u8]) -> Vec<u8> {
     let mut data = vec![0u8; 14 + 20 + 20 + payload.len()];
     data[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
     let total = (20 + 20 + payload.len()) as u16;
@@ -11,8 +11,10 @@ fn frame(source_port: u16, destination_port: u16, payload: &[u8]) -> Vec<u8> {
     data[16..18].copy_from_slice(&total.to_be_bytes());
     data[22] = 64;
     data[23] = 6;
-    data[26..30].copy_from_slice(&[10, 0, 0, 1]);
-    data[30..34].copy_from_slice(&[10, 0, 0, 2]);
+    let host = |port: u16| [10, 0, 0, if port == 5900 { 1 } else { 2 }];
+    data[26..30].copy_from_slice(&host(source_port));
+    data[30..34].copy_from_slice(&host(destination_port));
+    data[38..42].copy_from_slice(&sequence.to_be_bytes());
     data[34..36].copy_from_slice(&source_port.to_be_bytes());
     data[36..38].copy_from_slice(&destination_port.to_be_bytes());
     data[46] = 0x50;
@@ -32,8 +34,11 @@ fn capture(packets: &[(u16, u16, &[u8])], trailing: &[u8]) -> Vec<u8> {
     data.extend_from_slice(&[0; 8]);
     data.extend_from_slice(&65535u32.to_le_bytes());
     data.extend_from_slice(&1u32.to_le_bytes());
+    let mut sent = std::collections::BTreeMap::new();
     for (source, destination, payload) in packets {
-        let frame = frame(*source, *destination, payload);
+        let sequence = sent.entry(source).or_insert(1u32);
+        let frame = frame(*source, *destination, *sequence, payload);
+        *sequence += payload.len() as u32;
         data.extend_from_slice(&0u32.to_le_bytes());
         data.extend_from_slice(&0u32.to_le_bytes());
         data.extend_from_slice(&(frame.len() as u32).to_le_bytes());

@@ -918,6 +918,7 @@ mod lpcli;
 mod mozilla_3des;
 mod mozilla_aes;
 mod multibit_wallet;
+pub(crate) mod net;
 mod office;
 mod office2016_sheetprotection;
 mod oldoffice;
@@ -1261,13 +1262,17 @@ pub(crate) fn read_failed(error: &io::Error, truncated: &str) -> ExtractError {
 }
 
 /// Records an extractor recognizes but leaves out, counted by reason.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct LeftOut(std::collections::BTreeMap<String, usize>);
 
 impl LeftOut {
     /// Counts one record; `reason` follows the number in the message.
     pub(crate) fn add(&mut self, reason: impl Into<String>) {
         *self.0.entry(reason.into()).or_default() += 1;
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 
     /// Notes each reason on the artifact when hashes were found, and makes
@@ -1285,26 +1290,6 @@ impl LeftOut {
         }
         Ok(())
     }
-}
-
-/// Fails if an extractor found only records longer than the tools read, and
-/// notes them on the artifact if it found others too.
-pub(crate) fn report_too_long(
-    artifact: &Artifact,
-    found: bool,
-    too_long: usize,
-    what: &str,
-    limit: usize,
-) -> Result<(), ExtractError> {
-    if too_long == 0 {
-        return Ok(());
-    }
-    let reason = format!("{too_long} {what} longer than the {limit} bytes the tools read");
-    if !found {
-        return Err(ExtractError::Unsupported(format!("found only {reason}")));
-    }
-    artifact.note_skipped(reason);
-    Ok(())
 }
 
 /// Runs an extractor, leaves out values that no tool loads, and rejects

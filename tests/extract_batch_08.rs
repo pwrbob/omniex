@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
-use omniex::extract::{self, Artifact, ExtractError, Probe};
+use omniex::extract::{self, Artifact, Probe};
 use omniex::{Mode, RenderOptions, Tool};
 
 fn fixture(kind: &str, name: &str) -> PathBuf {
@@ -852,7 +852,7 @@ fn gnome_keyring_hash_carries_the_whole_encrypted_block() {
 }
 
 #[test]
-fn mschapv2_extractor_refuses_names_that_break_the_hash_line() {
+fn mschapv2_names_that_break_the_hash_line_go_into_the_challenge_hash() {
     let original = std::fs::read(fixture("mschapv2", "exchange.pcap")).unwrap();
     let start = original
         .windows(9)
@@ -862,10 +862,10 @@ fn mschapv2_extractor_refuses_names_that_break_the_hash_line() {
     for separator in *b":\n" {
         let mut data = original.clone();
         data[start + 4] = separator;
-        assert!(matches!(
-            extractor.extract(&Artifact::from_bytes("exchange.pcap", data)),
-            Err(ExtractError::Unsupported(_))
-        ));
+        let artifact = Artifact::from_bytes("exchange.pcap", data);
+        let lines = rendered(&extractor.extract(&artifact).unwrap(), Tool::John);
+        assert!(lines[0].starts_with("$MSCHAPv2$"), "{}", lines[0]);
+        assert!(lines[0].ends_with("$$"), "{}", lines[0]);
     }
 }
 

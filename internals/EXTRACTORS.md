@@ -6,6 +6,10 @@ This file documents the extractors currently registered in
 `Probe::Yes` for at least one valid artifact; extractors that are always
 `Probe::Maybe` override `Extractor::exact()` to return `false`.
 
+Network extractors read captures through `src/extract/net.rs`: `scan_frames`
+for frames, `scan_ip` for IP packets and `scan_datagrams` for UDP and ordered
+TCP data. Its `End` gives the probe answer and the error when nothing was found.
+
 - `pgp` - OpenPGP secret keys, including armored and binary keys, subkeys, and
   ECC. The extractor scans the whole keyring, so secret keys are found even
   when public-key packets come first. RSA keys render to the matching hashcat
@@ -137,7 +141,7 @@ This file documents the extractors currently registered in
 - `multibit-wallet` - MultiBit Classic `.wallet` files.
 - `bitshares` - BitShares v0.x LevelDB wallets: the `checksum` record.
 - `wpa-pmkid` - WPA/WPA2 EAPOL handshakes and PMKID captures.
-- `wpa-pmkid-legacy` - legacy WPA PMKID captures.
+- `wpa-pmkid-legacy` - legacy WPA PMKID captures, with `--type` only, as `wpa-pmkid` finds the same records.
 - `krb5asrep23` - Kerberos AS-REP etype 23 exchanges.
 - `krb5asrep-aes` - Kerberos AS-REP etype 17 and 18 exchanges.
 - `krb5tgs23` - Kerberos TGS-REP etype 23 exchanges.
@@ -170,17 +174,17 @@ This file documents the extractors currently registered in
 - `krb5pa23`, `krb5pa-aes` - Kerberos AS-REQ pre-authentication exchanges.
 - `krb4` - Kerberos 4 exchanges.
 - `netntlmv1`, `netntlmv2` - NTLMSSP NetNTLM exchanges.
-- `mschapv2`, `chap` - MSCHAPv2 and CHAP exchanges.
+- `mschapv2`, `chap` - MSCHAPv2 and CHAP exchanges in PPP, PPPoE, PPTP and L2TP.
 - `iscsi-chap` - iSCSI CHAP exchanges. `chap` extracts the same logins for John with `--type`.
 - `snmpv3` - SNMPv3 authenticated messages.
-- `radius` - RADIUS shared-secret exchanges.
+- `radius` - RADIUS shared-secret exchanges. A known password (`--companion radius-password=`) belongs to one user, whom `--opt user=` names when the capture holds several.
 - `tacacs-plus` - TACACS+ exchanges.
 - `sip-digest` - SIP digest authentication.
 - `ospf-md5` - OSPFv2 and RIPv2 MD5 authentication.
 - `tcp-md5` - TCP MD5 signatures.
-- `hsrp` - HSRP authentication.
-- `eigrp` - EIGRP authentication.
-- `sntp-ms` - MS SNTP authenticated packets.
+- `hsrp` - HSRP and GLBP MD5 authentication. VRRP packets are reported only.
+- `eigrp` - EIGRP authentication. The MD5 digest covers the TLVs after the authentication TLV without the last 20 bytes, which every packet of the real sample captures confirms.
+- `sntp-ms` - MS SNTP authenticated packets, told from NTP symmetric keys by the byte order and range of the key identifier.
 - `krb5db-aes`, `krb5db-old` - Kerberos database extracts from mimikatz, DSInternals, secretsdump/gosecretsdump and ntdissector. Keys printed without a salt need `--opt realm=`, as krb5db2hashcat's `--realm`; machine accounts and password history are left out.
 - `ike-psk` - IKEv1 aggressive-mode pre-shared-key exchanges, MD5 and SHA-1.
 - `ntlm` - SAM registry hives and plain NTLM hash lists.

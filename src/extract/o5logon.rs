@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 
-use super::iscsi_chap::capture::{self, Protocol};
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::net::{self, Protocol};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe};
 use crate::types::O5logon;
 use crate::{HashType, HashValue, Parse, ParseOptions};
 
@@ -23,7 +23,8 @@ struct Stream {
     buffer: Vec<u8>,
     tns: bool,
     decided: bool,
-    invalid: Option<String>,
+    /// Why the rest of the stream cannot be read.
+    invalid: Option<&'static str>,
 }
 
 #[derive(Default, Clone)]
@@ -50,22 +51,27 @@ struct Connection {
 struct Parsed {
     connections: BTreeMap<(SocketAddr, SocketAddr), Connection>,
     fields_seen: usize,
+    /// Streams that are damaged or end inside a packet, by reason.
+    damaged: LeftOut,
+    end: net::End,
 }
 
 fn valid_tns_type(kind: u8) -> bool {
     matches!(kind, 1..=9 | 11..=19)
 }
 
-fn find_key(data: &[u8], from: usize) -> Option<(usize, &'static str)> {
+/// Every key name in a packet, with the end of its name.
+fn key_positions(data: &[u8]) -> Vec<(usize, usize, &'static str)> {
+    const PREFIX: &[u8] = b"AUTH_";
     const KEYS: [&str; 3] = ["AUTH_SESSKEY", "AUTH_VFR_DATA", "AUTH_PASSWORD"];
-    let rest = data.get(from..)?;
-    KEYS.iter()
-        .filter_map(|name| {
-            rest.windows(name.len())
-                .position(|window| window == name.as_bytes())
-                .map(|position| (from + position, *name))
+    memchr::memmem::find_iter(data, PREFIX)
+        .filter_map(|position| {
+            let name = KEYS
+                .iter()
+                .find(|name| data[position..].starts_with(name.as_bytes()))?;
+            Some((position, position + name.len(), *name))
         })
-        .min_by_key(|(position, _)| *position)
+        .collect()
 }
 
 fn first_hex_run(value: &[u8]) -> Option<Vec<u8>> {
@@ -80,17 +86,26 @@ fn first_hex_run(value: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn key_values(data: &[u8]) -> Vec<(&'static str, Vec<u8>)> {
-    let mut values = Vec::new();
-    let mut offset = 0usize;
-    while let Some((position, name)) = find_key(data, offset) {
-        let start = position + name.len();
-        let end = find_key(data, start).map_or(data.len(), |(next, _)| next);
-        if let Some(value) = first_hex_run(&data[start..end]) {
-            values.push((name, value));
-        }
-        offset = end.max(start);
+    let positions = key_positions(data);
+    let ends = positions
+        .iter()
+        .skip(1)
+        .map(|(position, ..)| *position)
+        .chain([data.len()]);
+    positions
+        .iter()
+        .zip(ends)
+        .filter_map(|((_, start, name), end)| Some((*name, first_hex_run(&data[*start..end])?)))
+        .collect()
+}
+
+/// The length of the packet at the start of a stream. Since Oracle 12.1 it can
+/// take four bytes, of which the first two are 0.
+fn packet_length(data: &[u8]) -> usize {
+    match u16::from_be_bytes([data[0], data[1]]) {
+        0 => usize::from(u16::from_be_bytes([data[2], data[3]])),
+        length => usize::from(length),
     }
-    values
 }
 
 fn hex_text(value: &[u8]) -> Option<String> {
@@ -146,9 +161,9 @@ fn apply_keys(exchanges: &mut Vec<Exchange>, values: &[(&str, Vec<u8>)]) -> Opti
 
 fn drain(stream: &mut Stream, exchanges: &mut Vec<Exchange>, fields_seen: &mut usize) {
     while stream.buffer.len() >= MIN_TNS_PACKET {
-        let length = usize::from(u16::from_be_bytes([stream.buffer[0], stream.buffer[1]]));
+        let length = packet_length(&stream.buffer);
         if length < MIN_TNS_PACKET {
-            stream.invalid = Some("invalid Oracle TNS packet length".to_owned());
+            stream.invalid = Some("Oracle TNS streams with an invalid packet length");
             stream.buffer.clear();
             return;
         }
@@ -163,13 +178,13 @@ fn drain(stream: &mut Stream, exchanges: &mut Vec<Exchange>, fields_seen: &mut u
                 *fields_seen += 1;
                 let has_session_key = values.iter().any(|(name, _)| *name == "AUTH_SESSKEY");
                 if apply_keys(exchanges, &values).is_none() && has_session_key {
-                    stream.invalid = Some("invalid Oracle TNS authentication fields".to_owned());
+                    stream.invalid = Some("Oracle TNS streams with invalid authentication fields");
                 }
             }
         }
     }
     if stream.buffer.len() > MAX_STREAM {
-        stream.invalid = Some("Oracle TNS stream is too large".to_owned());
+        stream.invalid = Some("Oracle TNS streams with a packet that is too long");
         stream.buffer.clear();
     }
 }
@@ -181,23 +196,29 @@ fn classify(stream: &mut Stream) -> bool {
     if stream.buffer.len() < MIN_TNS_PACKET {
         return false;
     }
-    let length = usize::from(u16::from_be_bytes([stream.buffer[0], stream.buffer[1]]));
+    let length = packet_length(&stream.buffer);
     let kind = stream.buffer[4];
     stream.decided = true;
-    stream.tns = length >= MIN_TNS_PACKET && stream.buffer[5] == 0 && valid_tns_type(kind);
+    // Both checksums are unused; other protocols have data there.
+    let wide = stream.buffer[..2] == [0, 0];
+    stream.tns = length >= MIN_TNS_PACKET
+        && (wide || stream.buffer[2..4] == [0, 0])
+        && stream.buffer[6..8] == [0, 0]
+        && stream.buffer[5] == 0
+        && valid_tns_type(kind);
     stream.tns
 }
 
 fn scan(artifact: &Artifact) -> Result<Parsed, ExtractError> {
     let source = artifact.primary();
-    if !capture::is_capture(source) {
+    if !net::is_capture(source) {
         return Err(ExtractError::Unsupported(
             "not an Oracle TNS packet capture".to_owned(),
         ));
     }
     let mut parsed = Parsed::default();
-    capture::scan_datagrams(source, |datagram| {
-        if datagram.protocol != Protocol::Tcp || datagram.payload.is_empty() {
+    let end = net::scan_datagrams(source, |datagram| {
+        if datagram.protocol != Protocol::Tcp {
             return;
         }
         let first_is_forward = datagram.source < datagram.destination;
@@ -209,6 +230,10 @@ fn scan(artifact: &Artifact) -> Result<Parsed, ExtractError> {
         let connection = parsed.connections.entry(endpoints).or_default();
         let index = usize::from(!first_is_forward);
         let stream = &mut connection.streams[index];
+        if datagram.restart {
+            note_damage(stream, &mut parsed.damaged);
+            *stream = Stream::default();
+        }
         stream.buffer.extend_from_slice(datagram.payload);
         let is_tns = classify(stream);
         if !is_tns && stream.decided {
@@ -225,17 +250,19 @@ fn scan(artifact: &Artifact) -> Result<Parsed, ExtractError> {
     })?;
     for connection in parsed.connections.values() {
         for stream in &connection.streams {
-            if stream.tns && !stream.buffer.is_empty() && stream.invalid.is_none() {
-                return Err(ExtractError::Invalid(
-                    "truncated Oracle TNS packet capture".to_owned(),
-                ));
-            }
-            if let Some(reason) = &stream.invalid {
-                return Err(ExtractError::Invalid(reason.clone()));
-            }
+            note_damage(stream, &mut parsed.damaged);
         }
     }
+    parsed.end = end;
     Ok(parsed)
+}
+
+fn note_damage(stream: &Stream, damaged: &mut LeftOut) {
+    if let Some(reason) = stream.invalid {
+        damaged.add(reason);
+    } else if stream.tns && !stream.buffer.is_empty() {
+        damaged.add("Oracle TNS streams that end inside a packet");
+    }
 }
 
 fn has_exchange(parsed: &Parsed) -> bool {
@@ -266,7 +293,7 @@ impl Extractor for O5logonExtractor {
             {
                 Probe::maybe("Oracle TNS traffic without O5LOGON authentication data")
             }
-            Ok(_) => Probe::No,
+            Ok(parsed) => parsed.end.probe(),
             Err(ExtractError::Unsupported(_)) => Probe::No,
             Err(ExtractError::Invalid(reason)) => Probe::maybe(reason),
         }
@@ -274,6 +301,7 @@ impl Extractor for O5logonExtractor {
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
         let parsed = scan(artifact)?;
+        let (damaged, end) = (parsed.damaged, parsed.end);
         let mut hashes: Vec<Box<dyn HashValue>> = Vec::new();
         let (mut other_verifiers, mut long_passwords) = (0usize, 0usize);
         for connection in parsed.connections.into_values() {
@@ -315,10 +343,9 @@ impl Extractor for O5logonExtractor {
             }
             artifact.note_skipped(reason);
         }
+        damaged.report(artifact, !hashes.is_empty())?;
         if hashes.is_empty() {
-            return Err(ExtractError::Unsupported(
-                "no Oracle O5LOGON authentication exchange".to_owned(),
-            ));
+            return Err(end.error("no Oracle O5LOGON authentication exchange"));
         }
         Ok(hashes)
     }

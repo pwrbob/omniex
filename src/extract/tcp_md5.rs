@@ -2,8 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use super::ospf_md5::packet;
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, report_too_long};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, net};
 use crate::types::TCP_MD5_MAX_PACKET as MAX_PACKET;
 use crate::types::TcpMd5;
 use crate::{HashType, HashValue};
@@ -34,40 +33,63 @@ fn tcp_option_md5(header: &[u8]) -> Option<[u8; 16]> {
     None
 }
 
-fn scan_records(artifact: &Artifact) -> Result<Vec<TcpMd5>, ExtractError> {
+struct Found {
+    values: Vec<TcpMd5>,
+    left_out: LeftOut,
+    end: net::End,
+}
+
+/// The bytes the signature covers (RFC 2385, section 2.0) before the key: a
+/// pseudo-header, the header without its options and checksum, and the data.
+fn signed(ip: &net::Ip<'_>, header: &[u8], payload: &[u8]) -> Vec<u8> {
+    let total = header.len() + payload.len();
+    let mut data = Vec::with_capacity(60 + payload.len());
+    if ip.version == 4 {
+        data.extend_from_slice(&ip.source[..4]);
+        data.extend_from_slice(&ip.destination[..4]);
+        data.extend_from_slice(&[0, ip.protocol]);
+        data.extend_from_slice(&(total as u16).to_be_bytes());
+    } else {
+        // RFC 8200, section 8.1.
+        data.extend_from_slice(&ip.source);
+        data.extend_from_slice(&ip.destination);
+        data.extend_from_slice(&(total as u32).to_be_bytes());
+        data.extend_from_slice(&[0, 0, 0, ip.protocol]);
+    }
+    data.extend_from_slice(&header[..16]);
+    data.extend_from_slice(&[0; 4]);
+    data.extend_from_slice(payload);
+    data
+}
+
+fn scan_records(artifact: &Artifact) -> Result<Found, ExtractError> {
     let mut seen = BTreeSet::new();
     let mut values = Vec::new();
-    packet::scan(artifact.primary(), |ip| {
-        if ip.protocol != packet::PROTOCOL_TCP || ip.version != 4 {
+    let mut left_out = LeftOut::default();
+    let end = net::scan_ip(artifact.primary(), |ip| {
+        if ip.protocol != net::PROTOCOL_TCP {
             return;
         }
-        let Some(tcp) = packet::tcp(ip.payload) else {
+        let Some((header, payload)) = net::tcp(ip.payload) else {
             return;
         };
-        let Some(digest) = tcp_option_md5(tcp.header) else {
+        let Some(digest) = tcp_option_md5(header) else {
             return;
         };
-        let total = tcp.header.len() + tcp.payload.len();
-        let Ok(total) = u16::try_from(total) else {
+        if !ip.whole {
+            left_out.add("TCP segments that the capture cut");
             return;
-        };
-        let mut salt = Vec::with_capacity(32 + tcp.payload.len());
-        salt.extend_from_slice(&ip.source[..4]);
-        salt.extend_from_slice(&ip.destination[..4]);
-        salt.push(0);
-        salt.push(ip.protocol);
-        salt.extend_from_slice(&total.to_be_bytes());
-        salt.extend_from_slice(&tcp.header[..16]);
-        salt.extend_from_slice(&[0u8; 4]);
-        salt.extend_from_slice(tcp.payload);
-        if seen.insert((salt.clone(), digest)) {
-            values.push(TcpMd5 {
-                packet: salt,
-                digest,
-            });
+        }
+        let packet = signed(ip, header, payload);
+        if seen.insert((packet.clone(), digest)) {
+            values.push(TcpMd5 { packet, digest });
         }
     })?;
-    Ok(values)
+    Ok(Found {
+        values,
+        left_out,
+        end,
+    })
 }
 
 /// Separates the records the tools read from the number that are too long.
@@ -83,12 +105,9 @@ fn split_too_long(values: Vec<TcpMd5>) -> (Vec<TcpMd5>, usize) {
 }
 
 fn probe_records(artifact: &Artifact) -> Probe {
-    if !super::wpa_pmkid::net::is_capture(artifact.primary()) {
-        return Probe::No;
-    }
     match scan_records(artifact) {
-        Ok(values) if !values.is_empty() => Probe::yes("TCP MD5 signature records"),
-        Ok(_) => Probe::No,
+        Ok(found) if !found.values.is_empty() => Probe::yes("TCP MD5 signature records"),
+        Ok(found) => found.end.probe(),
         Err(ExtractError::Unsupported(_)) => Probe::No,
         Err(ExtractError::Invalid(reason)) => Probe::maybe(reason),
     }
@@ -107,18 +126,17 @@ impl Extractor for TcpMd5Extractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let (values, too_long) = split_too_long(scan_records(artifact)?);
-        report_too_long(
-            artifact,
-            !values.is_empty(),
-            too_long,
-            "TCP segments",
-            MAX_PACKET,
-        )?;
-        if values.is_empty() {
-            return Err(ExtractError::Unsupported(
-                "no TCP MD5 signature records".to_owned(),
+        let found = scan_records(artifact)?;
+        let (values, too_long) = split_too_long(found.values);
+        let mut left_out = found.left_out;
+        for _ in 0..too_long {
+            left_out.add(format!(
+                "TCP segments longer than the {MAX_PACKET} bytes the tools read"
             ));
+        }
+        left_out.report(artifact, !values.is_empty())?;
+        if values.is_empty() {
+            return Err(found.end.error("no TCP MD5 signature records"));
         }
         Ok(values
             .into_iter()

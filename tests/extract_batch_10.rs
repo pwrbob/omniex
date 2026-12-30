@@ -60,7 +60,6 @@ fn network_probes_require_structural_evidence() {
     for (slug, kind, name) in [
         ("wpa-pmkid", "wpa-pmkid", "eapol.pcap"),
         ("wpa-pmkid", "wpa-pmkid", "pmkid.pcap"),
-        ("wpa-pmkid-legacy", "wpa-pmkid-legacy", "pmkid.pcap"),
         ("krb5asrep23", "krb5asrep23", "asrep.pcap"),
         ("krb5asrep23", "krb5asrep23", "asrep.der"),
         ("krb5asrep23", "krb5asrep23", "asrep.pcapng"),
@@ -89,6 +88,14 @@ fn network_probes_require_structural_evidence() {
             "{slug} {name}"
         );
     }
+
+    assert!(matches!(
+        probe(
+            "wpa-pmkid-legacy",
+            &artifact("wpa-pmkid-legacy", "pmkid.pcap")
+        ),
+        Probe::Maybe(_)
+    ));
 
     let text = Artifact::from_bytes("note.txt", b"not a capture".to_vec());
     for slug in [
@@ -123,8 +130,8 @@ fn wpa_accepts_vendor_specific_key_descriptor() {
 fn truncated_captures_probe_maybe_and_fail_to_extract() {
     let bytes = std::fs::read(fixture("wpa-pmkid", "eapol.pcap")).unwrap();
     let truncated = Artifact::from_bytes("truncated.pcap", bytes[..30].to_vec());
+    assert!(matches!(probe("wpa-pmkid", &truncated), Probe::Maybe(_)));
     for slug in ["wpa-pmkid", "wpa-pmkid-legacy"] {
-        assert!(matches!(probe(slug, &truncated), Probe::Maybe(_)), "{slug}");
         assert!(extract::by_slug(slug).unwrap().extract(&truncated).is_err());
     }
 
@@ -388,13 +395,13 @@ fn captures_auto_detect_and_accept_explicit_types() {
         .unwrap();
     assert!(explicit.status.success());
 
-    // Two extractors recognize a PMKID capture, so auto-detection is ambiguous.
-    let ambiguous = omniex()
+    // The legacy extractor reads the same records but does not compete.
+    let detected = omniex()
         .arg("extract")
         .arg(fixture("wpa-pmkid", "pmkid.pcap"))
         .output()
         .unwrap();
-    assert!(!ambiguous.status.success());
+    assert!(detected.status.success());
 
     let chosen = omniex()
         .arg("extract")
@@ -414,7 +421,7 @@ fn captures_auto_detect_and_accept_explicit_types() {
         .unwrap();
     assert!(all.status.success());
     let value: serde_json::Value = serde_json::from_slice(&all.stdout).unwrap();
-    assert_eq!(value["results"].as_array().unwrap().len(), 2);
+    assert_eq!(value["results"].as_array().unwrap().len(), 1);
 
     let wrong = omniex()
         .arg("extract")

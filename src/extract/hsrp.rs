@@ -1,14 +1,17 @@
-//! HSRP, HSRPv2, VRRP, and GLBP MD5 authentication extraction.
+//! HSRP, HSRPv2 and GLBP MD5 authentication extraction. VRRP packets with
+//! MD5 authentication are reported only.
 
 use std::collections::BTreeSet;
 
-use super::ospf_md5::packet;
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, report_too_long};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, net};
 use crate::types::HSRP_MAX_PACKET as MAX_PACKET;
 use crate::types::Hsrp;
 use crate::{HashType, HashValue};
 
 const HSRP_PORT: u16 = 1985;
+const HSRP_IPV6_PORT: u16 = 2029;
+const GLBP_PORT: u16 = 3222;
+const PROTOCOL_VRRP: u8 = 112;
 
 fn version_one(data: &[u8]) -> Option<Hsrp> {
     if data.len() < 50 || data[0] > 1 || data[20] != 4 {
@@ -76,27 +79,79 @@ fn record(data: &[u8]) -> Option<Hsrp> {
     version_one(data).or_else(|| version_two(data))
 }
 
-fn scan_records(artifact: &Artifact) -> Result<Vec<Hsrp>, ExtractError> {
+/// Reads a GLBP packet whose first TLV is an MD5 key-chain authentication, as
+/// pcap2john.py does. The digest covers the IPv4 source address, padded to its
+/// own size, in its place, and the TLVs after it.
+fn glbp(data: &[u8], source: &[u8]) -> Option<Hsrp> {
+    const HEADER: usize = 20;
+    const AFTER_DIGEST: usize = HEADER + 16;
+    if data.len() < 40 || data[0] != 1 || data[12] != 3 || data[14..16] != [3, 20] {
+        return None;
+    }
+    let mut packet = data[..HEADER].to_vec();
+    packet.extend_from_slice(source);
+    packet.extend_from_slice(&[0; 12]);
+    let mut offset = AFTER_DIGEST;
+    while let Some([1 | 2 | 4, length]) = data.get(offset..offset + 2) {
+        let length = usize::from(*length);
+        let Some(value) = data.get(offset..offset + length).filter(|_| length >= 2) else {
+            break;
+        };
+        packet.extend_from_slice(value);
+        offset += length;
+    }
+    Some(Hsrp {
+        packet,
+        digest: data[HEADER..AFTER_DIGEST].try_into().ok()?,
+    })
+}
+
+struct Found {
+    values: Vec<Hsrp>,
+    left_out: LeftOut,
+    end: net::End,
+}
+
+fn scan_records(artifact: &Artifact) -> Result<Found, ExtractError> {
     let mut seen = BTreeSet::new();
     let mut values = Vec::new();
-    packet::scan(artifact.primary(), |ip| {
-        if ip.protocol != packet::PROTOCOL_UDP {
+    let mut left_out = LeftOut::default();
+    let end = net::scan_ip(artifact.primary(), |ip| {
+        if ip.protocol == PROTOCOL_VRRP {
+            // Version 2 with Cisco's authentication type for MD5.
+            if ip.payload.first() == Some(&0x21) && ip.payload.get(5) == Some(&254) {
+                left_out.add("VRRP packets with MD5 authentication, which are not read");
+            }
             return;
         }
-        let Some((source, destination, data)) = packet::udp(ip.payload) else {
-            return;
-        };
-        if source != HSRP_PORT && destination != HSRP_PORT {
+        if ip.protocol != net::PROTOCOL_UDP {
             return;
         }
-        let Some(value) = record(data) else {
+        let Some((source, destination, data)) = net::udp(ip.payload) else {
             return;
         };
-        if seen.insert((value.packet.clone(), value.digest)) {
+        let uses = |port| source == port || destination == port;
+        let value = if uses(HSRP_PORT) || uses(HSRP_IPV6_PORT) {
+            record(data)
+        } else if uses(GLBP_PORT) && ip.version == 4 {
+            glbp(data, &ip.source[..4])
+        } else {
+            None
+        };
+        let Some(value) = value else {
+            return;
+        };
+        if !ip.whole {
+            left_out.add("HSRP packets that the capture cut");
+        } else if seen.insert((value.packet.clone(), value.digest)) {
             values.push(value);
         }
     })?;
-    Ok(values)
+    Ok(Found {
+        values,
+        left_out,
+        end,
+    })
 }
 
 /// Separates the records the tools read from the number that are too long.
@@ -112,12 +167,11 @@ fn split_too_long(values: Vec<Hsrp>) -> (Vec<Hsrp>, usize) {
 }
 
 fn probe_records(artifact: &Artifact) -> Probe {
-    if !super::wpa_pmkid::net::is_capture(artifact.primary()) {
-        return Probe::No;
-    }
     match scan_records(artifact) {
-        Ok(values) if !values.is_empty() => Probe::yes("HSRP MD5 authentication records"),
-        Ok(_) => Probe::No,
+        Ok(found) if !found.values.is_empty() => {
+            Probe::yes("HSRP or GLBP MD5 authentication records")
+        }
+        Ok(found) => found.end.probe(),
         Err(ExtractError::Unsupported(_)) => Probe::No,
         Err(ExtractError::Invalid(reason)) => Probe::maybe(reason),
     }
@@ -136,18 +190,17 @@ impl Extractor for HsrpExtractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let (values, too_long) = split_too_long(scan_records(artifact)?);
-        report_too_long(
-            artifact,
-            !values.is_empty(),
-            too_long,
-            "HSRP packets",
-            MAX_PACKET,
-        )?;
-        if values.is_empty() {
-            return Err(ExtractError::Unsupported(
-                "no HSRP MD5 authentication records".to_owned(),
+        let found = scan_records(artifact)?;
+        let (values, too_long) = split_too_long(found.values);
+        let mut left_out = found.left_out;
+        for _ in 0..too_long {
+            left_out.add(format!(
+                "HSRP packets longer than the {MAX_PACKET} bytes the tools read"
             ));
+        }
+        left_out.report(artifact, !values.is_empty())?;
+        if values.is_empty() {
+            return Err(found.end.error("no HSRP MD5 authentication records"));
         }
         Ok(values
             .into_iter()

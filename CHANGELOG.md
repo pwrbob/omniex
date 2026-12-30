@@ -511,6 +511,32 @@ version is zero, a minor release may change the CLI or a serialization.
   password check value, and volumes or incomplete archives with encrypted
   headers, whose lines could never crack. When nothing else is in the file,
   detection gives that reason.
+- Network captures are read by one reader for every type. It reads link types
+  that were passed over (loopback, PPP, PPPoE, 802.11, PPI, Prism, AVS, TZSP),
+  every section of a pcapng file in either byte order, fragmented IP packets,
+  repeated and reordered TCP segments, and packets without a length from the
+  sending host. A capture that ends inside a packet keeps what comes before,
+  and large ones are detected by what they hold first. Unread link types are
+  named.
+- WPA: names come from the network in use, messages of different logins are not
+  paired, PMKIDs in association requests, 802.1X version 3 and bridges are
+  read, and networks with SHA-256 or fast roaming get the line for their key
+  derivation. WPA3, Enterprise and nameless handshakes are reported.
+  `wpa-pmkid-legacy` no longer makes PMKID captures ambiguous.
+- MSCHAPv2 and CHAP logins are found in PPTP, L2TP, VLANs and PPP captures, and
+  after a Success message. User names that a line cannot hold, or that are not
+  UTF-8, are written as the challenge hash. Mutual iSCSI logins are paired
+  correctly and base64 values read; other algorithms than MD5 are reported.
+- Lines that could never crack or load are no longer written: signed OSPF, RIP
+  and NTP packets with another algorithm, packets the capture cut, SIP logins
+  with `auth-int` or a `*`, and VNC logins of TightVNC, whose challenge was
+  misread. EIGRP hellos with a sequence and packets over IPv6 are right now,
+  and TCP MD5 over IPv6, GLBP and HSRP for IPv6 are read.
+- `radius` takes `--opt user=` to name whose password is known. Hashcat is
+  offered iSCSI challenges of 16 bytes and TACACS+ replies of up to 128 only.
+- Oracle logins with 4-byte packet lengths are read, and other or damaged
+  streams, SIP bodies, IKE exchanges with longer hashes and VNC sessions on any
+  port no longer hide a login.
 
 ## [0.2.4] - 2026-12-14
 

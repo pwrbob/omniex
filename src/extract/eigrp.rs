@@ -2,84 +2,24 @@
 
 use std::collections::BTreeSet;
 
-use super::ospf_md5::packet;
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, report_too_long};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, net};
 use crate::types::EIGRP_MAX_PACKET as MAX_PACKET;
 use crate::types::Eigrp;
 use crate::{HashType, HashValue};
 
-fn extra_salt(data: &[u8], offset: usize) -> Option<Vec<u8>> {
-    let mut offset = offset;
-    let mut have_extra = false;
-    let mut extra = Vec::new();
-    let mut parameters: Option<Vec<u8>> = None;
-    let mut version: Option<Vec<u8>> = None;
-    let mut peer: Option<Vec<u8>> = None;
-    let mut internal_routes = Vec::new();
+const PROTOCOL_EIGRP: u8 = 88;
 
-    while offset + 4 <= data.len() {
-        let kind = u16::from_be_bytes([data[offset], data[offset + 1]]);
-        let length = usize::from(u16::from_be_bytes([data[offset + 2], data[offset + 3]]));
-        if length < 4 || offset + length > data.len() {
-            break;
-        }
-        let value = &data[offset..offset + length];
-        match kind {
-            1 => {
-                parameters = Some(value[..value.len() - 2].to_vec());
-                offset += length;
-            }
-            4 => {
-                version = Some(value.to_vec());
-                offset += length;
-            }
-            0x00f5 => {
-                let Some(value) = data.get(offset..offset + 6) else {
-                    break;
-                };
-                let mut value = value.to_vec();
-                value.push(0);
-                peer = Some(value);
-                have_extra = true;
-                extra = parameters.clone().unwrap_or_default();
-                offset += length;
-            }
-            3 => {
-                let mut value = Vec::new();
-                value.extend_from_slice(parameters.as_deref().unwrap_or(&[]));
-                value.extend_from_slice(version.as_deref().unwrap_or(&[]));
-                value.extend_from_slice(peer.as_deref().unwrap_or(&[]));
-                extra = value;
-                have_extra = true;
-                offset += length;
-            }
-            0x00f2 => {
-                let Some(value) = data.get(offset..offset + 22) else {
-                    break;
-                };
-                let mut value = value.to_vec();
-                value.push(0);
-                extra = value;
-                have_extra = true;
-                offset += length;
-            }
-            0x0602 => {
-                internal_routes.extend_from_slice(value);
-                have_extra = true;
-                offset += length;
-            }
-            _ => break,
-        }
-    }
-
-    if !internal_routes.is_empty() {
-        if internal_routes.len() >= 20 {
-            internal_routes.truncate(internal_routes.len() - 20);
-        }
-        extra.extend_from_slice(&internal_routes);
-    }
-
-    have_extra.then_some(extra)
+/// What the MD5 digest covers after the key: the TLVs that follow the
+/// authentication TLV, without the last 20 bytes. This holds for hellos with
+/// and without a sequence or peer topology TLV, whose shortened copies
+/// pcap2john.py lists one by one, and for updates.
+fn extra_salt(data: &[u8]) -> Option<Vec<u8>> {
+    const AFTER_AUTHENTICATION: usize = 60;
+    const UNSIGNED: usize = 20;
+    let end = data.len().checked_sub(UNSIGNED)?;
+    data.get(AFTER_AUTHENTICATION..end)
+        .filter(|extra| !extra.is_empty())
+        .map(<[u8]>::to_vec)
 }
 
 fn zero_occurrences(data: &mut [u8], needle: &[u8]) {
@@ -93,7 +33,7 @@ fn zero_occurrences(data: &mut [u8], needle: &[u8]) {
     }
 }
 
-fn record(ip: &packet::Ip<'_>) -> Option<Eigrp> {
+fn record(ip: &net::Ip<'_>) -> Option<Eigrp> {
     let data = ip.payload;
     if data.len() < 40 || data[0] != 2 {
         return None;
@@ -128,31 +68,50 @@ fn record(ip: &packet::Ip<'_>) -> Option<Eigrp> {
         zero_occurrences(&mut frame, hash);
     }
 
-    let extra = extra_salt(data, 60);
+    // HMAC-SHA-256 covers the whole packet instead.
+    let extra = (algorithm == 2).then(|| extra_salt(data)).flatten();
     Some(Eigrp {
         algorithm: algorithm as u8,
         packet: frame,
         extra,
-        address: Some(packet::ip_string(ip)),
+        // Only HMAC-SHA-256 uses the address, and John splits a line at the
+        // colons of an IPv6 one.
+        address: (ip.version == 4).then(|| ip.source_address().to_string()),
         digest: hash.to_vec(),
     })
 }
 
-fn scan_records(artifact: &Artifact) -> Result<Vec<Eigrp>, ExtractError> {
+struct Found {
+    values: Vec<Eigrp>,
+    left_out: LeftOut,
+    end: net::End,
+}
+
+fn scan_records(artifact: &Artifact) -> Result<Found, ExtractError> {
     let mut seen = BTreeSet::new();
     let mut values = Vec::new();
-    packet::scan(artifact.primary(), |ip| {
-        if ip.protocol != packet::PROTOCOL_EIGRP {
+    let mut left_out = LeftOut::default();
+    let end = net::scan_ip(artifact.primary(), |ip| {
+        if ip.protocol != PROTOCOL_EIGRP {
             return;
         }
-        let Some(value) = record(&ip) else {
+        let Some(value) = record(ip) else {
             return;
         };
-        if seen.insert(value.john()) {
+        if !ip.whole {
+            left_out.add("EIGRP packets that the capture cut");
+        } else if value.algorithm == 3 && value.address.is_none() {
+            left_out
+                .add("EIGRP packets with HMAC-SHA-256 over IPv6, whose address John cannot read");
+        } else if seen.insert(value.john()) {
             values.push(value);
         }
     })?;
-    Ok(values)
+    Ok(Found {
+        values,
+        left_out,
+        end,
+    })
 }
 
 /// Separates the records the tools read from the number that are too long.
@@ -174,12 +133,9 @@ fn split_too_long(values: Vec<Eigrp>) -> (Vec<Eigrp>, usize) {
 }
 
 fn probe_records(artifact: &Artifact) -> Probe {
-    if !super::wpa_pmkid::net::is_capture(artifact.primary()) {
-        return Probe::No;
-    }
     match scan_records(artifact) {
-        Ok(values) if !values.is_empty() => Probe::yes("EIGRP authentication records"),
-        Ok(_) => Probe::No,
+        Ok(found) if !found.values.is_empty() => Probe::yes("EIGRP authentication records"),
+        Ok(found) => found.end.probe(),
         Err(ExtractError::Unsupported(_)) => Probe::No,
         Err(ExtractError::Invalid(reason)) => Probe::maybe(reason),
     }
@@ -198,18 +154,17 @@ impl Extractor for EigrpExtractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let (values, too_long) = split_too_long(scan_records(artifact)?);
-        report_too_long(
-            artifact,
-            !values.is_empty(),
-            too_long,
-            "EIGRP packets",
-            MAX_PACKET,
-        )?;
-        if values.is_empty() {
-            return Err(ExtractError::Unsupported(
-                "no EIGRP authentication records".to_owned(),
+        let found = scan_records(artifact)?;
+        let (values, too_long) = split_too_long(found.values);
+        let mut left_out = found.left_out;
+        for _ in 0..too_long {
+            left_out.add(format!(
+                "EIGRP packets longer than the {MAX_PACKET} bytes the tools read"
             ));
+        }
+        left_out.report(artifact, !values.is_empty())?;
+        if values.is_empty() {
+            return Err(found.end.error("no EIGRP authentication records"));
         }
         Ok(values
             .into_iter()

@@ -10,6 +10,7 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
     slug = "tacacs-plus",
     hashcat = [16100],
     john = ["tacacs-plus"],
+    modes_fn = tacacs_plus_modes,
 )]
 pub struct TacacsPlus {
     /// Protocol version byte
@@ -27,6 +28,15 @@ pub struct TacacsPlus {
     /// Digest
     #[field(role = digest, encoding = hex)]
     pub digest: Vec<u8>,
+}
+
+/// hashcat reads an encrypted body of 6 to 128 bytes.
+pub fn tacacs_plus_modes(value: &TacacsPlus) -> Vec<crate::Mode> {
+    let mut modes = TacacsPlus::DESCRIPTOR.all_modes.to_vec();
+    modes.retain(|mode| {
+        !matches!(mode, crate::Mode::Hashcat(_)) || (6..=128).contains(&value.key.len())
+    });
+    modes
 }
 
 impl Parse for TacacsPlus {

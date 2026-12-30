@@ -32,7 +32,6 @@ impl Container<'_> {
     ///
     /// Sparse regions always read back as zeros, so callers that search for a
     /// signature can skip them without changing the result.
-    #[must_use]
     pub fn data_ranges(&self) -> std::io::Result<Vec<(u64, u64)>> {
         match self {
             Self::Raw(source) => Ok(vec![(0, source.len())]),

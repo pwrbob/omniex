@@ -287,7 +287,7 @@ fn qcow2_images_with_many_l2_tables_are_detected() {
 fn a_deep_scan_skips_zero_clusters_of_a_qcow2_image() {
     let started = std::time::Instant::now();
     // The zero flag, without and with a preallocated cluster.
-    for entry in [1, 3 * CLUSTER as u64 | 1] {
+    for entry in [1, (3 * CLUSTER as u64) | 1] {
         let data = qcow2(32, 0, |_| entry);
         let artifact = Artifact::from_bytes("disk.qcow2", data).with_deep(true);
         assert_eq!(john("bitlocker", &artifact).unwrap().len(), 2);
@@ -305,7 +305,7 @@ fn unreadable_qcow2_images_say_why() {
         assert!(reason(qcow2(1, 1 << bit, |_| 0), false).contains("extended L2 entries"));
     }
     let mut compressed = qcow2(1, 0, |_| 0);
-    compressed[2 * CLUSTER..2 * CLUSTER + 8].copy_from_slice(&(1u64 << 62 | 512).to_be_bytes());
+    compressed[2 * CLUSTER..2 * CLUSTER + 8].copy_from_slice(&((1u64 << 62) | 512).to_be_bytes());
     for deep in [false, true] {
         assert!(reason(compressed.clone(), deep).contains("compressed QCOW2 clusters"));
     }

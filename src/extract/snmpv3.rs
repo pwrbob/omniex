@@ -3,7 +3,7 @@
 //! Each message is re-serialized with `msgAuthenticationParameters` zeroed so
 //! the captured HMAC can be attacked as a `$SNMPv3$` hash.
 
-use super::iscsi_chap::capture::{self, Protocol};
+use super::net::{self, Protocol};
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::Snmpv3;
 use omniex::{HashType, HashValue};
@@ -174,12 +174,13 @@ fn snmp_version(data: &[u8]) -> Option<u64> {
     if tag != 0x02 || start + length < version_start + version_len {
         return None;
     }
-    integer(data, version_start, version_len)
+    // Version 1, 2c and 3; any other DER sequence can start with a number.
+    integer(data, version_start, version_len).filter(|version| matches!(version, 0 | 1 | 3))
 }
 
-fn scan(artifact: &Artifact) -> Result<(Vec<Message>, bool), ExtractError> {
+fn scan(artifact: &Artifact) -> Result<(Vec<Message>, bool, net::End), ExtractError> {
     let source = artifact.primary();
-    if !capture::is_capture(source) {
+    if !net::is_capture(source) {
         if source.is_empty() || source.len() > MAX_ARTIFACT {
             return Err(ExtractError::Unsupported(
                 "not an SNMPv3 capture or message".to_owned(),
@@ -189,10 +190,10 @@ fn scan(artifact: &Artifact) -> Result<(Vec<Message>, bool), ExtractError> {
             ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
         })?;
         if let Some(message) = parse_message(&data, 1) {
-            return Ok((vec![message], true));
+            return Ok((vec![message], true, net::End::default()));
         }
         return match snmp_version(&data) {
-            Some(_) => Ok((Vec::new(), true)),
+            Some(_) => Ok((Vec::new(), true, net::End::default())),
             None => Err(ExtractError::Unsupported(
                 "not an SNMPv3 message".to_owned(),
             )),
@@ -201,7 +202,7 @@ fn scan(artifact: &Artifact) -> Result<(Vec<Message>, bool), ExtractError> {
 
     let mut messages = Vec::new();
     let mut seen = false;
-    capture::scan_datagrams(source, |datagram| {
+    let end = net::scan_datagrams(source, |datagram| {
         if datagram.protocol != Protocol::Udp {
             return;
         }
@@ -218,7 +219,7 @@ fn scan(artifact: &Artifact) -> Result<(Vec<Message>, bool), ExtractError> {
             .and_then(|index| parse_message(datagram.payload, index));
         messages.extend(message);
     })?;
-    Ok((messages, seen))
+    Ok((messages, seen, end))
 }
 
 impl Extractor for Snmpv3Extractor {
@@ -228,22 +229,20 @@ impl Extractor for Snmpv3Extractor {
 
     fn probe(&self, artifact: &Artifact) -> Probe {
         match scan(artifact) {
-            Ok((messages, _)) if !messages.is_empty() => {
+            Ok((messages, ..)) if !messages.is_empty() => {
                 Probe::yes("SNMPv3 USM authenticated message")
             }
-            Ok((_, true)) => Probe::Maybe("SNMP message without USM authentication".to_owned()),
-            Ok((_, false)) => Probe::No,
+            Ok((_, true, _)) => Probe::Maybe("SNMP message without USM authentication".to_owned()),
+            Ok((_, false, end)) => end.probe(),
             Err(ExtractError::Unsupported(_)) => Probe::No,
             Err(ExtractError::Invalid(reason)) => Probe::maybe(reason),
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let (messages, _) = scan(artifact)?;
+        let (messages, _, end) = scan(artifact)?;
         if messages.is_empty() {
-            return Err(ExtractError::Unsupported(
-                "no authenticated SNMPv3 messages".to_owned(),
-            ));
+            return Err(end.error("no authenticated SNMPv3 messages"));
         }
         let (readable, too_long): (BTreeSet<_>, BTreeSet<_>) = messages
             .into_iter()

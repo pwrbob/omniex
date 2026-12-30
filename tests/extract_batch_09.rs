@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use omniex::extract::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, ReadAt};
+use omniex::extract::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt};
 use omniex::{HashType, HashValue, RenderOptions, Tool};
 
 pub mod types {
@@ -300,20 +300,9 @@ fn fixtures_render_for_both_tools_where_applicable() {
     }
 }
 
-pub mod extract {
-    pub use omniex::extract::*;
+fn registered(slug: &str) -> &'static dyn Extractor {
+    omniex::extract::by_slug(slug).unwrap()
 }
-
-#[path = "../src/extract/iscsi_chap.rs"]
-mod iscsi_chap;
-#[path = "../src/extract/radius.rs"]
-mod radius;
-#[path = "../src/extract/sip_digest.rs"]
-mod sip_digest;
-#[path = "../src/extract/snmpv3.rs"]
-mod snmpv3;
-#[path = "../src/extract/tacacs_plus.rs"]
-mod tacacs_plus;
 
 fn with_member(kind: &str, name: &str, member: &str, value: Vec<u8>) -> Artifact {
     Artifact::from_bytes(name, std::fs::read(fixture(kind, name)).unwrap())
@@ -343,7 +332,7 @@ fn truncated(kind: &str, name: &str) -> Artifact {
 
 #[test]
 fn iscsi_chap_recognizes_login_exchanges() {
-    let extractor = iscsi_chap::IscsiChapExtractor;
+    let extractor = registered("iscsi-chap");
     assert_eq!(extractor.slug(), "iscsi-chap");
     for name in ["login.pcap", "login.pcapng"] {
         assert!(
@@ -367,7 +356,7 @@ fn iscsi_chap_recognizes_login_exchanges() {
 
 #[test]
 fn iscsi_chap_probe_boundaries() {
-    let extractor = iscsi_chap::IscsiChapExtractor;
+    let extractor = registered("iscsi-chap");
     assert!(matches!(
         extractor.probe(&artifact("iscsi-chap", "incomplete.pcap")),
         Probe::Maybe(reason) if reason.contains("CHAP")
@@ -402,7 +391,7 @@ fn iscsi_chap_probe_boundaries() {
 
 #[test]
 fn snmpv3_extracts_raw_and_captured_messages() {
-    let extractor = snmpv3::Snmpv3Extractor;
+    let extractor = registered("snmpv3");
     assert_eq!(extractor.slug(), "snmpv3");
     for (name, hash) in [
         ("message.bin", "message.hash"),
@@ -464,7 +453,7 @@ fn snmpv3_reports_messages_too_long_for_the_tools() {
         .concat();
         Artifact::from_bytes("message", tlv(0x30, &body))
     };
-    let extractor = snmpv3::Snmpv3Extractor;
+    let extractor = registered("snmpv3");
     assert_eq!(extractor.extract(&message(100)).unwrap().len(), 1);
     let Err(ExtractError::Unsupported(reason)) = extractor.extract(&message(1500)) else {
         panic!("an oversized message must be reported");
@@ -474,7 +463,7 @@ fn snmpv3_reports_messages_too_long_for_the_tools() {
 
 #[test]
 fn snmpv3_probe_boundaries() {
-    let extractor = snmpv3::Snmpv3Extractor;
+    let extractor = registered("snmpv3");
     assert!(matches!(
         extractor.probe(&artifact("snmpv3", "unauth.bin")),
         Probe::Maybe(reason) if reason.contains("authentication")
@@ -505,7 +494,7 @@ fn snmpv3_probe_boundaries() {
 
 #[test]
 fn radius_requires_an_explicit_sidecar() {
-    let extractor = radius::RadiusExtractor;
+    let extractor = registered("radius");
     assert_eq!(extractor.slug(), "radius");
     assert!(matches!(
         extractor.probe(&artifact("radius", "access.pcap")),
@@ -548,7 +537,7 @@ fn radius_requires_an_explicit_sidecar() {
 
 #[test]
 fn radius_probe_boundaries() {
-    let extractor = radius::RadiusExtractor;
+    let extractor = registered("radius");
     assert!(matches!(
         extractor.probe(&artifact("radius", "nopassword.pcap")),
         Probe::Maybe(reason) if reason.contains("User-Password")
@@ -573,7 +562,7 @@ fn radius_probe_boundaries() {
 
 #[test]
 fn tacacs_plus_extracts_encrypted_responses() {
-    let extractor = tacacs_plus::TacacsPlusExtractor;
+    let extractor = registered("tacacs-plus");
     assert_eq!(extractor.slug(), "tacacs-plus");
     assert!(matches!(
         extractor.probe(&artifact("tacacs-plus", "response.pcap")),
@@ -591,7 +580,7 @@ fn tacacs_plus_extracts_encrypted_responses() {
 
 #[test]
 fn tacacs_plus_probe_boundaries() {
-    let extractor = tacacs_plus::TacacsPlusExtractor;
+    let extractor = registered("tacacs-plus");
     assert!(matches!(
         extractor.probe(&artifact("tacacs-plus", "plain.pcap")),
         Probe::Maybe(reason) if reason.contains("encrypted")
@@ -616,7 +605,7 @@ fn tacacs_plus_probe_boundaries() {
 
 #[test]
 fn sip_digest_extracts_authorization_headers() {
-    let extractor = sip_digest::SipDigestExtractor;
+    let extractor = registered("sip-digest");
     assert_eq!(extractor.slug(), "sip-digest");
     for (name, hash) in [
         ("register.pcap", "register.hash"),
@@ -653,10 +642,10 @@ fn sip_digest_extracts_authorization_headers() {
 
 #[test]
 fn sip_digest_probe_boundaries() {
-    let extractor = sip_digest::SipDigestExtractor;
+    let extractor = registered("sip-digest");
     assert!(matches!(
         extractor.probe(&artifact("sip-digest", "sha256.pcap")),
-        Probe::Maybe(reason) if reason.contains("unsupported")
+        Probe::Maybe(reason) if reason.contains("no hash line")
     ));
     assert!(
         extractor
@@ -689,11 +678,11 @@ fn sip_digest_probe_boundaries() {
 fn network_extractors_claim_only_their_own_captures() {
     let plain = Artifact::from_bytes("plain", b"plain text with no capture".to_vec());
     for extractor in [
-        &iscsi_chap::IscsiChapExtractor as &dyn Extractor,
-        &snmpv3::Snmpv3Extractor,
-        &radius::RadiusExtractor,
-        &tacacs_plus::TacacsPlusExtractor,
-        &sip_digest::SipDigestExtractor,
+        registered("iscsi-chap"),
+        registered("snmpv3"),
+        registered("radius"),
+        registered("tacacs-plus"),
+        registered("sip-digest"),
     ] {
         assert_eq!(extractor.probe(&plain), Probe::No, "{}", extractor.slug());
     }
@@ -702,32 +691,32 @@ fn network_extractors_claim_only_their_own_captures() {
         (
             "iscsi-chap",
             &artifact("iscsi-chap", "login.pcap"),
-            &iscsi_chap::IscsiChapExtractor as &dyn Extractor,
+            registered("iscsi-chap"),
         ),
         (
             "snmpv3",
             &artifact("snmpv3", "message.pcap"),
-            &snmpv3::Snmpv3Extractor,
+            registered("snmpv3"),
         ),
         (
             "tacacs-plus",
             &artifact("tacacs-plus", "response.pcap"),
-            &tacacs_plus::TacacsPlusExtractor,
+            registered("tacacs-plus"),
         ),
         (
             "sip-digest",
             &artifact("sip-digest", "register.pcap"),
-            &sip_digest::SipDigestExtractor,
+            registered("sip-digest"),
         ),
     ];
     for (slug, capture, owner) in owned {
         assert!(matches!(owner.probe(capture), Probe::Yes(_)), "{slug}");
         for extractor in [
-            &iscsi_chap::IscsiChapExtractor as &dyn Extractor,
-            &snmpv3::Snmpv3Extractor,
-            &radius::RadiusExtractor,
-            &tacacs_plus::TacacsPlusExtractor,
-            &sip_digest::SipDigestExtractor,
+            registered("iscsi-chap"),
+            registered("snmpv3"),
+            registered("radius"),
+            registered("tacacs-plus"),
+            registered("sip-digest"),
         ] {
             if extractor.slug() == slug {
                 continue;
