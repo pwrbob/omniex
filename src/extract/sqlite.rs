@@ -8,7 +8,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashSet};
 
-use super::{Artifact, CompanionSpec, ExtractError};
+use super::{Artifact, CompanionSpec, ExtractError, Probe, budget_exceeded};
 
 const HEADER: &[u8] = b"SQLite format 3\0";
 const LEAF: u8 = 0x0d;
@@ -36,6 +36,21 @@ pub fn read(artifact: &Artifact) -> Result<Vec<u8>, ExtractError> {
         _ => {}
     }
     Ok(data)
+}
+
+/// The answer of a probe whose extraction failed: a database that is larger
+/// than a probe reads can still hold what the extractor looks for.
+pub fn probe_failure(artifact: &Artifact, error: &ExtractError) -> Probe {
+    let mut magic = [0; HEADER.len()];
+    // The failed read did not use up the budget.
+    if budget_exceeded(error)
+        && artifact.primary().read_exact_at(0, &mut magic).is_ok()
+        && is_sqlite(&magic)
+    {
+        Probe::maybe("SQLite database larger than the probe reads")
+    } else {
+        Probe::No
+    }
 }
 
 /// Notes that the newest rows can be in a log that was not given.

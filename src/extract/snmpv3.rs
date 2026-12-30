@@ -165,17 +165,31 @@ fn parse_message(data: &[u8], packet_number: u32) -> Option<Message> {
     })
 }
 
+/// The version of an SNMP message. Other DER files start with a number too, and
+/// an EC private key goes on like version 2c does up to the PDU.
 fn snmp_version(data: &[u8]) -> Option<u64> {
     let (tag, start, length, end) = tlv(data, 0)?;
     if tag != 0x30 || end > data.len() {
         return None;
     }
-    let (tag, version_start, version_len, _) = tlv(data, start)?;
+    let (tag, version_start, version_len, next) = tlv(data, start)?;
     if tag != 0x02 || start + length < version_start + version_len {
         return None;
     }
-    // Version 1, 2c and 3; any other DER sequence can start with a number.
-    integer(data, version_start, version_len).filter(|version| matches!(version, 0 | 1 | 3))
+    let version = integer(data, version_start, version_len)?;
+    let (tag, _, _, pdu) = tlv(data, next)?;
+    let is_message = match version {
+        // A community string, then the PDU. A version 1 trap starts with an
+        // object identifier, every other PDU with a number.
+        0 | 1 if tag == 0x04 => {
+            let (kind, content, ..) = tlv(data, pdu)?;
+            let first = *data.get(content)?;
+            matches!((kind, first), (0xa4, 0x06) | (0xa0..=0xa8, 0x02))
+        }
+        3 => tag == 0x30,
+        _ => false,
+    };
+    is_message.then_some(version)
 }
 
 fn scan(artifact: &Artifact) -> Result<(Vec<Message>, bool, net::End), ExtractError> {

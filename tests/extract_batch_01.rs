@@ -497,7 +497,7 @@ fn show_lists_extractor_options() {
         .iter()
         .map(|option| option["name"].as_str().unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(names, ["checksum-only", "full-data"]);
+    assert_eq!(names, ["checksum-only", "full-data", "entry"]);
 
     let human = omniex().args(["show", "bitlocker"]).output().unwrap();
     assert!(human.status.success());

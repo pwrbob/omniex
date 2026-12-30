@@ -3,7 +3,7 @@
 
 use crate::parse::{self, FieldReader};
 use crate::{
-    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions, Tool,
 };
 
 /// SecureZIP AES archive entry.
@@ -41,7 +41,7 @@ const HASHCAT_MAX_NAME: usize = 64;
 
 fn securezip_modes(value: &Securezip) -> Vec<Mode> {
     let mut modes = Vec::new();
-    if value.random_data.len() == HASHCAT_RANDOM_DATA && value.file_name.len() <= HASHCAT_MAX_NAME {
+    if value.random_data.len() == HASHCAT_RANDOM_DATA {
         modes.push(match value.key_bits {
             128 => Mode::Hashcat(23001),
             192 => Mode::Hashcat(23002),
@@ -80,13 +80,24 @@ impl Parse for Securezip {
 }
 
 impl Render for Securezip {
-    fn render_value(&self, _opts: &RenderOptions) -> String {
+    fn render_value(&self, opts: &RenderOptions) -> String {
+        // hashcat only shows the name, and refuses a longer one.
+        let name = match opts.tool {
+            Tool::Hashcat => {
+                let end = (0..=HASHCAT_MAX_NAME)
+                    .rev()
+                    .find(|end| self.file_name.is_char_boundary(*end))
+                    .unwrap_or_default();
+                self.file_name.get(..end).unwrap_or(&self.file_name)
+            }
+            Tool::John => &self.file_name,
+        };
         format!(
             "{TAG}{}*0*{}*{}*0*0*0*{}",
             self.key_bits,
             crate::format::hex(&self.iv),
             crate::format::hex(&self.random_data),
-            self.file_name
+            name
         )
     }
 }

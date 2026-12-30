@@ -270,8 +270,9 @@ impl Extractor for LastpassExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        let Ok(vault) = vault(artifact) else {
-            return Probe::No;
+        let vault = match vault(artifact) {
+            Ok(vault) => vault,
+            Err(error) => return sqlite::probe_failure(artifact, &error),
         };
         if username(artifact).is_none()
             || (vault.iterations.is_none() && iterations(artifact).is_none())

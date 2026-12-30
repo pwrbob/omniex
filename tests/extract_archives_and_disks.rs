@@ -588,3 +588,49 @@ fn a_sidecar_named_after_the_whole_file_comes_first() {
     assert_eq!(key(), b"own");
     std::fs::remove_dir_all(&directory).unwrap();
 }
+
+#[test]
+fn bitlocker_reads_gpt_disks_with_large_sectors() {
+    const SECTOR: usize = 4096;
+    let mut disk = vec![0; 8 * SECTOR];
+    disk[..512].copy_from_slice(&boot_record(&[(0xee, 1)]));
+    disk[SECTOR..SECTOR + 8].copy_from_slice(b"EFI PART");
+    disk[SECTOR + 72] = 2;
+    disk[SECTOR + 80] = 1;
+    disk[SECTOR + 84] = 128;
+    disk[2 * SECTOR..2 * SECTOR + 16].fill(1);
+    disk[2 * SECTOR + 32] = 8;
+    disk.extend(volume());
+    let artifact = Artifact::from_bytes("disk.img", disk);
+    assert_eq!(john("bitlocker", &artifact).unwrap().len(), 2);
+}
+
+#[test]
+fn a_suspended_bitlocker_volume_is_named_as_such() {
+    // The password protector of every copy becomes a clear key.
+    let mut data = volume();
+    let password = [0x00, 0x20];
+    let mut changed = 0;
+    for block in [0x400, 0x1000, 0x1c00] {
+        let protection = block + 0x78 - 8 + 8 + 26;
+        assert_eq!(data[protection..protection + 2], password);
+        data[protection..protection + 2].fill(0);
+        changed += 1;
+    }
+    assert_eq!(changed, 3);
+    let artifact = Artifact::from_bytes("volume", data);
+    assert_eq!(john("bitlocker", &artifact).unwrap().len(), 1);
+    let skipped = artifact.take_skipped();
+    assert!(skipped[0].contains("without a password"), "{skipped:?}");
+}
+
+#[test]
+fn a_vdi_block_that_the_map_repeats_is_searched_once() {
+    let mut data = vdi(&vec![Err(0xffff_ffff); 800], 0x10_0000, 0);
+    data[0x200..0x200 + 800 * 4].fill(0);
+    data.extend(vec![0; 0x10_0000]);
+    let started = std::time::Instant::now();
+    let artifact = Artifact::from_bytes("disk.vdi", data).with_deep(true);
+    assert!(john("bitlocker", &artifact).is_err());
+    assert!(started.elapsed().as_secs() < 10);
+}

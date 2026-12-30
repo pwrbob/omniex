@@ -88,6 +88,7 @@ const ELGAMAL: u8 = 16;
 const DSA: u8 = 17;
 /// A secret key protected by a SHA-1 hash.
 const USAGE_SHA1: u8 = 254;
+const HASHCAT_MAX_DATA: usize = 1536;
 const S2K_SIMPLE: u8 = 0;
 const S2K_ITERATED: u8 = 3;
 
@@ -114,6 +115,8 @@ pub fn pgp_modes(value: &Pgp) -> Vec<crate::Mode> {
             _ => None,
         }
     };
+    // hashcat reads at most 1536 bytes of encrypted numbers, RSA-4608 or so.
+    let hashcat = hashcat.filter(|_| value.encrypted_data.len() <= HASHCAT_MAX_DATA);
     let mut modes = hashcat.map(Mode::Hashcat).into_iter().collect::<Vec<_>>();
     // John reads the IV of an 8- or 16-byte block cipher, not an OCB nonce.
     if value.algorithm == 0 || matches!(value.iv.len(), 8 | 16) {

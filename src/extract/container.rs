@@ -132,11 +132,16 @@ impl<'a> Vdi<'a> {
         })
     }
 
+    /// A block that several entries of the map name is given once: a hostile
+    /// map repeats one to make a search endless.
     fn data_ranges(&self) -> Vec<(u64, u64)> {
+        let mut seen = HashSet::new();
         logical_ranges(
             self.block_size,
             self.virtual_size,
-            self.blocks.iter().map(Option::is_some),
+            self.blocks
+                .iter()
+                .map(|block| block.is_some_and(|offset| seen.insert(offset))),
         )
     }
 }
@@ -296,12 +301,13 @@ impl<'a> Qcow2<'a> {
 
     fn data_ranges(&self) -> std::io::Result<Vec<(u64, u64)>> {
         let mut ranges: Vec<(u64, u64)> = Vec::new();
+        let mut seen = HashSet::new();
         for level in 0..self.l1.len() {
             let Some(table) = self.l2_table(level)? else {
                 continue;
             };
             for (index, entry) in table.iter().enumerate() {
-                if self.is_hole(*entry) {
+                if self.is_hole(*entry) || !seen.insert(*entry) {
                     continue;
                 }
                 let start = (level as u64)

@@ -79,7 +79,8 @@ pub(crate) fn lzma(
         return Err(exceeds(what, limit));
     }
     let limit = limit_usize(limit);
-    let params = LzmaParams::new(properties, dict_size, Some(unpacked_size));
+    // Decoders treat a smaller dictionary as one of 4 KiB.
+    let params = LzmaParams::new(properties, dict_size.max(1 << 12), Some(unpacked_size));
     let mut decoder = LzmaDecoder::new(params, Some(limit))
         .map_err(|error| ExtractError::Invalid(format!("{what}: {error}")))?;
     let mut output = LimitedWriter {

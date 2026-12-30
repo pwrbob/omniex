@@ -200,7 +200,7 @@ impl Extractor for AppleSecureNotesExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parse(artifact) {
             Ok(_) => Probe::yes("Apple Notes crypto records"),
-            Err(_) => Probe::No,
+            Err(error) => sqlite::probe_failure(artifact, &error),
         }
     }
 

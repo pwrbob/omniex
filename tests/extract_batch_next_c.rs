@@ -358,7 +358,7 @@ fn bitlocker_requires_deep_for_embedded_volumes() {
 }
 
 #[test]
-fn bitlocker_volume_without_crackable_vmk_is_possible() {
+fn bitlocker_volume_without_crackable_vmk_says_what_opens_it() {
     let mut data = std::fs::read(fixture("bitlocker", "recovery.img")).expect("fixture");
     for block in BITLOCKER_BLOCKS {
         for entry in [0x78, 0x108] {
@@ -369,7 +369,10 @@ fn bitlocker_volume_without_crackable_vmk_is_possible() {
     }
     let artifact = Artifact::from_bytes("tpm.img", data);
     let extractor = extract::by_slug("bitlocker").expect("bitlocker extractor");
-    assert!(matches!(extractor.probe(&artifact), Probe::Maybe(_)));
+    assert!(matches!(
+        extractor.probe(&artifact),
+        Probe::Unsupported(reason) if reason.contains("it has a TPM")
+    ));
     assert!(extractor.extract(&artifact).is_err());
 }
 

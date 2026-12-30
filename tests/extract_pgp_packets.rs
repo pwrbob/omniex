@@ -281,5 +281,11 @@ fn modes_follow_what_the_tools_load() {
         [Mode::Hashcat(17040), Mode::John("gpg")]
     );
     assert_eq!(modes(line(DSA, 3, 8)), [Mode::John("gpg")]);
+    let long = |length: usize| {
+        let data = "01".repeat(length);
+        line(RSA, 3, 8).replace("*4*1024*01020304*", &format!("*{length}*8192*{data}*"))
+    };
+    assert_eq!(modes(long(1536)).len(), 2);
+    assert_eq!(modes(long(1537)), [Mode::John("gpg")]);
     assert_eq!(modes(line(RSA, 7, 12)), [Mode::Hashcat(17050)]);
 }

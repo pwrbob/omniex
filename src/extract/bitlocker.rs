@@ -1,5 +1,7 @@
 //! BitLocker FVE volume metadata, VMK material, and recovery-key records.
 
+use std::collections::BTreeSet;
+
 use super::container::Window;
 use super::{
     Artifact, ExtractError, Extracted, Extractor, OptionSpec, Probe, ReadAt, budget_exceeded,
@@ -23,6 +25,7 @@ const MAX_METADATA: usize = 1 << 20;
 const ITERATIONS: u32 = 0x10_0000;
 const PROTECTION_RECOVERY: u16 = 0x800;
 const PROTECTION_PASSWORD: u16 = 0x2000;
+const NO_PASSWORD: &str = "BitLocker volume has no password- or recovery-protected VMK";
 const KIND_PASSWORD: u8 = 1;
 const KIND_RECOVERY: u8 = 3;
 
@@ -108,9 +111,23 @@ fn volume_metadata_offsets(header: &[u8; VOLUME_HEADER]) -> Option<Vec<u64>> {
     None
 }
 
-fn gpt_partition_offsets(source: &dyn ReadAt) -> Vec<u64> {
+/// The sector size of a GPT disk, which is where its header starts.
+fn sector_size(source: &dyn ReadAt) -> u64 {
+    const LARGE_SECTOR: u64 = 4096;
+    let has_header = |size: u64| {
+        let mut signature = [0; GPT_SIGNATURE.len()];
+        source.read_exact_at(size, &mut signature).is_ok() && signature == *GPT_SIGNATURE
+    };
+    if !has_header(SECTOR_SIZE) && has_header(LARGE_SECTOR) {
+        LARGE_SECTOR
+    } else {
+        SECTOR_SIZE
+    }
+}
+
+fn gpt_partition_offsets(source: &dyn ReadAt, sector_size: u64) -> Vec<u64> {
     let mut header = [0u8; 92];
-    if source.read_exact_at(SECTOR_SIZE, &mut header).is_err()
+    if source.read_exact_at(sector_size, &mut header).is_err()
         || &header[..GPT_SIGNATURE.len()] != GPT_SIGNATURE
     {
         return Vec::new();
@@ -137,7 +154,7 @@ fn gpt_partition_offsets(source: &dyn ReadAt) -> Vec<u64> {
     }
     let mut table = vec![0u8; total];
     if source
-        .read_exact_at(entries_lba.saturating_mul(SECTOR_SIZE), &mut table)
+        .read_exact_at(entries_lba.saturating_mul(sector_size), &mut table)
         .is_err()
     {
         return Vec::new();
@@ -149,7 +166,7 @@ fn gpt_partition_offsets(source: &dyn ReadAt) -> Vec<u64> {
         }
         let start = u64::from_le_bytes(entry[32..40].try_into().unwrap_or_default());
         if start != 0 {
-            offsets.push(start.saturating_mul(SECTOR_SIZE));
+            offsets.push(start.saturating_mul(sector_size));
         }
     }
     offsets
@@ -192,6 +209,7 @@ fn partition_offsets(source: &dyn ReadAt) -> Vec<u64> {
     if source.read_exact_at(0, &mut mbr).is_err() || mbr[510..512] != [0x55, 0xaa] {
         return Vec::new();
     }
+    let sector_size = sector_size(source);
     let mut offsets = Vec::new();
     let mut gpt = false;
     for entry in mbr[MBR_PARTITION_TABLE..MBR_PARTITION_TABLE + 64].chunks_exact(16) {
@@ -206,11 +224,11 @@ fn partition_offsets(source: &dyn ReadAt) -> Vec<u64> {
         if EXTENDED_PARTITIONS.contains(&kind) && start != 0 {
             offsets.extend(logical_partition_offsets(source, start));
         } else if kind != 0 && start != 0 {
-            offsets.push(start.saturating_mul(SECTOR_SIZE));
+            offsets.push(start.saturating_mul(sector_size));
         }
     }
     if gpt {
-        offsets.extend(gpt_partition_offsets(source));
+        offsets.extend(gpt_partition_offsets(source, sector_size));
     }
     offsets
 }
@@ -396,13 +414,32 @@ fn aes_ccm(entry: &[u8]) -> Option<([u8; 12], [u8; 60])> {
     Some((nonce_out, data))
 }
 
-fn parse_vmk(entry: &[u8], found: &mut Vec<Recovery>) -> Result<(), ExtractError> {
+/// What opens a volume besides a password and a recovery key (libbde
+/// documentation, key protection types).
+fn other_protector(protection: u16) -> &'static str {
+    match protection {
+        0x0000 => "a clear key: protection is suspended, and the volume opens without a password",
+        0x0100 => "a TPM",
+        0x0200 => "a startup key",
+        0x0500 => "a TPM with a PIN",
+        _ => "another kind of key",
+    }
+}
+
+fn parse_vmk(
+    entry: &[u8],
+    found: &mut Vec<Recovery>,
+    others: &mut BTreeSet<u16>,
+) -> Result<(), ExtractError> {
     let protection = u16_at(entry, 26)
         .ok_or_else(|| ExtractError::Invalid("truncated BitLocker VMK entry".to_owned()))?;
     let kind = match protection {
         PROTECTION_PASSWORD => KIND_PASSWORD,
         PROTECTION_RECOVERY => KIND_RECOVERY,
-        _ => return Ok(()),
+        _ => {
+            others.insert(protection);
+            return Ok(());
+        }
     };
 
     let mut salt = None;
@@ -458,7 +495,7 @@ fn parse_vmk(entry: &[u8], found: &mut Vec<Recovery>) -> Result<(), ExtractError
     Ok(())
 }
 
-fn parse_block(block: &[u8]) -> Result<Vec<Recovery>, ExtractError> {
+fn parse_block(block: &[u8], others: &mut BTreeSet<u16>) -> Result<Vec<Recovery>, ExtractError> {
     let metadata_size =
         usize::try_from(u32_at(block, 64).ok_or_else(|| {
             ExtractError::Invalid("truncated BitLocker metadata header".to_owned())
@@ -489,7 +526,7 @@ fn parse_block(block: &[u8]) -> Result<Vec<Recovery>, ExtractError> {
         position += size;
 
         if value_type == 0x8
-            && let Err(error) = parse_vmk(value, &mut found)
+            && let Err(error) = parse_vmk(value, &mut found, others)
         {
             failure.get_or_insert(error);
         }
@@ -548,6 +585,7 @@ fn extract(artifact: &Artifact) -> Result<Vec<BitLocker>, ExtractError> {
     }
 
     let mut recoveries = Vec::new();
+    let mut others = BTreeSet::new();
     let mut parsed = 0;
     let mut last_error = None;
     for (source, recorded) in &candidates {
@@ -569,7 +607,7 @@ fn extract(artifact: &Artifact) -> Result<Vec<BitLocker>, ExtractError> {
                             }
                         }
                     }
-                    match parse_block(&block) {
+                    match parse_block(&block, &mut others) {
                         Ok(mut found) => {
                             parsed += 1;
                             recoveries.append(&mut found);
@@ -592,10 +630,16 @@ fn extract(artifact: &Artifact) -> Result<Vec<BitLocker>, ExtractError> {
             ExtractError::Invalid("malformed BitLocker metadata block".to_owned())
         }));
     }
+    let protectors: Vec<&str> = others.into_iter().map(other_protector).collect();
     if recoveries.is_empty() {
-        return Err(ExtractError::Unsupported(
-            "BitLocker volume has no password- or recovery-protected VMK".to_owned(),
-        ));
+        let mut reason = NO_PASSWORD.to_owned();
+        if !protectors.is_empty() {
+            reason.push_str(&format!("; it has {}", protectors.join(", ")));
+        }
+        return Err(ExtractError::Unsupported(reason));
+    }
+    for protector in protectors {
+        artifact.note_skipped(format!("a BitLocker key protector: {protector}"));
     }
 
     let mut hashes = Vec::new();
@@ -644,9 +688,7 @@ impl Extractor for BitlockerExtractor {
         }
         match extract(artifact) {
             Ok(_) => Probe::yes("BitLocker FVE volume metadata"),
-            Err(ExtractError::Unsupported(_)) => {
-                Probe::maybe("BitLocker volume without a password- or recovery-protected VMK")
-            }
+            Err(ExtractError::Unsupported(reason)) => Probe::unsupported(reason),
             Err(_) => Probe::maybe("malformed BitLocker volume metadata"),
         }
     }

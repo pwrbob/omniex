@@ -28,6 +28,9 @@ const UNPACK_SIZE: u8 = 0x0c;
 const NUM_UNPACK_STREAM: u8 = 0x0d;
 const ENCODED_HEADER: u8 = 0x17;
 
+const LZMA1: u8 = 1;
+const LZMA2: u8 = 2;
+
 const AES: &[u8] = &[0x06, 0xf1, 0x07, 0x01];
 
 /// Largest decoded header accepted from an encoded 7-Zip header.
@@ -184,26 +187,27 @@ fn boolean_vector_check_all(
 ) -> Result<Vec<bool>, ExtractError> {
     let all = cursor.byte()?;
     if all == 1 {
+        // Each item has a four-byte value.
+        if count.saturating_mul(4) > cursor.remaining() {
+            return Err(ExtractError::Invalid("truncated 7-Zip header".to_owned()));
+        }
         Ok(vec![true; count])
     } else {
         boolean_vector(cursor, count)
     }
 }
 
+/// CRCs of the items whose bit is set; only those have a value.
 fn digests(cursor: &mut Cursor<'_>, count: usize) -> Result<Vec<Option<u32>>, ExtractError> {
-    if count > cursor.remaining() / 4 {
-        return Err(ExtractError::Invalid("truncated 7-Zip header".to_owned()));
-    }
-    let defined = boolean_vector_check_all(cursor, count)?;
-    let mut values = Vec::with_capacity(count);
-    for is_defined in defined {
-        let value = cursor.uint32()?;
-        values.push(is_defined.then_some(value));
-    }
-    Ok(values)
+    boolean_vector_check_all(cursor, count)?
+        .into_iter()
+        .map(|is_defined| is_defined.then(|| cursor.uint32()).transpose())
+        .collect()
 }
 
 struct Coder {
+    /// Index of its first input stream in the folder.
+    first_input: usize,
     codec_id: Vec<u8>,
     attributes: Vec<u8>,
 }
@@ -212,8 +216,9 @@ struct Folder {
     coders: Vec<Coder>,
     main_stream: usize,
     output_streams: usize,
-    /// Pack streams the folder reads, one unless coders such as BCJ2 take more.
-    packed_streams: usize,
+    /// Input streams that read a pack stream, in the order of those: one unless
+    /// coders such as BCJ2 take more. Coders number their inputs in turn.
+    packed_inputs: Vec<usize>,
 }
 
 struct PackInfo {
@@ -302,6 +307,7 @@ fn read_folder(cursor: &mut Cursor<'_>) -> Result<Folder, ExtractError> {
             outputs = usize::try_from(cursor.number()?)
                 .map_err(|_| ExtractError::Invalid("7-Zip stream count".to_owned()))?;
         }
+        let first_input = input_streams;
         input_streams = input_streams.saturating_add(inputs);
         output_streams = output_streams.saturating_add(outputs);
         let attributes = if main & 0x20 != 0 {
@@ -312,13 +318,14 @@ fn read_folder(cursor: &mut Cursor<'_>) -> Result<Folder, ExtractError> {
             Vec::new()
         };
         coders.push(Coder {
+            first_input,
             codec_id,
             attributes,
         });
     }
 
     let mut main_stream = 0;
-    let mut packed_streams = 1;
+    let mut packed_inputs = vec![0];
     if input_streams != 1 || output_streams != 1 {
         let limit = cursor.remaining().saturating_add(1);
         if output_streams == 0 || input_streams > limit || output_streams > limit {
@@ -345,11 +352,19 @@ fn read_folder(cursor: &mut Cursor<'_>) -> Result<Folder, ExtractError> {
         let packed = input_streams.checked_sub(bind_pairs).ok_or_else(|| {
             ExtractError::Invalid("7-Zip folder has too few input streams".to_owned())
         })?;
-        packed_streams = packed;
-        if packed != 1 {
-            for _ in 0..packed {
-                cursor.number()?;
-            }
+        if packed == 1 {
+            packed_inputs = input_used
+                .iter()
+                .position(|used| !used)
+                .into_iter()
+                .collect();
+        } else {
+            packed_inputs = (0..packed)
+                .map(|_| {
+                    usize::try_from(cursor.number()?)
+                        .map_err(|_| ExtractError::Invalid("7-Zip packed stream".to_owned()))
+                })
+                .collect::<Result<_, _>>()?;
         }
         main_stream = output_used
             .iter()
@@ -361,7 +376,7 @@ fn read_folder(cursor: &mut Cursor<'_>) -> Result<Folder, ExtractError> {
         coders,
         main_stream,
         output_streams,
-        packed_streams,
+        packed_inputs,
     })
 }
 
@@ -478,7 +493,9 @@ fn read_substreams_info(
             for _ in 1..count {
                 let size = cursor.number()?;
                 unpack_sizes.push(size);
-                total += size;
+                total = total.checked_add(size).ok_or_else(|| {
+                    ExtractError::Invalid("7-Zip substream sizes overflow".to_owned())
+                })?;
             }
             let folder_size = folder_unpack_size(unpack, folder);
             let last = folder_size.checked_sub(total).ok_or_else(|| {
@@ -689,6 +706,13 @@ fn archive_streams(
         ));
     }
     let start = read(source, outer, 32, "archive")?;
+    // A stray signature is not followed by a header with the right CRC.
+    let checksum = u32::from_le_bytes([start[8], start[9], start[10], start[11]]);
+    if start[6] != 0 || crc32(&start[12..]) != checksum {
+        return Err(ExtractError::Invalid(
+            "7-Zip start header has a wrong checksum".to_owned(),
+        ));
+    }
     let mut cursor = Cursor::new(&start);
     cursor.position = 8;
     cursor.uint32()?;
@@ -736,6 +760,14 @@ fn archive_streams(
         ));
     };
     Ok((streams, outer + 32, (header_offset + header_size) as u64))
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    !data.iter().fold(!0, |crc, byte| {
+        (0..8).fold(crc ^ u32::from(*byte), |crc, _| {
+            (crc >> 1) ^ (0xedb8_8320 * (crc & 1))
+        })
+    })
 }
 
 struct AesAttributes {
@@ -795,6 +827,8 @@ fn step(codec: &[u8]) -> Option<Step> {
         [0x21] => Step::Compressor(2),
         [0x04, 0x02, 0x02] => Step::Compressor(6),
         [0x04, 0x01, 0x08] => Step::Compressor(7),
+        // Zstandard of 7-Zip ZS and NanaZip.
+        [0x04, 0xf7, 0x11, 0x01] => Step::Compressor(8),
         [0x03, 0x03, 0x01, 0x03] => Step::Preprocessor(1),
         [0x03, 0x03, 0x01, 0x1b] => Step::Preprocessor(2),
         [0x03, 0x03, 0x02, 0x05] => Step::Preprocessor(3),
@@ -810,11 +844,8 @@ fn step(codec: &[u8]) -> Option<Step> {
     })
 }
 
-/// The data type and attribute fields 7z2john writes for the coders after
-/// AES: the first compressor and the first preprocessor are named by the
-/// type, `(preprocessor << 4) | compressor`; further ones join a
-/// comma-separated list as `<type << 4 | position>_<attributes>`.
-/// Compression and filter of a folder.
+/// Compression and filter of a folder. The type is `(filter << 4) |
+/// compressor`, as 7z2john writes it.
 struct CoderFields {
     data_type: u8,
     coder_attributes: Vec<u8>,
@@ -850,12 +881,11 @@ fn coder_fields(coders: &[Coder]) -> Option<CoderFields> {
     })
 }
 
-/// The AES-encrypted folders of the archive. The probe passes
-/// `with_data = false` and reads no ciphertext. Folders the tools cannot read
-/// are skipped with a reason, which is the error if no other folder is left.
 /// Reads every archive whose signature lies in the first `window` bytes. A
 /// self-extracting stub can hold the signature in its own code, so one that no
-/// archive follows is passed over.
+/// archive follows is passed over. The probe reads no ciphertext. Folders the
+/// tools cannot read are skipped with a reason, which is the error if nothing
+/// else is left.
 fn hashes(
     source: &dyn ReadAt,
     window: u64,
@@ -893,6 +923,148 @@ fn hashes(
     }
 }
 
+/// One encrypted stream of a folder.
+struct Stream {
+    offset: u64,
+    packed: u64,
+    unpacked: u64,
+    coder: usize,
+}
+
+impl Stream {
+    /// AES pads with zeros, which John can check a password with; fewer than
+    /// four bytes would let too many wrong ones pass.
+    fn is_padded(&self) -> bool {
+        self.packed >= 32
+            && self.packed.is_multiple_of(16)
+            && (4..16).contains(&self.packed.wrapping_sub(self.unpacked))
+    }
+}
+
+/// John expects zeros behind the first file, where the next one starts.
+const PADDING: &str =
+    "the padding, which John only leaves unchecked with `TrustPadding = N` in john.conf";
+
+/// The plain content of a folder.
+struct Content {
+    size: u64,
+    first_file: u64,
+    /// CRC of the first file.
+    crc: Option<u32>,
+}
+
+/// Encrypted bytes that the check of the first file needs, as 7z2john.pl
+/// computes them: its size, a twentieth more and room for headers.
+fn needed(first_file: u64) -> u64 {
+    (33 + first_file + first_file / 20 + 1).next_multiple_of(16)
+}
+
+/// Writes the hash of a folder, or says why no tool can test a password.
+fn folder_hash(
+    source: &dyn ReadAt,
+    folder: &Folder,
+    streams: &[Stream],
+    content: &Content,
+    with_data: bool,
+) -> Result<Result<SevenZip, &'static str>, ExtractError> {
+    /// Most data that hashcat reads in a line.
+    const HASHCAT_DATA: u64 = 0x7f_ff00;
+    let present = |stream: &&Stream| {
+        stream.packed > 0 && stream.offset.saturating_add(stream.packed) <= source.len()
+    };
+    let streams: Vec<&Stream> = streams.iter().filter(present).collect();
+    if streams.is_empty() {
+        return Ok(Err("7-Zip folder whose data is missing"));
+    }
+    let single = <[&Stream; 1]>::try_from(streams.as_slice())
+        .ok()
+        .filter(|_| folder.packed_inputs.len() == 1);
+    let several_files = content.first_file < content.size;
+    // How the first file's CRC can be checked, if the tools undo the coders.
+    let checked = single.and_then(|[stream]| {
+        let coders = coder_fields(&folder.coders[stream.coder + 1..])?;
+        let crc = content.crc?;
+        let (mut size, mut unpacked) = (stream.packed, stream.unpacked);
+        match coders.data_type & 0x0f {
+            0 if several_files => {
+                // John wants zeros behind the file that is checked.
+                if !content.first_file.is_multiple_of(16) && stream.is_padded() {
+                    return None;
+                }
+                (size, unpacked) = (content.first_file.next_multiple_of(16), content.first_file);
+            }
+            // LZMA decoders stop after the first file; the others go on to
+            // the end of the stream.
+            LZMA1 | LZMA2 if size > HASHCAT_DATA && needed(content.first_file) < size => {
+                size = needed(content.first_file);
+                unpacked = size;
+            }
+            6.. if several_files => return None,
+            _ => {}
+        }
+        let fits = size > 0
+            && size <= MAX_INLINE
+            && u32::try_from(unpacked).is_ok()
+            && u32::try_from(content.first_file).is_ok();
+        fits.then_some((stream, coders, crc, size, unpacked))
+    });
+    let base = |stream: &Stream| -> Result<SevenZip, ExtractError> {
+        let attributes = aes_attributes(&folder.coders[stream.coder].attributes)?;
+        Ok(SevenZip {
+            data_type: 0,
+            cycles_power: attributes.cycles,
+            salt: attributes.salt,
+            iv_size: attributes.iv_size,
+            iv: attributes.iv,
+            crc: 0,
+            data: Vec::new(),
+            unpacked_size: 0,
+            crc_length: None,
+            coder_attributes: None,
+            filter_attributes: None,
+        })
+    };
+    let data = |offset: u64, size: u64| -> Result<Vec<u8>, ExtractError> {
+        if !with_data {
+            return Ok(Vec::new());
+        }
+        source
+            .read_vec(offset, size)
+            .map_err(|error| read_failed(&error, "truncated 7-Zip stream"))
+    };
+    if let Some((stream, coders, crc, size, unpacked)) = checked {
+        let mut hash = base(stream)?;
+        hash.data_type = coders.data_type;
+        hash.crc = crc;
+        hash.unpacked_size = unpacked as u32;
+        hash.data = data(stream.offset, size)?;
+        if coders.data_type != 0 {
+            hash.crc_length = Some(content.first_file as u32);
+            hash.coder_attributes = Some(coders.coder_attributes);
+            hash.filter_attributes = coders.filter_attributes;
+        }
+        return Ok(Ok(hash));
+    }
+    // The last block and the one before it, which is its IV.
+    let Some(stream) = streams.into_iter().find(|stream| stream.is_padded()) else {
+        return Ok(Err(
+            "7-Zip folder with coders the tools cannot undo, or too much data, and no padding \
+             to test instead",
+        ));
+    };
+    let mut hash = base(stream)?;
+    hash.data_type = SEVENZIP_TRUNCATED;
+    hash.crc = content.crc.unwrap_or_default();
+    hash.unpacked_size = (stream.unpacked % 16) as u32;
+    let tail = data(stream.offset + stream.packed - 32, 32)?;
+    if let Some((iv, block)) = tail.split_first_chunk::<16>() {
+        hash.iv = *iv;
+        hash.iv_size = 16;
+        hash.data = block.to_vec();
+    }
+    Ok(Ok(hash))
+}
+
 /// Reads the archive at a signature, and returns where it ends too.
 fn archive_hashes(
     source: &dyn ReadAt,
@@ -922,110 +1094,64 @@ fn archive_hashes(
     let mut hashes = Vec::new();
     let mut skipped = Vec::new();
     let mut pack_index = 0usize;
-    for (folder_index, folder) in unpack.folders.iter().enumerate() {
+    for (index, folder) in unpack.folders.iter().enumerate() {
         let first_pack = pack_index;
-        pack_index = pack_index.saturating_add(folder.packed_streams);
-        let aes = folder.coders.iter().position(|coder| coder.codec_id == AES);
-        let Some(aes_index) = aes else {
-            continue;
-        };
-        if folder.packed_streams != 1 {
-            skipped.push("7-Zip encrypted folder reads several pack streams".to_owned());
-            continue;
-        }
-        let Some(coders) = coder_fields(&folder.coders[aes_index + 1..]) else {
-            skipped.push("7-Zip encrypted folder uses an unsupported coder".to_owned());
-            continue;
-        };
-        let data_size = *pack
-            .pack_sizes
-            .get(first_pack)
-            .ok_or_else(|| ExtractError::Invalid("7-Zip pack index".to_owned()))?;
-        let data_offset = offsets[first_pack];
-        let data_size_usize = usize::try_from(data_size)
-            .map_err(|_| ExtractError::Unsupported("7-Zip stream is too large".to_owned()))?;
-        let data_offset_usize = usize::try_from(data_offset).map_err(|_| {
-            ExtractError::Unsupported("7-Zip stream offset is too large".to_owned())
-        })?;
-        if data_offset.saturating_add(data_size) > source.len() {
-            return Err(ExtractError::Invalid("truncated 7-Zip stream".to_owned()));
-        }
-
+        pack_index = pack_index.saturating_add(folder.packed_inputs.len());
+        let first_file = substreams.as_ref().and_then(|substreams| {
+            let file = substreams.first_file.get(index).copied().flatten()?;
+            substreams.unpack_sizes.get(file).copied()
+        });
         // The folder's own CRC covers its single file; otherwise the CRC and
         // length are those of the folder's first file.
-        let first_digest = substreams
-            .as_ref()
-            .and_then(|substreams| substreams.first_digest.get(folder_index).copied().flatten())
-            .and_then(|index| substreams.as_ref()?.digests.get(index).copied().flatten());
-        let crc = unpack
-            .digests
-            .get(folder_index)
-            .copied()
-            .flatten()
-            .or(first_digest)
-            .ok_or_else(|| {
-                ExtractError::Unsupported("7-Zip encrypted stream has no CRC checksum".to_owned())
-            })?;
-        let folder_size = folder_unpack_size(&unpack, folder_index);
-        let unpacked_size = coder_output_size(&unpack, folder_index, aes_index);
-        let attributes = aes_attributes(&folder.coders[aes_index].attributes)?;
-
-        // Like 7z2john, a folder too large to embed keeps only its last two
-        // AES blocks, which John checks through the padding; that needs at
-        // least four padding bytes.
-        let truncated = data_size > MAX_INLINE && data_size.saturating_sub(unpacked_size) > 3;
-        // A truncated hash holds only the size of the last block.
-        let hashed_size = if truncated {
-            unpacked_size % 16
-        } else {
-            unpacked_size
-        };
-        let length = substreams
-            .as_ref()
-            .and_then(|substreams| {
-                let file = substreams.first_file.get(folder_index).copied().flatten()?;
-                substreams.unpack_sizes.get(file).copied()
+        let first_digest = substreams.as_ref().and_then(|substreams| {
+            let digest = substreams.first_digest.get(index).copied().flatten()?;
+            substreams.digests.get(digest).copied().flatten()
+        });
+        let size = folder_unpack_size(&unpack, index);
+        let streams: Vec<Stream> = folder
+            .coders
+            .iter()
+            .enumerate()
+            .filter(|(_, coder)| coder.codec_id == AES)
+            .filter_map(|(coder, aes)| {
+                let packed = folder
+                    .packed_inputs
+                    .iter()
+                    .position(|input| *input == aes.first_input)?
+                    .checked_add(first_pack)?;
+                Some(Stream {
+                    offset: *offsets.get(packed)?,
+                    packed: *pack.pack_sizes.get(packed)?,
+                    unpacked: coder_output_size(&unpack, index, coder),
+                    coder,
+                })
             })
-            .unwrap_or(folder_size);
-        let crc_length = if truncated { 0 } else { length };
-        let (Ok(hashed_size), Ok(crc_length)) =
-            (u32::try_from(hashed_size), u32::try_from(crc_length))
-        else {
-            skipped.push("7-Zip file is over 4 GiB".to_owned());
+            .collect();
+        if !folder.coders.iter().any(|coder| coder.codec_id == AES) {
             continue;
-        };
-        let mut hash = SevenZip {
-            data_type: coders.data_type,
-            cycles_power: attributes.cycles,
-            salt: attributes.salt,
-            iv_size: attributes.iv_size,
-            iv: attributes.iv,
-            crc,
-            data: Vec::new(),
-            unpacked_size: hashed_size,
-            crc_length: None,
-            coder_attributes: None,
-            filter_attributes: None,
-        };
-        if with_data && truncated {
-            let tail = read(
-                source,
-                data_offset_usize + data_size_usize - 32,
-                32,
-                "stream",
-            )?;
-            hash.iv.copy_from_slice(&tail[..16]);
-            hash.data_type = SEVENZIP_TRUNCATED;
-            hash.data = tail[16..].to_vec();
-        } else if with_data {
-            hash.data = read(source, data_offset_usize, data_size_usize, "stream")?;
-            if coders.data_type != 0 {
-                hash.crc_length = Some(crc_length);
-                hash.coder_attributes = Some(coders.coder_attributes);
-                hash.filter_attributes = coders.filter_attributes;
-            }
         }
-        hashes.push(hash);
+        let content = Content {
+            size,
+            first_file: first_file.unwrap_or(size),
+            crc: unpack
+                .digests
+                .get(index)
+                .copied()
+                .flatten()
+                .or(first_digest),
+        };
+        match folder_hash(source, folder, &streams, &content, with_data)? {
+            Ok(hash) => {
+                if hash.data_type == 0
+                    && content.first_file < content.size
+                    && !content.first_file.is_multiple_of(16)
+                {
+                    skipped.push(PADDING.to_owned());
+                }
+                hashes.push(hash);
+            }
+            Err(reason) => skipped.push(reason.to_owned()),
+        }
     }
     Ok((hashes, skipped, end))
 }
@@ -1039,6 +1165,9 @@ impl Extractor for SevenZipExtractor {
         match hashes(artifact.primary(), PROBE_WINDOW, false) {
             Ok((hashes, _)) if !hashes.is_empty() => Probe::yes("7-Zip AES coder"),
             Err(error) if budget_exceeded(&error) => Probe::maybe(error.to_string()),
+            Err(ExtractError::Unsupported(reason)) if reason.starts_with("7-Zip folder") => {
+                Probe::unsupported(reason)
+            }
             _ => Probe::No,
         }
     }

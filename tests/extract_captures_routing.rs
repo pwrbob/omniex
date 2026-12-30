@@ -564,7 +564,15 @@ fn ike_exchanges_with_longer_hashes_are_reported() {
 
 #[test]
 fn a_der_sequence_with_a_number_is_not_snmp() {
-    let key = [0x30, 6, 2, 1, 7, 2, 1, 1].to_vec();
-    let artifact = Artifact::from_bytes("key.der", key);
-    assert_eq!(probe("snmpv3", &artifact), Probe::No);
+    let file = |data: &[u8]| Artifact::from_bytes("key.der", data.to_vec());
+    for (label, key) in [
+        ("another version", &[0x30, 6, 2, 1, 7, 2, 1, 1][..]),
+        ("RSA", &[0x30, 6, 2, 1, 0, 2, 1, 1]),
+        ("PKCS#8", &[0x30, 7, 2, 1, 0, 0x30, 2, 5, 0]),
+        ("EC", &[0x30, 12, 2, 1, 1, 4, 1, 9, 0xa0, 4, 6, 2, 0x2a, 3]),
+    ] {
+        assert_eq!(probe("snmpv3", &file(key)), Probe::No, "{label}");
+    }
+    let request = [0x30, 11, 2, 1, 1, 4, 1, b'c', 0xa0, 3, 2, 1, 5];
+    assert!(matches!(probe("snmpv3", &file(&request)), Probe::Maybe(_)));
 }

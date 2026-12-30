@@ -98,11 +98,12 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
   `--opt checksum-only` emits checksum records only, like `zip2john -c`;
   `--opt full-data` streams the compressed entry when it exceeds hashcat's
   320 KiB data limit. Without either option, an entry above that limit is an
-  error that names both options.
+  error that names both options. `--opt entry=NAME` hashes one entry instead of
+  joining up to eight, which assumes that they share a password.
 - `securezip` - SecureZIP AES archives.
 - `rar3p`, `rar3hp` - RAR3 archives with password and header encryption.
 - `rar5` - RAR5 archives.
-- `sevenzip` - 7-Zip archives.
+- `sevenzip` - 7-Zip archives. Folders whose coders the tools cannot undo give the padding form, which only John reads.
 - `oldoffice` - MS Office 97-2003 documents.
 - `office` - MS Office 2007+ documents.
 - `office2016-sheetprotection` - MS Office sheet protection records.

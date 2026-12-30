@@ -129,6 +129,14 @@ fn sevenzip_probe_and_negative_inputs() {
     );
 }
 
+fn crc32(data: &[u8]) -> u32 {
+    !data.iter().fold(!0, |crc, byte| {
+        (0..8).fold(crc ^ u32::from(*byte), |crc, _| {
+            (crc >> 1) ^ (0xedb8_8320 * (crc & 1))
+        })
+    })
+}
+
 fn sevenzip_with_encoded_header(coder: &[u8], unpack_size: &[u8], packed: &[u8]) -> Vec<u8> {
     let mut header = vec![0x17, 0x06, 0x00, 0x01, 0x09];
     let size = u16::try_from(packed.len()).unwrap();
@@ -144,6 +152,8 @@ fn sevenzip_with_encoded_header(coder: &[u8], unpack_size: &[u8], packed: &[u8])
     data.extend((packed.len() as u64).to_le_bytes());
     data.extend((header.len() as u64).to_le_bytes());
     data.extend([0; 4]);
+    let checksum = crc32(&data[12..]).to_le_bytes();
+    data[8..12].copy_from_slice(&checksum);
     data.extend_from_slice(packed);
     data.extend(header);
     data

@@ -133,7 +133,8 @@ impl Extractor for BitsharesV2Extractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match sqlite_wallet(artifact) {
             Ok(Some(keys)) if !keys.is_empty() => Probe::yes("BitShares SQLite wallet"),
-            Ok(Some(_)) | Err(_) => Probe::No,
+            Ok(Some(_)) => Probe::No,
+            Err(error) => sqlite::probe_failure(artifact, &error),
             Ok(None) => match backup(artifact) {
                 Ok(_) => Probe::maybe("BitShares backups have no signature"),
                 Err(_) => Probe::No,

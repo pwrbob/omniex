@@ -550,6 +550,19 @@ version is zero, a minor release may change the CLI or a serialization.
   one odd Apple note no longer hides the others.
 - Firefox and Thunderbird stores without a primary password are reported
   instead of giving a hash.
+- ZIP: `pkzip` takes `--opt entry=NAME` for archives with several passwords and
+  says when it joins entries. An archive that lost its end is read from its
+  local headers, with the CRC and sizes of its data descriptors, in one pass.
+  Entries that no tool reads are reported. SecureZIP entries that a password or
+  a certificate opens are extracted, and long names are cut for hashcat.
+- 7-Zip: folders of several files give a line that cracks, folders with coders
+  or without the CRC that the tools need are tested by their padding, solid
+  archives over 8 MiB are cut to what the first file needs, and Zstandard is
+  offered to hashcat. Stray signatures are told apart by the header checksum,
+  and damaged headers no longer panic.
+- BitLocker disks with 4096-byte sectors are read, and a volume that a password
+  does not open says what does, a suspended one above all.
+- OpenPGP keys of RSA-5120 and more are offered to John only.
 
 ## [0.2.4] - 2026-12-14
 

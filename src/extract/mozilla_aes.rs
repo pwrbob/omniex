@@ -375,7 +375,7 @@ impl Extractor for MozillaAesExtractor {
             Err(ExtractError::Unsupported(reason)) if reason == NO_PASSWORD => {
                 Probe::unsupported(reason)
             }
-            Err(_) => Probe::No,
+            Err(error) => sqlite::probe_failure(artifact, &error),
         }
     }
 
