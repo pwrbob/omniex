@@ -497,6 +497,20 @@ version is zero, a minor release may change the CLI or a serialization.
   and digest fields in place of a payload.
 - `mysql-sha1` holds hashcat mode 300, without the `*`, and macOS PBKDF2 lines
   are offered to John and may hold the full 128-byte entropy.
+- Apple files as macOS and iTunes write them: password plists with 128 bytes of
+  entropy, in XML form or as a decoded `ShadowHashData`, the text shadow files
+  of macOS 10.4 to 10.6, every keychain of a file by its metadata table and
+  with blob versions 0x101 and 0x200, XML `Manifest.plist` files, and
+  AES disk images with more than one key. Unencrypted backups and keybags of
+  another kind no longer give a line that cannot crack.
+- iWork verifiers are all read, also from the `.iwpv2` file of a document in
+  package form.
+- OpenDocument files of OpenOffice.org 1 to 3 are read, a member of at least
+  1024 bytes is chosen, as the tools need, and OpenPGP and encrypted-package
+  documents are named as such.
+- `office2016-sheetprotection` also reads the passwords of chart, macro and
+  dialog sheets, of editable ranges, of the workbook structure and to modify
+  the file, and a sheet it cannot read no longer hides the others.
 
 ## [0.2.4] - 2026-12-14
 

@@ -369,3 +369,55 @@ fn argon2_variants_and_ike_payloads_limit_the_modes() {
     assert_eq!(omniex::ModeCompat::modes(&ike(1100)), [Mode::John("IKE")]);
     assert!(omniex::ModeCompat::modes(&ike(2500)).is_empty());
 }
+
+#[test]
+fn apple_types_check_their_fields_and_hashcats_iterations() {
+    let iwork = |iterations: u32, file: u8, salt: usize| {
+        format!(
+            "$iwork$1${file}$1${iterations}${}${}${}",
+            "1".repeat(salt * 2),
+            "2".repeat(32),
+            "3".repeat(128)
+        )
+    };
+    assert_eq!(hashcat("iwork", &iwork(100_000, 2, 16)), [23300]);
+    for iterations in [999, 1_000_000] {
+        assert!(hashcat("iwork", &iwork(iterations, 2, 16)).is_empty());
+        assert_eq!(john("iwork", &iwork(iterations, 2, 16)), ["iwork"]);
+    }
+    for (file, salt) in [(2, 20), (2, 8), (1, 16), (3, 16)] {
+        assert!(parse("iwork", &iwork(1000, file, salt)).is_err());
+    }
+
+    let keychain = |salt: usize, data: usize| {
+        format!(
+            "$keychain$*{}*{}*{}",
+            "1".repeat(salt * 2),
+            "2".repeat(16),
+            "3".repeat(data * 2)
+        )
+    };
+    assert_eq!(hashcat("apple-keychain", &keychain(20, 48)), [23100]);
+    assert!(parse("apple-keychain", &keychain(19, 48)).is_err());
+    assert!(parse("apple-keychain", &keychain(20, 47)).is_err());
+
+    let notes =
+        |iterations: u32, salt: &str| format!("$ASN$*1*{iterations}*{salt}*{}", "3".repeat(48));
+    assert_eq!(
+        hashcat("apple-secure-notes", &notes(20_000, &"1".repeat(32))),
+        [16200]
+    );
+    assert!(hashcat("apple-secure-notes", &notes(1_000_000, &"1".repeat(32))).is_empty());
+    assert!(parse("apple-secure-notes", &notes(20_000, "any text")).is_err());
+
+    let iphone = |iterations: u32| {
+        format!(
+            "$uido${}${}${iterations}${}",
+            "1".repeat(32),
+            "2".repeat(40),
+            "3".repeat(80)
+        )
+    };
+    assert_eq!(hashcat("iphone-passcode", &iphone(9_999_999)), [26500]);
+    assert!(hashcat("iphone-passcode", &iphone(10_000_000)).is_empty());
+}

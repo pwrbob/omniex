@@ -1,4 +1,5 @@
-//! MS Office 2016 worksheet protection extraction.
+//! Excel protection passwords: sheets, editable ranges, the workbook structure
+//! and the password to modify, which all use one algorithm (ISO/IEC 29500-1).
 
 use std::io::Read;
 
@@ -11,7 +12,7 @@ use crate::{HashType, HashValue};
 
 pub struct Office2016SheetprotectionExtractor;
 
-/// Decompressed worksheet XML scanned per workbook.
+/// Decompressed XML scanned per workbook.
 ///
 /// `sheetProtection` follows `sheetData` in the schema, so the whole sheet
 /// must be scanned. The scan streams with constant memory, so this bounds only
@@ -19,10 +20,70 @@ pub struct Office2016SheetprotectionExtractor;
 /// near Excel's row and column limits.
 const WORKSHEET_SCAN_LIMIT: u64 = 1024 * 1024 * 1024;
 
-/// Longest `sheetProtection` start tag accepted.
+/// Longest protection start tag accepted.
 const ELEMENT_LIMIT: usize = 64 * 1024;
 
-const ELEMENT: &[u8] = b"sheetProtection";
+/// An element that holds a protection password, with the names of its
+/// algorithm, hash, salt and spin count attributes.
+#[derive(Debug)]
+struct Element {
+    name: &'static str,
+    attributes: [&'static str; 4],
+}
+
+const PLAIN: [&str; 4] = ["algorithmName", "hashValue", "saltValue", "spinCount"];
+const ELEMENTS: [Element; 5] = [
+    Element {
+        name: "sheetProtection",
+        attributes: PLAIN,
+    },
+    Element {
+        name: "protectedRange",
+        attributes: PLAIN,
+    },
+    Element {
+        name: "fileSharing",
+        attributes: PLAIN,
+    },
+    Element {
+        name: "workbookProtection",
+        attributes: [
+            "workbookAlgorithmName",
+            "workbookHashValue",
+            "workbookSaltValue",
+            "workbookSpinCount",
+        ],
+    },
+    // The same element with the password of the revision history.
+    Element {
+        name: "workbookProtection",
+        attributes: [
+            "revisionsAlgorithmName",
+            "revisionsHashValue",
+            "revisionsSaltValue",
+            "revisionsSpinCount",
+        ],
+    },
+];
+const LONGEST_NAME: usize = 18;
+
+/// Folders of the sheet kinds, and the workbook itself.
+const SHEET_FOLDERS: [&str; 4] = [
+    "xl/worksheets/",
+    "xl/chartsheets/",
+    "xl/macrosheets/",
+    "xl/dialogsheets/",
+];
+const WORKBOOK: &str = "xl/workbook.xml";
+
+fn is_part(name: &str) -> bool {
+    name == WORKBOOK
+        || (name.ends_with(".xml") && SHEET_FOLDERS.iter().any(|folder| name.starts_with(folder)))
+}
+
+fn is_binary_sheet(name: &str) -> bool {
+    name.ends_with(".bin") && SHEET_FOLDERS.iter().any(|folder| name.starts_with(folder))
+}
 
 fn decode(value: &str, name: &str) -> Result<Vec<u8>, ExtractError> {
     STANDARD
@@ -31,7 +92,7 @@ fn decode(value: &str, name: &str) -> Result<Vec<u8>, ExtractError> {
 }
 
 fn invalid_element() -> ExtractError {
-    ExtractError::Invalid("invalid worksheet XML: malformed sheetProtection element".to_owned())
+    ExtractError::Invalid("malformed protection element".to_owned())
 }
 
 fn unescape(value: &[u8]) -> Result<String, ExtractError> {
@@ -118,38 +179,41 @@ fn attributes(tag: &[u8]) -> Result<Vec<(&[u8], String)>, ExtractError> {
     }
 }
 
-fn protection(tag: &[u8]) -> Result<Option<Office2016Sheetprotection>, ExtractError> {
-    let attributes = attributes(tag)?;
-    let attribute = |name: &str| {
+fn protection(
+    element: &Element,
+    attributes: &[(&[u8], String)],
+) -> Result<Option<Office2016Sheetprotection>, ExtractError> {
+    let [algorithm, hash, salt, spins] = element.attributes.map(|name| {
         attributes
             .iter()
             .find(|(attribute, _)| *attribute == name.as_bytes())
             .map(|(_, value)| value.as_str())
-    };
-    let Some(hash_value) = attribute("hashValue") else {
+    });
+    let Some(hash_value) = hash else {
         return Ok(None);
     };
-    if attribute("algorithmName") != Some("SHA-512") {
-        return Ok(None);
+    if algorithm != Some("SHA-512") {
+        return Err(ExtractError::Unsupported(format!(
+            "uses {} instead of SHA-512",
+            algorithm.unwrap_or("no named algorithm")
+        )));
     }
-    let salt_value = attribute("saltValue")
-        .ok_or_else(|| ExtractError::Invalid("Office sheet protection has no salt".to_owned()))?;
-    let spin_count = attribute("spinCount")
-        .ok_or_else(|| {
-            ExtractError::Invalid("Office sheet protection has no spin count".to_owned())
-        })?
+    let salt_value =
+        salt.ok_or_else(|| ExtractError::Invalid("Office protection has no salt".to_owned()))?;
+    let spin_count = spins
+        .ok_or_else(|| ExtractError::Invalid("Office protection has no spin count".to_owned()))?
         .parse::<u32>()
-        .map_err(|_| {
-            ExtractError::Invalid("invalid Office sheet protection spin count".to_owned())
-        })?;
+        .map_err(|_| ExtractError::Invalid("invalid Office protection spin count".to_owned()))?;
     let salt = decode(salt_value, "salt")?;
-    let salt: [u8; 16] = salt.as_slice().try_into().map_err(|_| {
-        ExtractError::Invalid("Office sheet protection salt must be 16 bytes".to_owned())
-    })?;
+    let salt: [u8; 16] = salt
+        .as_slice()
+        .try_into()
+        .map_err(|_| ExtractError::Invalid("Office protection salt must be 16 bytes".to_owned()))?;
     let digest = decode(hash_value, "hash")?;
-    let digest: [u8; 64] = digest.as_slice().try_into().map_err(|_| {
-        ExtractError::Invalid("Office sheet protection hash must be 64 bytes".to_owned())
-    })?;
+    let digest: [u8; 64] = digest
+        .as_slice()
+        .try_into()
+        .map_err(|_| ExtractError::Invalid("Office protection hash must be 64 bytes".to_owned()))?;
     Ok(Some(Office2016Sheetprotection {
         spin_count,
         salt,
@@ -164,16 +228,18 @@ enum State {
     Skip(&'static [u8], usize),
     Name(Vec<u8>),
     Tag(Option<u8>),
-    Capture(Vec<u8>, Option<u8>),
+    Capture(&'static str, Vec<u8>, Option<u8>),
 }
 
-/// Streams worksheet XML and collects `sheetProtection` start tags.
+/// Streams a part's XML and collects its protection start tags.
 ///
 /// Comments, CDATA sections, and processing instructions are skipped, and
 /// `>` inside quoted attribute values does not end a tag.
 struct Scanner {
     state: State,
     hashes: Vec<Office2016Sheetprotection>,
+    /// Why other elements give no hash.
+    skipped: Vec<ExtractError>,
 }
 
 impl Scanner {
@@ -181,6 +247,23 @@ impl Scanner {
         Self {
             state: State::Text,
             hashes: Vec::new(),
+            skipped: Vec::new(),
+        }
+    }
+
+    fn collect(&mut self, name: &[u8], tag: &[u8]) {
+        let attributes = match attributes(tag) {
+            Ok(attributes) => attributes,
+            Err(error) => return self.skipped.push(error),
+        };
+        for element in ELEMENTS
+            .iter()
+            .filter(|element| element.name.as_bytes() == name)
+        {
+            match protection(element, &attributes) {
+                Ok(hash) => self.hashes.extend(hash),
+                Err(error) => self.skipped.push(error),
+            }
         }
     }
 
@@ -241,12 +324,14 @@ impl Scanner {
                     if byte.is_ascii_whitespace() || byte == b'/' || byte == b'>' {
                         consumed = false;
                         let local = name.rsplit(|byte| *byte == b':').next().unwrap_or(&name);
-                        if local == ELEMENT {
-                            State::Capture(Vec::new(), None)
-                        } else {
-                            State::Tag(None)
+                        match ELEMENTS
+                            .iter()
+                            .find(|element| element.name.as_bytes() == local)
+                        {
+                            Some(element) => State::Capture(element.name, Vec::new(), None),
+                            None => State::Tag(None),
                         }
-                    } else if name.len() > ELEMENT.len() + 64 {
+                    } else if name.len() > LONGEST_NAME + 64 {
                         State::Tag(None)
                     } else {
                         name.push(byte);
@@ -259,17 +344,15 @@ impl Scanner {
                     (Some(open), _) if open == byte => State::Tag(None),
                     _ => State::Tag(quote),
                 },
-                State::Capture(mut tag, quote) => match (quote, byte) {
+                State::Capture(name, mut tag, quote) => match (quote, byte) {
                     (None, b'>') => {
-                        if let Some(hash) = protection(&tag)? {
-                            self.hashes.push(hash);
-                        }
+                        self.collect(name.as_bytes(), &tag);
                         State::Text
                     }
                     _ => {
                         if tag.len() == ELEMENT_LIMIT {
                             return Err(bounded::exceeds(
-                                "worksheet sheetProtection element",
+                                "protection element",
                                 ELEMENT_LIMIT as u64,
                             ));
                         }
@@ -279,7 +362,7 @@ impl Scanner {
                             (Some(open), _) if open == byte => None,
                             _ => quote,
                         };
-                        State::Capture(tag, quote)
+                        State::Capture(name, tag, quote)
                     }
                 },
             };
@@ -291,46 +374,79 @@ impl Scanner {
     }
 }
 
-fn hashes(source: &dyn ReadAt, limit: u64) -> Result<Vec<Office2016Sheetprotection>, ExtractError> {
+#[derive(Debug, Default)]
+struct Found {
+    hashes: Vec<Office2016Sheetprotection>,
+    /// Parts and elements that give no hash, with the reason.
+    skipped: Vec<(String, ExtractError)>,
+    binary: bool,
+}
+
+fn scan_part(
+    entry: impl Read,
+    remaining: &mut u64,
+    limit: u64,
+    buffer: &mut [u8],
+) -> Result<Scanner, ExtractError> {
+    let mut scanner = Scanner::new();
+    let mut reader = entry.take(remaining.saturating_add(1));
+    loop {
+        let count = reader
+            .read(buffer)
+            .map_err(|error| ExtractError::Invalid(format!("cannot read worksheet: {error}")))?;
+        if count == 0 {
+            break;
+        }
+        if count as u64 > *remaining {
+            return Err(bounded::exceeds("worksheet XML", limit));
+        }
+        *remaining -= count as u64;
+        scanner.feed(&buffer[..count])?;
+    }
+    if !matches!(scanner.state, State::Text) {
+        scanner
+            .skipped
+            .push(ExtractError::Invalid("unterminated markup".to_owned()));
+    }
+    Ok(scanner)
+}
+
+fn hashes(source: &dyn ReadAt, limit: u64) -> Result<Found, ExtractError> {
     let mut archive = zip::ZipArchive::new(bounded::SourceReader::new(source))
         .map_err(|error| ExtractError::Invalid(format!("invalid Office ZIP: {error}")))?;
     let mut remaining = limit;
-    let mut hashes = Vec::new();
+    let mut found = Found::default();
     let mut buffer = vec![0u8; 64 * 1024];
     for index in 0..archive.len() {
-        let entry = archive
-            .by_index(index)
-            .map_err(|error| ExtractError::Invalid(format!("invalid Office ZIP entry: {error}")))?;
-        let name = entry.name().map_err(|error| {
-            ExtractError::Invalid(format!("invalid Office entry name: {error}"))
-        })?;
-        if !name.starts_with("xl/worksheets/") || !name.ends_with(".xml") {
+        let Some(name) = archive
+            .name_for_index(index)
+            .and_then(Result::ok)
+            .map(|name| name.to_string())
+        else {
+            continue;
+        };
+        found.binary |= is_binary_sheet(&name);
+        if !is_part(&name) {
             continue;
         }
-        let mut scanner = Scanner::new();
-        let mut reader = entry.take(remaining.saturating_add(1));
-        loop {
-            let count = reader.read(&mut buffer).map_err(|error| {
-                ExtractError::Invalid(format!("cannot read worksheet: {error}"))
-            })?;
-            if count == 0 {
-                break;
+        let result = archive
+            .by_index(index)
+            .map_err(|error| ExtractError::Invalid(format!("invalid Office ZIP entry: {error}")))
+            .and_then(|entry| scan_part(entry, &mut remaining, limit, &mut buffer));
+        match result {
+            Ok(scanner) => {
+                found.hashes.extend(scanner.hashes);
+                for error in scanner.skipped {
+                    found.skipped.push((name.clone(), error));
+                }
             }
-            if count as u64 > remaining {
-                return Err(bounded::exceeds("worksheet XML", limit));
-            }
-            remaining -= count as u64;
-            scanner.feed(&buffer[..count])?;
+            Err(error) => found.skipped.push((name, error)),
         }
-        if !matches!(scanner.state, State::Text) {
-            return Err(ExtractError::Invalid(
-                "invalid worksheet XML: unterminated markup".to_owned(),
-            ));
-        }
-        hashes.extend(scanner.hashes);
     }
-    Ok(hashes)
+    Ok(found)
 }
+
+const BINARY_WORKBOOK: &str = "binary workbooks (.xlsb) are not read; save the file as .xlsx, which keeps the protection password";
 
 impl Extractor for Office2016SheetprotectionExtractor {
     fn slug(&self) -> &'static str {
@@ -345,28 +461,56 @@ impl Extractor for Office2016SheetprotectionExtractor {
         if !archive
             .file_names()
             .filter_map(Result::ok)
-            .any(|name| name.starts_with("xl/worksheets/") && name.ends_with(".xml"))
+            .any(|name| is_part(&name))
         {
             return Probe::No;
         }
-        match hashes(source, WORKSHEET_SCAN_LIMIT) {
-            Ok(hashes) if !hashes.is_empty() => Probe::yes("Office worksheet SHA-512 protection"),
-            Ok(_) => Probe::No,
-            Err(error) if super::budget_exceeded(&error) => {
-                Probe::maybe("workbook too large to scan its worksheets while probing")
-            }
-            Err(_) => Probe::No,
+        let Ok(found) = hashes(source, WORKSHEET_SCAN_LIMIT) else {
+            return Probe::No;
+        };
+        if !found.hashes.is_empty() {
+            Probe::yes("Office worksheet SHA-512 protection")
+        } else if found
+            .skipped
+            .iter()
+            .any(|(_, error)| super::budget_exceeded(error))
+        {
+            Probe::maybe("workbook too large to scan its worksheets while probing")
+        } else if let Some((name, ExtractError::Unsupported(reason))) = found.skipped.first() {
+            Probe::unsupported(format!("the protection password in {name} {reason}"))
+        } else {
+            Probe::No
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let hashes = hashes(artifact.primary(), WORKSHEET_SCAN_LIMIT)?;
-        if hashes.is_empty() {
-            return Err(ExtractError::Unsupported(
-                "no SHA-512 sheet protection records found".to_owned(),
-            ));
+        let found = hashes(artifact.primary(), WORKSHEET_SCAN_LIMIT)?;
+        if found.hashes.is_empty() {
+            return Err(match found.skipped.into_iter().next() {
+                Some((name, ExtractError::Invalid(reason))) => {
+                    ExtractError::Invalid(format!("{name}: {reason}"))
+                }
+                Some((name, ExtractError::Unsupported(reason))) => {
+                    ExtractError::Unsupported(format!("the protection password in {name} {reason}"))
+                }
+                None if found.binary => ExtractError::Unsupported(BINARY_WORKBOOK.to_owned()),
+                None => ExtractError::Unsupported(
+                    "no SHA-512 sheet protection records found".to_owned(),
+                ),
+            });
         }
-        Ok(hashes
+        for (name, error) in found.skipped {
+            artifact.note_skipped(match error {
+                ExtractError::Unsupported(reason) => {
+                    format!("a protection password in {name}, which {reason}")
+                }
+                ExtractError::Invalid(reason) => {
+                    format!("a protection password in {name}: {reason}")
+                }
+            });
+        }
+        Ok(found
+            .hashes
             .into_iter()
             .map(|hash| Box::new(hash) as Box<dyn HashValue>)
             .collect())
@@ -426,13 +570,14 @@ mod tests {
 
     #[test]
     fn scanner_rejects_malformed_and_oversized_elements() {
-        assert!(scan("<sheetProtection hashValue=x>").is_err());
+        let mut scanner = Scanner::new();
+        scanner.feed(b"<sheetProtection hashValue=x>").unwrap();
+        assert!(scanner.hashes.is_empty());
+        assert_eq!(scanner.skipped, [invalid_element()]);
         let long = format!("<sheetProtection a=\"{}\"/>", "a".repeat(ELEMENT_LIMIT));
         assert_eq!(
             scan(&long).unwrap_err(),
-            ExtractError::Invalid(format!(
-                "worksheet sheetProtection element exceeds {ELEMENT_LIMIT} bytes"
-            ))
+            ExtractError::Invalid(format!("protection element exceeds {ELEMENT_LIMIT} bytes"))
         );
     }
 
@@ -444,16 +589,18 @@ mod tests {
         let data = workbook(&xml);
 
         let data = MemorySource::from(data);
-        assert_eq!(hashes(&data, xml.len() as u64).unwrap().len(), 1);
+        assert_eq!(hashes(&data, xml.len() as u64).unwrap().hashes.len(), 1);
+        let cut = hashes(&data, 1024).unwrap();
+        assert!(cut.hashes.is_empty());
         assert_eq!(
-            hashes(&data, 1024).unwrap_err(),
+            cut.skipped[0].1,
             ExtractError::Invalid("worksheet XML exceeds 1024 bytes".to_owned())
         );
     }
 
     #[test]
-    fn worksheet_scan_rejects_unterminated_markup() {
+    fn worksheet_scan_notes_unterminated_markup() {
         let data = MemorySource::from(workbook(b"<worksheet><!-- open"));
-        assert!(hashes(&data, 1024).is_err());
+        assert_eq!(hashes(&data, 1024).unwrap().skipped.len(), 1);
     }
 }
