@@ -698,8 +698,7 @@ version is zero, a minor release may change the CLI or a serialization.
   - LUKS volumes with a detached header need `--companion data=PATH`.
   - Bitwarden accounts with Argon2id, PuTTY keys whose
     comment is not UTF-8 and old KWallet files with the CBC cipher are refused.
-  - Java private keys of 128, 129 and 256 to 258 bytes and `.sparseimage` files
-    get the right known data.
+  - Java private keys of 128, 129 and 256 to 258 bytes get the right known data.
   - The `enckey.dat` and `keychain.dat` next to an ENCDataVault are attached.
   - `ansible-vault` lines are offered to each tool only within its limits.
 - Lines are offered only to the tools that load them: NetNTLM names and blobs,
