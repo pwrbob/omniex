@@ -69,7 +69,7 @@ fn pwsafe_extracts_both_serializations() {
 }
 
 #[test]
-fn pwsafe_is_ambiguous_without_type_and_cannot_share_one_format() {
+fn pwsafe_is_ambiguous_without_type_and_each_tool_reads_one_format() {
     let automatic = omniex()
         .arg("extract")
         .arg(fixture("sample.psafe3"))
@@ -81,7 +81,10 @@ fn pwsafe_is_ambiguous_without_type_and_cannot_share_one_format() {
     assert!(stderr.contains("pwsafe"), "{stderr}");
     assert!(stderr.contains("pwsafe-v3"), "{stderr}");
 
-    for format in ["hashcat", "john"] {
+    for (format, type_slug, other) in [
+        ("hashcat", "pwsafe-v3", "pwsafe"),
+        ("john", "pwsafe", "pwsafe-v3"),
+    ] {
         let all = omniex()
             .arg("extract")
             .arg("--all")
@@ -90,13 +93,15 @@ fn pwsafe_is_ambiguous_without_type_and_cannot_share_one_format() {
             .arg(fixture("sample.psafe3"))
             .output()
             .unwrap();
-        assert_eq!(all.status.code(), Some(1));
-        assert!(all.stdout.is_empty());
+        let stderr = String::from_utf8_lossy(&all.stderr);
+        assert!(all.status.success(), "{stderr}");
         assert!(
-            String::from_utf8_lossy(&all.stderr).contains("cannot render extracted"),
-            "{}",
-            String::from_utf8_lossy(&all.stderr)
+            stderr.contains(&format!("left out 1 `{other}` hash")),
+            "{stderr}"
         );
+        let output: serde_json::Value = serde_json::from_slice(&all.stdout).unwrap();
+        assert_eq!(output["results"].as_array().unwrap().len(), 1);
+        assert_eq!(output["results"][0]["type"], type_slug);
     }
 }
 
