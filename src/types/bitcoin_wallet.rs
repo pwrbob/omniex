@@ -2,11 +2,13 @@
 //! `$bitcoin$<master length>$<master>$<salt length>$<salt>$<rounds>$<ckey length>$<ckey>$<public key length>$<public key>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{
+    HashType, Mode, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions,
+};
 
 /// Bitcoin Core `wallet.dat` hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
-#[hash(name = "Bitcoin/Litecoin wallet.dat", slug = "bitcoin-wallet", hashcat = [11300], john = ["Bitcoin"])]
+#[hash(name = "Bitcoin/Litecoin wallet.dat", slug = "bitcoin-wallet", hashcat = [11300], john = ["Bitcoin"], modes_fn = bitcoin_wallet_modes)]
 pub struct BitcoinWallet {
     /// Encrypted master key
     #[field(role = ciphertext, encoding = hex)]
@@ -27,6 +29,18 @@ pub struct BitcoinWallet {
     /// Public key (may be empty)
     #[field(role = other, encoding = hex)]
     pub public_key: Vec<u8>,
+}
+
+/// Most digits hashcat reads of the round count.
+const HASHCAT_MAX_ROUNDS: u64 = 999_999;
+
+fn bitcoin_wallet_modes(value: &BitcoinWallet) -> Vec<Mode> {
+    let mut modes = Vec::new();
+    if (1..=HASHCAT_MAX_ROUNDS).contains(&value.rounds) {
+        modes.push(Mode::Hashcat(11300));
+    }
+    modes.push(Mode::John("Bitcoin"));
+    modes
 }
 
 impl Parse for BitcoinWallet {

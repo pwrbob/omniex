@@ -1,6 +1,6 @@
 //! Cardano legacy secret key (`secret.key`) extraction.
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe};
 use crate::types::CardanoByron;
 use crate::{HashType, HashValue};
 
@@ -8,6 +8,8 @@ pub struct CardanoByronExtractor;
 
 /// Secret key, public key and chain code: 64 + 32 + 32 bytes.
 const ESK_LEN: usize = 128;
+/// Deepest nesting read; a key file has less than ten levels.
+const MAX_DEPTH: usize = 64;
 
 enum Cbor {
     Bytes(Vec<u8>),
@@ -64,7 +66,13 @@ fn length(data: &[u8], additional: u8) -> Result<(usize, &[u8]), ExtractError> {
     Ok((value, rest))
 }
 
-fn value(data: &[u8]) -> Result<(Cbor, &[u8]), ExtractError> {
+fn value(data: &[u8], depth: usize) -> Result<(Cbor, &[u8]), ExtractError> {
+    if depth > MAX_DEPTH {
+        return Err(ExtractError::Invalid(
+            "Cardano CBOR is nested too deeply".to_owned(),
+        ));
+    }
+    let depth = depth + 1;
     let (&initial, rest) = data
         .split_first()
         .ok_or_else(|| ExtractError::Invalid("truncated Cardano CBOR".to_owned()))?;
@@ -87,7 +95,7 @@ fn value(data: &[u8]) -> Result<(Cbor, &[u8]), ExtractError> {
                 if rest.first() == Some(&0xff) {
                     return Ok((Cbor::Bytes(bytes), &rest[1..]));
                 }
-                let (item, next) = value(rest)?;
+                let (item, next) = value(rest, depth)?;
                 let Cbor::Bytes(chunk) = item else {
                     return Err(ExtractError::Invalid(
                         "invalid Cardano CBOR indefinite string".to_owned(),
@@ -111,7 +119,7 @@ fn value(data: &[u8]) -> Result<(Cbor, &[u8]), ExtractError> {
                 if rest.first() == Some(&0xff) {
                     return Ok((Cbor::Array(items), &rest[1..]));
                 }
-                let (item, next) = value(rest)?;
+                let (item, next) = value(rest, depth)?;
                 items.push(item);
                 rest = next;
             }
@@ -120,7 +128,7 @@ fn value(data: &[u8]) -> Result<(Cbor, &[u8]), ExtractError> {
             let (count, mut rest) = length(rest, additional)?;
             let mut items = Vec::with_capacity(count.min(64));
             for _ in 0..count {
-                let (item, next) = value(rest)?;
+                let (item, next) = value(rest, depth)?;
                 items.push(item);
                 rest = next;
             }
@@ -132,8 +140,8 @@ fn value(data: &[u8]) -> Result<(Cbor, &[u8]), ExtractError> {
                 if rest.first() == Some(&0xff) {
                     return Ok((Cbor::Other, &rest[1..]));
                 }
-                let (_, next) = value(rest)?;
-                let (_, next) = value(next)?;
+                let (_, next) = value(rest, depth)?;
+                let (_, next) = value(next, depth)?;
                 rest = next;
             }
         }
@@ -143,14 +151,14 @@ fn value(data: &[u8]) -> Result<(Cbor, &[u8]), ExtractError> {
                 .checked_mul(2)
                 .ok_or_else(|| ExtractError::Invalid("Cardano CBOR map is too large".to_owned()))?;
             for _ in 0..pairs {
-                let (_, next) = value(rest)?;
+                let (_, next) = value(rest, depth)?;
                 rest = next;
             }
             Ok((Cbor::Other, rest))
         }
         6 => {
             let (_, rest) = length(rest, additional)?;
-            value(rest)
+            value(rest, depth)
         }
         7 => {
             let (_, rest) = length(rest, additional)?;
@@ -160,11 +168,23 @@ fn value(data: &[u8]) -> Result<(Cbor, &[u8]), ExtractError> {
     }
 }
 
+/// Whether an array is an encrypted key: the key itself and the hash of its
+/// passphrase.
+fn encrypted_key(item: &Cbor) -> Option<&[u8]> {
+    match item {
+        Cbor::Array(key) => match key.first() {
+            Some(Cbor::Bytes(bytes)) => Some(bytes),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 fn parse(artifact: &Artifact) -> Result<Vec<CardanoByron>, ExtractError> {
     let data = artifact.primary().read_all().map_err(|error| {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
     })?;
-    let (root, rest) = value(&data)?;
+    let (root, rest) = value(&data, 0)?;
     if !rest.is_empty() {
         return Err(ExtractError::Invalid(
             "trailing Cardano CBOR data".to_owned(),
@@ -181,28 +201,35 @@ fn parse(artifact: &Artifact) -> Result<Vec<CardanoByron>, ExtractError> {
         ));
     }
     let mut hashes = Vec::new();
+    let mut left_out = LeftOut::default();
     for item in [&items[2], &items[3]] {
-        let Cbor::Array(keys) = item else {
+        let Cbor::Array(entries) = item else {
             continue;
         };
-        for key in keys {
-            let Cbor::Array(key) = key else {
-                continue;
-            };
-            let Some(Cbor::Bytes(esk)) = key.first() else {
-                continue;
-            };
-            if esk.len() != ESK_LEN {
-                return Err(ExtractError::Invalid(format!(
-                    "Cardano encrypted secret key is {} bytes, expected {ESK_LEN}",
-                    esk.len()
-                )));
-            }
-            hashes.push(CardanoByron {
-                encrypted_key: esk.to_vec(),
+        for entry in entries {
+            // A wallet set starts with its root key, and is not a key itself.
+            let key = encrypted_key(entry).or_else(|| match entry {
+                Cbor::Array(set) => set.first().and_then(encrypted_key),
+                _ => None,
             });
+            match key {
+                Some(key) if key.len() == ESK_LEN => {
+                    let hash = CardanoByron {
+                        encrypted_key: key.to_vec(),
+                    };
+                    if !hashes.contains(&hash) {
+                        hashes.push(hash);
+                    }
+                }
+                Some(key) => left_out.add(format!(
+                    "Cardano keys of {} bytes instead of {ESK_LEN}",
+                    key.len()
+                )),
+                None => left_out.add("Cardano entries without an encrypted key"),
+            }
         }
     }
+    left_out.report(artifact, !hashes.is_empty())?;
     if hashes.is_empty() {
         return Err(ExtractError::Unsupported(
             "no Cardano keys found".to_owned(),

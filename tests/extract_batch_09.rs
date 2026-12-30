@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use omniex::extract::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, ReadAt};
+use omniex::extract::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe};
 use omniex::{HashType, HashValue, RenderOptions, Tool};
 
 pub mod types {
@@ -13,16 +13,9 @@ pub mod format {
     pub use omniex::format::*;
 }
 
-#[path = "../src/extract/bitcoin_wallet.rs"]
-mod bitcoin_wallet;
-#[path = "../src/extract/bitcoin_wif.rs"]
-mod bitcoin_wif;
-#[path = "../src/extract/bitshares_wallet.rs"]
-mod bitshares_wallet;
-#[path = "../src/extract/multibit_wallet.rs"]
-mod multibit_wallet;
-#[path = "../src/extract/terra.rs"]
-mod terra;
+fn registered(slug: &str) -> &'static dyn Extractor {
+    omniex::extract::by_slug(slug).expect("registered extractor")
+}
 
 fn fixture(kind: &str, name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -52,7 +45,7 @@ fn rendered(result: Result<Extracted, ExtractError>) -> Vec<String> {
 
 #[test]
 fn terra_recognizes_and_extracts_its_wallet() {
-    let extractor = terra::TerraExtractor;
+    let extractor = registered("terra");
     assert_eq!(extractor.slug(), "terra");
     assert!(matches!(
         extractor.probe(&artifact("terra", "wallet.json")),
@@ -74,7 +67,7 @@ fn terra_recognizes_and_extracts_its_wallet() {
 
 #[test]
 fn terra_rejects_bad_ciphertext_and_short_messages() {
-    let extractor = terra::TerraExtractor;
+    let extractor = registered("terra");
     let bad = br#"{"name":"x","encrypted_key":"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeffAAAA"}"#;
     assert!(
         extractor
@@ -99,7 +92,7 @@ fn terra_rejects_bad_ciphertext_and_short_messages() {
 
 #[test]
 fn terra_rejects_a_multibyte_character_at_a_field_boundary() {
-    let extractor = terra::TerraExtractor;
+    let extractor = registered("terra");
     let text = "\u{20ac}".repeat(30);
     assert!(
         extractor
@@ -110,7 +103,7 @@ fn terra_rejects_a_multibyte_character_at_a_field_boundary() {
 
 #[test]
 fn multibit_wallet_recognizes_the_protobuf_wallet() {
-    let extractor = multibit_wallet::MultibitWalletExtractor;
+    let extractor = registered("multibit-wallet");
     assert_eq!(extractor.slug(), "multibit-wallet");
     assert!(matches!(
         extractor.probe(&artifact("multibit-wallet", "wallet.wallet")),
@@ -141,7 +134,7 @@ fn multibit_wallet_recognizes_the_protobuf_wallet() {
 
 #[test]
 fn bitcoin_wallet_recognizes_the_mkey_record() {
-    let extractor = bitcoin_wallet::BitcoinWalletExtractor;
+    let extractor = registered("bitcoin-wallet");
     assert_eq!(extractor.slug(), "bitcoin-wallet");
     assert!(matches!(
         extractor.probe(&artifact("bitcoin-wallet", "wallet.dat")),
@@ -169,7 +162,7 @@ fn bitcoin_wallet_recognizes_the_mkey_record() {
 
 #[test]
 fn bitcoin_sqlite_wallet_recognizes_the_mkey_row() {
-    let extractor = bitcoin_wallet::BitcoinWalletExtractor;
+    let extractor = registered("bitcoin-wallet");
     assert!(matches!(
         extractor.probe(&artifact("bitcoin-wallet", "wallet.sqlite")),
         Probe::Yes(reason) if reason.contains("mkey")
@@ -182,7 +175,7 @@ fn bitcoin_sqlite_wallet_recognizes_the_mkey_row() {
 
 #[test]
 fn bitcoin_wif_derives_the_matching_address() {
-    let extractor = bitcoin_wif::BitcoinWifExtractor;
+    let extractor = registered("bitcoin-wif");
     assert_eq!(extractor.slug(), "bitcoin-wif");
     assert!(matches!(
         extractor.probe(&artifact("bitcoin-wif", "key.txt")),
@@ -218,14 +211,14 @@ fn bitcoin_wif_derives_the_matching_address() {
 
 #[test]
 fn bitshares_wallet_extracts_leveldb_checksum_records() {
-    let extractor = bitshares_wallet::BitsharesWalletExtractor;
+    let extractor = registered("bitshares");
     assert_eq!(extractor.slug(), "bitshares");
     assert!(matches!(
-        extractor.probe(&artifact("bitshares", "wallet.ldb")),
+        extractor.probe(&artifact("bitshares", "wallet.log")),
         Probe::Yes(reason) if reason.contains("LevelDB")
     ));
     assert_eq!(
-        rendered(extractor.extract(&artifact("bitshares", "wallet.ldb"))),
+        rendered(extractor.extract(&artifact("bitshares", "wallet.log"))),
         vec![expected("bitshares", "leveldb.hash")]
     );
     assert_eq!(
@@ -243,10 +236,8 @@ fn bitshares_wallet_scans_every_checksum_record() {
     let first = "aa".repeat(64);
     let second = "bb".repeat(64);
     let data = format!("key-checksumXYZ{first} other records key-checksumXYZ{second}");
-    let values = rendered(
-        bitshares_wallet::BitsharesWalletExtractor
-            .extract(&Artifact::from_bytes("db", data.into_bytes())),
-    );
+    let values =
+        rendered(registered("bitshares").extract(&Artifact::from_bytes("db", data.into_bytes())));
     assert_eq!(values, vec![first, second]);
 }
 
@@ -257,7 +248,7 @@ fn bitshares_wallet_leaves_sqlite_wallets_to_the_payload_type() {
         std::fs::read(fixture("bitshares-v2", "wallet.sqlite")).unwrap(),
     );
     assert_eq!(
-        bitshares_wallet::BitsharesWalletExtractor.probe(&wallet),
+        registered("bitshares").probe(&wallet),
         Probe::No,
         "an encryption_key is not a SHA-512 digest"
     );
@@ -267,11 +258,11 @@ fn bitshares_wallet_leaves_sqlite_wallets_to_the_payload_type() {
 fn extractors_do_not_claim_unrelated_artifacts() {
     let plain = Artifact::from_bytes("plain", b"plain text with no wallet".to_vec());
     for extractor in [
-        &terra::TerraExtractor as &dyn Extractor,
-        &bitcoin_wif::BitcoinWifExtractor,
-        &bitcoin_wallet::BitcoinWalletExtractor,
-        &multibit_wallet::MultibitWalletExtractor,
-        &bitshares_wallet::BitsharesWalletExtractor,
+        registered("terra"),
+        registered("bitcoin-wif"),
+        registered("bitcoin-wallet"),
+        registered("multibit-wallet"),
+        registered("bitshares"),
     ] {
         assert_eq!(extractor.probe(&plain), Probe::No, "{}", extractor.slug());
     }
@@ -279,7 +270,7 @@ fn extractors_do_not_claim_unrelated_artifacts() {
 
 #[test]
 fn fixtures_render_for_both_tools_where_applicable() {
-    let wif = bitcoin_wif::BitcoinWifExtractor
+    let wif = registered("bitcoin-wif")
         .extract(&artifact("bitcoin-wif", "key.txt"))
         .unwrap();
     assert_eq!(
@@ -287,7 +278,7 @@ fn fixtures_render_for_both_tools_where_applicable() {
         expected("bitcoin-wif", "key.hash")
     );
 
-    for value in bitcoin_wallet::BitcoinWalletExtractor
+    for value in registered("bitcoin-wallet")
         .extract(&artifact("bitcoin-wallet", "wallet.dat"))
         .unwrap()
     {
@@ -744,7 +735,7 @@ fn network_extractors_claim_only_their_own_captures() {
 
 #[test]
 fn bitcoin_wallet_renders_john_placeholders_and_needs_the_bdb_magic() {
-    let extractor = bitcoin_wallet::BitcoinWalletExtractor;
+    let extractor = registered("bitcoin-wallet");
     let values = extractor
         .extract(&artifact("bitcoin-wallet", "wallet.dat"))
         .unwrap();

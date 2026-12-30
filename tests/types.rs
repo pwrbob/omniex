@@ -2343,7 +2343,10 @@ fn fernet_rejects_invalid_binary_structure() {
 #[test]
 fn additional_john_only_types_reject_invalid_input() {
     let cases = [
-        ("armory", "cGF5bG9hZA=="),
+        (
+            "armory",
+            "YXI6DKXVcrlt7I85ct/qzlUSXX1MCs+wbXVpJdtrw9RuXZpMowuOXmfqMiuFKj0/g/G2sQScLr6+dsiNrh/OOlsDzP4T60QAAIAAAgAAAIZidMeJWIXezaAL+WpoA5nbs9eGf5syXhOnHYF65Ftmo4p+jw==",
+        ),
         (
             "formspring",
             "2a4fa0bf8c6a01dd625d3141746451ba51e07f99dc9143f1e25a37f65cb02eb4$RA",

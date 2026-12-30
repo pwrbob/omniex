@@ -6,7 +6,9 @@
 
 use std::collections::HashSet;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt};
+use super::{
+    Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, budget_exceeded, leveldb,
+};
 use crate::types::Bitshares;
 use crate::{HashType, HashValue};
 
@@ -66,9 +68,15 @@ fn leveldb_values(chunk: &[u8], base: u64, found: &mut Vec<(u64, [u8; 64])>) {
     }
 }
 
-fn scan(source: &dyn ReadAt) -> Result<Vec<(u64, [u8; 64])>, ExtractError> {
+/// Members a master key record has besides its checksum.
+const RECORD: [&[u8]; 2] = [b"master_key_record_type", b"encrypted_key"];
+
+type Digests = Vec<(u64, [u8; 64])>;
+
+fn scan(source: &dyn ReadAt) -> Result<(Digests, bool), ExtractError> {
     let length = source.len();
     let mut found = Vec::new();
+    let mut record = false;
     let mut offset = 0;
     while offset < length {
         let mut buffer = vec![0; CHUNK];
@@ -80,6 +88,9 @@ fn scan(source: &dyn ReadAt) -> Result<Vec<(u64, [u8; 64])>, ExtractError> {
         }
         buffer.truncate(read);
         leveldb_values(&buffer, offset, &mut found);
+        record |= RECORD
+            .iter()
+            .any(|name| memchr::memmem::find(&buffer, name).is_some());
         if offset + read as u64 >= length {
             break;
         }
@@ -90,26 +101,30 @@ fn scan(source: &dyn ReadAt) -> Result<Vec<(u64, [u8; 64])>, ExtractError> {
     found.sort_by_key(|(offset, _)| *offset);
     let mut seen = HashSet::new();
     found.retain(|(_, digest)| seen.insert(*digest));
-    Ok(found)
+    Ok((found, record))
 }
 
-fn parse(artifact: &Artifact) -> Result<Vec<Bitshares>, ExtractError> {
+/// The digests, and whether one is in a wallet's master key record.
+fn parse(artifact: &Artifact) -> Result<(Vec<Bitshares>, bool), ExtractError> {
     let source = artifact.primary();
     if source.is_empty() {
         return Err(ExtractError::Invalid(
             "BitShares wallet is empty".to_owned(),
         ));
     }
-    let found = scan(source)?;
+    let (found, record) = scan(source)?;
     if found.is_empty() {
         return Err(ExtractError::Unsupported(
             "BitShares wallet has no checksum record".to_owned(),
         ));
     }
-    Ok(found
-        .into_iter()
-        .map(|(_, digest)| Bitshares { digest })
-        .collect())
+    Ok((
+        found
+            .into_iter()
+            .map(|(_, digest)| Bitshares { digest })
+            .collect(),
+        record,
+    ))
 }
 
 impl Extractor for BitsharesWalletExtractor {
@@ -119,13 +134,22 @@ impl Extractor for BitsharesWalletExtractor {
 
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parse(artifact) {
-            Ok(values) if !values.is_empty() => Probe::yes("BitShares LevelDB wallet"),
-            _ => Probe::No,
+            Ok((_, true)) => Probe::yes("BitShares LevelDB wallet"),
+            Ok((_, false)) => Probe::maybe(
+                "a SHA-512 `checksum`, but not in the master key record of a BitShares wallet",
+            ),
+            Err(error)
+                if budget_exceeded(&error) && leveldb::is_large_table(artifact.primary()) =>
+            {
+                Probe::maybe("a LevelDB table too large to check it whole")
+            }
+            Err(_) => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
         Ok(parse(artifact)?
+            .0
             .into_iter()
             .map(|value| Box::new(value) as Box<dyn HashValue>)
             .collect())

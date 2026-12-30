@@ -1,6 +1,10 @@
-//! Bitcoin Core `wallet.dat` Berkeley DB extraction.
+//! Bitcoin Core `wallet.dat` extraction from Berkeley DB and SQLite files.
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt};
+use std::collections::HashSet;
+
+use super::{
+    Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, ReadAt, budget_exceeded,
+};
 use crate::types::BitcoinWallet;
 use crate::{HashType, HashValue};
 
@@ -12,9 +16,27 @@ const P_LBTREE: u8 = 5;
 const B_KEYDATA: u8 = 1;
 const B_OVERFLOW: u8 = 3;
 
-fn u16_at(data: &[u8], offset: usize) -> Option<u16> {
-    let bytes = data.get(offset..offset + 2)?;
-    Some(u16::from_le_bytes([bytes[0], bytes[1]]))
+/// Byte order of a Berkeley DB file, which is that of the machine that wrote
+/// it. Bitcoin's own records inside are always little-endian.
+#[derive(Clone, Copy)]
+struct Order {
+    big: bool,
+}
+
+impl Order {
+    fn u16(self, data: &[u8], offset: usize) -> Option<u16> {
+        let bytes = data.get(offset..offset + 2)?.try_into().ok()?;
+        Some(if self.big {
+            u16::from_be_bytes(bytes)
+        } else {
+            u16::from_le_bytes(bytes)
+        })
+    }
+
+    fn u32(self, data: &[u8], offset: usize) -> Option<u32> {
+        let value = u32_at(data, offset)?;
+        Some(if self.big { value.swap_bytes() } else { value })
+    }
 }
 
 fn u16_be_at(data: &[u8], offset: usize) -> Option<u16> {
@@ -69,13 +91,13 @@ fn compact_bytes<'a>(data: &'a [u8], offset: &mut usize) -> Result<&'a [u8], Ext
     Ok(bytes)
 }
 
-fn item(page: &[u8], index: usize) -> Option<Result<Vec<u8>, ExtractError>> {
-    let offset = usize::from(u16_at(page, PAGE_HEADER + index * 2)?);
+fn item(page: &[u8], order: Order, index: usize) -> Option<Result<Vec<u8>, ExtractError>> {
+    let offset = usize::from(order.u16(page, PAGE_HEADER + index * 2)?);
     let entry = page.get(offset..)?;
     let kind = *entry.get(2)?;
     match kind & 0x7f {
         B_KEYDATA => {
-            let length = usize::from(u16_at(entry, 0)?);
+            let length = usize::from(order.u16(entry, 0)?);
             Some(
                 entry.get(3..3 + length).map(<[u8]>::to_vec).ok_or_else(|| {
                     ExtractError::Invalid("truncated Bitcoin wallet item".to_owned())
@@ -184,146 +206,157 @@ fn sqlite_row(page: &[u8], offset: usize) -> Option<(&[u8], &[u8])> {
     if header_size > payload.len() || header_size < header {
         return None;
     }
-    let mut serials = Vec::new();
-    while header < header_size {
-        serials.push(sqlite_varint(payload, &mut header)?);
+    let key = sqlite_varint(payload, &mut header)?;
+    let value = sqlite_varint(payload, &mut header)?;
+    if header > header_size {
+        return None;
     }
     let mut body = header_size;
-    let key = serials
-        .first()
-        .and_then(|serial| sqlite_value(payload, &mut body, *serial))?;
-    let value = serials
-        .get(1)
-        .and_then(|serial| sqlite_value(payload, &mut body, *serial))?;
+    let key = sqlite_value(payload, &mut body, key)?;
+    let value = sqlite_value(payload, &mut body, value)?;
     Some((key, value))
 }
 
-fn sqlite_wallets(
-    page_size: usize,
-    source: &dyn ReadAt,
-) -> Result<Vec<BitcoinWallet>, ExtractError> {
-    let pages = source.len() / page_size as u64;
-    let mut values = Vec::new();
-    for page in 0..pages {
-        let mut data = vec![0; page_size];
-        let offset = page * page_size as u64;
-        let read = source.read_at(offset, &mut data).map_err(|error| {
-            ExtractError::Invalid(format!("cannot read Bitcoin wallet: {error}"))
-        })?;
-        data.truncate(read);
-        if data.len() < 8 || data[0] != 0x0d {
-            continue;
-        }
-        let cells = usize::from(u16_be_at(&data, 3).unwrap_or(0));
-        if cells == 0 || cells > (page_size - 8) / 2 {
-            continue;
-        }
-        for index in 0..cells {
-            let Some(cell) = u16_be_at(&data, 8 + index * 2).map(usize::from) else {
-                continue;
-            };
-            let Some((key, value)) = sqlite_row(&data, cell) else {
-                continue;
-            };
-            let mut key_offset = 0;
-            let Ok(name) = compact_bytes(key, &mut key_offset) else {
-                continue;
-            };
-            if name != b"mkey" {
-                continue;
-            }
-            if let Ok(value) = parse_record(value) {
-                values.push(value);
-            }
-        }
-    }
-    if values.is_empty() {
-        return Err(ExtractError::Unsupported(
-            "Bitcoin wallet has no encrypted master key".to_owned(),
-        ));
-    }
-    Ok(values)
+/// Record names only Bitcoin Core wallets have, encrypted or not.
+const WALLET_RECORDS: [&[u8]; 6] = [
+    b"minversion",
+    b"bestblock_nomerkle",
+    b"orderposnext",
+    b"keymeta",
+    b"walletdescriptor",
+    b"mkey",
+];
+
+/// What a wallet file holds, as far as it was read.
+#[derive(Default)]
+struct Found {
+    values: Vec<BitcoinWallet>,
+    left_out: LeftOut,
+    /// Whether a record of a Bitcoin Core wallet was seen.
+    wallet: bool,
 }
 
-fn page_size(source: &dyn ReadAt) -> Result<usize, ExtractError> {
+impl Found {
+    fn record(&mut self, key: &[u8], value: Result<&[u8], ExtractError>) {
+        let Ok(name) = compact_bytes(key, &mut 0) else {
+            return;
+        };
+        self.wallet |= WALLET_RECORDS.contains(&name);
+        if name != b"mkey" {
+            return;
+        }
+        match value.and_then(parse_record) {
+            Ok(value) if !self.values.contains(&value) => self.values.push(value),
+            Ok(_) => {}
+            Err(error) => self.left_out.add(format!(
+                "Bitcoin master key records that cannot be used: {error}"
+            )),
+        }
+    }
+}
+
+/// Reads one page after the other until `found` has what the caller wants.
+fn pages(
+    source: &dyn ReadAt,
+    page_size: usize,
+    first_only: bool,
+    found: &mut Found,
+    read_page: fn(&[u8], Order, &mut Found),
+    order: Order,
+) -> Result<(), ExtractError> {
+    let mut data = vec![0; page_size];
+    for page in 0..source.len() / page_size as u64 {
+        source
+            .read_exact_at(page * page_size as u64, &mut data)
+            .map_err(|error| {
+                ExtractError::Invalid(format!("cannot read Bitcoin wallet: {error}"))
+            })?;
+        read_page(&data, order, found);
+        if first_only && !found.values.is_empty() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn sqlite_page(data: &[u8], _: Order, found: &mut Found) {
+    if data[0] != 0x0d {
+        return;
+    }
+    let cells = usize::from(u16_be_at(data, 3).unwrap_or(0));
+    if cells > (data.len() - 8) / 2 {
+        return;
+    }
+    let mut seen = HashSet::new();
+    for index in 0..cells {
+        let Some(cell) = u16_be_at(data, 8 + index * 2).map(usize::from) else {
+            continue;
+        };
+        if seen.insert(cell)
+            && let Some((key, value)) = sqlite_row(data, cell)
+        {
+            found.record(key, Ok(value));
+        }
+    }
+}
+
+fn btree_page(data: &[u8], order: Order, found: &mut Found) {
+    if data[25] != P_LBTREE {
+        return;
+    }
+    let entries = usize::from(order.u16(data, 20).unwrap_or(0));
+    if !entries.is_multiple_of(2) || entries > (data.len() - PAGE_HEADER) / 2 {
+        return;
+    }
+    for pair in 0..entries / 2 {
+        let (Some(Ok(key)), Some(value)) =
+            (item(data, order, pair * 2), item(data, order, pair * 2 + 1))
+        else {
+            continue;
+        };
+        found.record(
+            &key,
+            match &value {
+                Ok(value) => Ok(value),
+                Err(error) => Err(error.clone()),
+            },
+        );
+    }
+}
+
+fn btree_page_size(source: &dyn ReadAt) -> Result<(usize, Order), ExtractError> {
     let mut header = [0; PAGE_HEADER];
     source
         .read_exact_at(0, &mut header)
         .map_err(|_| ExtractError::Invalid("Bitcoin wallet is too short".to_owned()))?;
-    if u32_at(&header, 12) != Some(BTREE_MAGIC) {
-        return Err(ExtractError::Unsupported(
-            "not a Berkeley DB btree or SQLite wallet".to_owned(),
-        ));
-    }
-    let size = usize::try_from(
-        u32_at(&header, 20)
-            .ok_or_else(|| ExtractError::Invalid("Bitcoin wallet has no page size".to_owned()))?,
-    )
-    .map_err(|_| ExtractError::Invalid("Bitcoin wallet page size is invalid".to_owned()))?;
-    if !(512..=65536).contains(&size) || !size.is_power_of_two() {
-        return Err(ExtractError::Invalid(
-            "Bitcoin wallet page size is invalid".to_owned(),
-        ));
-    }
-    Ok(size)
+    let order = [false, true]
+        .map(|big| Order { big })
+        .into_iter()
+        .find(|order| order.u32(&header, 12) == Some(BTREE_MAGIC))
+        .ok_or_else(|| {
+            ExtractError::Unsupported("not a Berkeley DB btree or SQLite wallet".to_owned())
+        })?;
+    order
+        .u32(&header, 20)
+        .and_then(|size| usize::try_from(size).ok())
+        .filter(|size| (512..=65536).contains(size) && size.is_power_of_two())
+        .map(|size| (size, order))
+        .ok_or_else(|| ExtractError::Invalid("Bitcoin wallet page size is invalid".to_owned()))
 }
 
-fn parse(artifact: &Artifact) -> Result<Vec<BitcoinWallet>, ExtractError> {
-    let source = artifact.primary();
+fn scan(source: &dyn ReadAt, first_only: bool, found: &mut Found) -> Result<(), ExtractError> {
     if source.is_empty() {
         return Err(ExtractError::Invalid("Bitcoin wallet is empty".to_owned()));
     }
     if let Some(page_size) = sqlite_page_size(source)? {
-        return sqlite_wallets(page_size, source);
+        let order = Order { big: true };
+        return pages(source, page_size, first_only, found, sqlite_page, order);
     }
-    let page_size = page_size(source)?;
-    let pages = source.len() / page_size as u64;
-    let mut values = Vec::new();
-    let mut page = 1;
-    while page < pages {
-        let mut data = vec![0; page_size];
-        let offset = page * page_size as u64;
-        let read = source.read_at(offset, &mut data).map_err(|error| {
-            ExtractError::Invalid(format!("cannot read Bitcoin wallet: {error}"))
-        })?;
-        data.truncate(read);
-        page += 1;
-        if data.len() < PAGE_HEADER || data[25] != P_LBTREE {
-            continue;
-        }
-        let entries = usize::from(u16_at(&data, 20).unwrap_or(0));
-        if entries == 0 || entries % 2 != 0 || entries > (page_size - PAGE_HEADER) / 2 {
-            continue;
-        }
-        for pair in 0..entries / 2 {
-            let Some(key) = item(&data, pair * 2) else {
-                continue;
-            };
-            let key = match key {
-                Ok(key) => key,
-                Err(_) => continue,
-            };
-            let mut key_offset = 0;
-            let Ok(name) = compact_bytes(&key, &mut key_offset) else {
-                continue;
-            };
-            if name != b"mkey" {
-                continue;
-            }
-            let Some(value) = item(&data, pair * 2 + 1) else {
-                continue;
-            };
-            let value = value?;
-            values.push(parse_record(&value)?);
-        }
-    }
-    if values.is_empty() {
-        return Err(ExtractError::Unsupported(
-            "Bitcoin wallet has no encrypted master key".to_owned(),
-        ));
-    }
-    Ok(values)
+    let (page_size, order) = btree_page_size(source)?;
+    pages(source, page_size, first_only, found, btree_page, order)
 }
+
+const NOT_ENCRYPTED: &str = "Bitcoin wallet has no encrypted master key";
 
 impl Extractor for BitcoinWalletExtractor {
     fn slug(&self) -> &'static str {
@@ -331,14 +364,35 @@ impl Extractor for BitcoinWalletExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match parse(artifact) {
-            Ok(values) if !values.is_empty() => Probe::yes("Bitcoin Core wallet.dat mkey record"),
+        let mut found = Found::default();
+        let result = scan(artifact.primary(), true, &mut found);
+        if !found.values.is_empty() {
+            return Probe::yes("Bitcoin Core wallet.dat mkey record");
+        }
+        match result {
+            Err(error) if found.wallet && budget_exceeded(&error) => {
+                Probe::maybe("a Bitcoin Core wallet too large to look for its master key")
+            }
+            Ok(()) if found.wallet => Probe::unsupported(
+                found
+                    .left_out
+                    .report(artifact, false)
+                    .err()
+                    .map_or_else(|| NOT_ENCRYPTED.to_owned(), |error| error.to_string()),
+            ),
             _ => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(parse(artifact)?
+        let mut found = Found::default();
+        scan(artifact.primary(), false, &mut found)?;
+        found.left_out.report(artifact, !found.values.is_empty())?;
+        if found.values.is_empty() {
+            return Err(ExtractError::Unsupported(NOT_ENCRYPTED.to_owned()));
+        }
+        Ok(found
+            .values
             .into_iter()
             .map(|value| Box::new(value) as Box<dyn HashValue>)
             .collect())

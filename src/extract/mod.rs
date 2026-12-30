@@ -853,6 +853,7 @@ mod aix;
 mod ansible;
 mod apple_dmg_v2_3des;
 mod bisq;
+mod bitcoinj;
 mod bitshares_v2;
 mod bks;
 mod blockchain;

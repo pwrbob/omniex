@@ -474,6 +474,30 @@ version is zero, a minor release may change the CLI or a serialization.
   `aes256-ecb-nokdf`; the line does not state the key size.
 - LastPass vault extraction accepts an encrypted username of more than one AES
   block, which is any of 16 characters or more.
+- Wallet extraction reads every record of a file and reports the ones it
+  leaves out: a damaged or unsupported record no longer hides the good ones in
+  1Password, Cardano, Armory, Stellar, Tezos, Dogechain, Blockchain.com, Keplr
+  and Bitcoin Core files. Lists of Ethereum, Terra and MetaMask wallets give
+  all their hashes, and a byte order mark in front of JSON is skipped.
+- MetaMask vaults are found in the browser's LevelDB files and in copied text.
+  Electrum files of version 4.5 and later, old Blockchain.com wallets of any
+  length and wallets inside the service's own object, exported Terra keys,
+  longer Dogechain payloads, the Cardano root key and big-endian Bitcoin
+  wallets are read.
+- Bisq wallets are read as bitcoinj writes them; real ones were refused as
+  unencrypted. Armory hashes have the memory size John expects, and `armory`
+  holds each value in its own field and checks the checksum.
+- Files that only resemble a wallet are no longer recognized with certainty:
+  databases with an `encryption_key`, a SHA-512 `checksum`, keystores of other
+  chains than Ethereum, and Ethereum keystores as Keplr. `openssl-enc` answers
+  with certainty only when its options are given, so `--all` works for
+  MultiBit keys. Unencrypted Bitcoin, Electrum and MultiBit wallets are named.
+- Wallet hashes are offered only to modes that load and can crack them:
+  Ethereum (John reads scrypt and pre-sale wallets too), Blockchain.com,
+  Bitcoin wallets over 999,999 rounds, Electrum `yprv` keys, and WIF keys by
+  the kind of their public key.
+- Crafted CBOR, LevelDB, SQLite and Tezos files no longer crash omniex or keep
+  it busy, and files with many WIF keys are read quickly.
 
 ## [0.2.4] - 2026-12-14
 
