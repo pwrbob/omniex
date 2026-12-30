@@ -49,11 +49,9 @@ fn parse(artifact: &Artifact) -> Result<VmwareVmx, ExtractError> {
     let value = String::from_utf8_lossy(&percent_decode(value)).into_owned();
     let value = value.trim_end_matches(')');
 
-    let id = value
-        .split("phrase/")
-        .nth(1)
-        .and_then(|rest| rest.split('/').next())
-        .ok_or_else(|| ExtractError::Unsupported("missing VMX key id".to_owned()))?;
+    if !value.contains("phrase/") {
+        return Err(ExtractError::Unsupported("missing VMX key id".to_owned()));
+    }
     let field = |name: &str| -> Result<&str, ExtractError> {
         value
             .split(name)
@@ -94,11 +92,9 @@ fn parse(artifact: &Artifact) -> Result<VmwareVmx, ExtractError> {
             "unsupported VMX configuration hash".to_owned(),
         ));
     }
-    let _id = STANDARD
-        .decode(id)
-        .map_err(|_| ExtractError::Invalid("invalid VMX key id base64".to_owned()))?;
+    // VMware escapes the salt once more than the rest of the line.
     let salt = STANDARD
-        .decode(salt)
+        .decode(percent_decode(salt))
         .map_err(|_| ExtractError::Invalid("invalid VMX salt base64".to_owned()))?;
     let salt: [u8; 16] = salt
         .try_into()

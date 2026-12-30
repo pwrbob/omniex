@@ -1,32 +1,22 @@
 //! Extraction for FileVault 2, APFS, Samsung Android FDE, fscrypt, and VMware VMX.
 
-#[path = "../src/extract/android_fde_samsung.rs"]
-mod android_fde_samsung;
-#[path = "../src/extract/apfs.rs"]
-mod apfs;
-#[path = "../src/extract/filevault2.rs"]
-mod filevault2;
-#[path = "../src/extract/fscrypt.rs"]
-mod fscrypt;
-#[path = "../src/extract/vmware_vmx.rs"]
-mod vmware_vmx;
-
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
-use omniex::extract::{Artifact, Extractor, MemorySource, Probe, Selection, select};
+use omniex::extract::{Artifact, Extractor, MemorySource, Probe, Selection, by_slug, select};
 use omniex::{HashValue, Mode, RenderOptions, Tool};
 
-use android_fde_samsung::AndroidFdeSamsungExtractor;
-use apfs::ApfsExtractor;
-use filevault2::FileVault2Extractor;
-use fscrypt::FscryptExtractor;
-use vmware_vmx::VmwareVmxExtractor;
+type Registered = LazyLock<&'static dyn Extractor>;
 
-static FILEVAULT2: FileVault2Extractor = FileVault2Extractor;
-static APFS: ApfsExtractor = ApfsExtractor;
-static SAMSUNG: AndroidFdeSamsungExtractor = AndroidFdeSamsungExtractor;
-static FSCRYPT: FscryptExtractor = FscryptExtractor;
-static VMWARE: VmwareVmxExtractor = VmwareVmxExtractor;
+fn registered(slug: &str) -> &'static dyn Extractor {
+    by_slug(slug).expect("registered extractor")
+}
+
+static FILEVAULT2: Registered = LazyLock::new(|| registered("filevault2"));
+static APFS: Registered = LazyLock::new(|| registered("apfs"));
+static SAMSUNG: Registered = LazyLock::new(|| registered("android-fde-samsung"));
+static FSCRYPT: Registered = LazyLock::new(|| registered("fscrypt"));
+static VMWARE: Registered = LazyLock::new(|| registered("vmware-vmx"));
 
 fn fixture(slug: &str, name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -175,8 +165,8 @@ fn apfs_rejects_a_keybag_block_that_overflows_the_offset() {
     let mut data = std::fs::read(fixture("apfs", "sample.img")).unwrap();
     let start = data
         .windows(4)
-        .position(|window| window == b"NXSB")
-        .expect("container superblock")
+        .rposition(|window| window == b"NXSB")
+        .expect("checkpoint superblock")
         - 0x20;
     let locker = start + 0x20 + 0x4f0;
     data[locker..locker + 8].copy_from_slice(&(u64::MAX / 2).to_le_bytes());
@@ -247,7 +237,7 @@ fn fscrypt_probes_as_a_candidate_and_extracts_the_protector() {
         Probe::Maybe(reason) if reason == "fscrypt ProtectorData protobuf"
     ));
     assert!(matches!(
-        select(&[&FSCRYPT], &data),
+        select(&[*FSCRYPT], &data),
         Selection::Unconfirmed(candidates) if candidates.len() == 1
     ));
     let hashes = FSCRYPT.extract(&data).expect("extract fscrypt protector");
@@ -313,7 +303,7 @@ fn vmware_rejects_unsupported_key_safe_parameters() {
     let text = std::fs::read_to_string(fixture("vmware-vmx", "sample.vmx")).unwrap();
     let unsupported = bytes(
         "unsupported.vmx",
-        text.replace("cipher=AES-256", "cipher=AES-128")
+        text.replace("cipher%3dAES%2d256", "cipher%3dAES%2d128")
             .into_bytes(),
     );
     assert_eq!(VMWARE.probe(&unsupported), Probe::No);
@@ -334,29 +324,29 @@ fn vmware_rejects_a_multibyte_character_after_a_percent_escape() {
 fn probes_distinguish_the_disk_formats() {
     assert!(matches!(
         select(
-            &[&FILEVAULT2, &APFS, &SAMSUNG, &VMWARE],
+            &[*FILEVAULT2, *APFS, *SAMSUNG, *VMWARE],
             &artifact("filevault2", "sample.img")
         ),
         Selection::Unique(extractor) if extractor.slug() == "filevault2"
     ));
     assert!(matches!(
-        select(&[&FILEVAULT2, &APFS], &artifact("apfs", "sample.img")),
+        select(&[*FILEVAULT2, *APFS], &artifact("apfs", "sample.img")),
         Selection::Unique(extractor) if extractor.slug() == "apfs"
     ));
     assert!(matches!(
         select(
-            &[&FILEVAULT2, &APFS, &SAMSUNG],
+            &[*FILEVAULT2, *APFS, *SAMSUNG],
             &artifact("android-fde-samsung", "sample.img")
         ),
         Selection::Unique(extractor) if extractor.slug() == "android-fde-samsung"
     ));
     assert!(matches!(
-        select(&[&VMWARE], &artifact("vmware-vmx", "sample.vmx")),
+        select(&[*VMWARE], &artifact("vmware-vmx", "sample.vmx")),
         Selection::Unique(extractor) if extractor.slug() == "vmware-vmx"
     ));
     assert!(matches!(
         select(
-            &[&FILEVAULT2, &APFS, &SAMSUNG, &FSCRYPT, &VMWARE],
+            &[*FILEVAULT2, *APFS, *SAMSUNG, *FSCRYPT, *VMWARE],
             &bytes("empty", Vec::new())
         ),
         Selection::None

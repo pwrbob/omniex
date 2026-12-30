@@ -148,7 +148,7 @@ fn gpt_partition_offsets(source: &dyn ReadAt) -> Vec<u64> {
     offsets
 }
 
-fn partition_offsets(source: &dyn ReadAt) -> Vec<u64> {
+pub(super) fn partition_offsets(source: &dyn ReadAt) -> Vec<u64> {
     let mut mbr = [0u8; 512];
     if source.read_exact_at(0, &mut mbr).is_err() || mbr[510..512] != [0x55, 0xaa] {
         return Vec::new();

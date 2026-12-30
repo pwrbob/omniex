@@ -23,6 +23,17 @@ fn omniex() -> Command {
     command
 }
 
+fn rendered(hashes: &[Box<dyn omniex::HashValue>], tool: Tool) -> String {
+    let options = RenderOptions {
+        tool,
+        ..RenderOptions::default()
+    };
+    hashes
+        .iter()
+        .map(|hash| format!("{}\n", hash.render(&options).unwrap()))
+        .collect()
+}
+
 #[test]
 fn vmx_probe_requires_a_supported_key_safe() {
     let extractor = extract::by_slug("vmware-vmx").expect("VMX extractor");
@@ -90,15 +101,8 @@ fn vdi_extracts_the_john_serialization() {
         .extract(&artifact("virtualbox", "sample.vbox"))
         .expect("extract");
     assert_eq!(
-        hashes[0]
-            .render(&RenderOptions {
-                tool: Tool::John,
-                ..RenderOptions::default()
-            })
-            .unwrap(),
-        std::fs::read_to_string(fixture("virtualbox", "sample.hash"))
-            .unwrap()
-            .trim_end()
+        rendered(&hashes, Tool::John),
+        std::fs::read_to_string(fixture("virtualbox", "sample.hash")).unwrap()
     );
     assert!(hashes[0].modes().contains(&Mode::John("vdi")));
 }
@@ -110,10 +114,8 @@ fn virtualbox_extracts_the_hashcat_serialization() {
         .extract(&artifact("virtualbox", "sample.vbox"))
         .expect("extract");
     assert_eq!(
-        hashes[0].render(&RenderOptions::default()).unwrap(),
-        std::fs::read_to_string(fixture("virtualbox", "sample.hashcat"))
-            .unwrap()
-            .trim_end()
+        rendered(&hashes, Tool::Hashcat),
+        std::fs::read_to_string(fixture("virtualbox", "sample.hashcat")).unwrap()
     );
     assert!(hashes[0].modes().contains(&Mode::Hashcat(27600)));
 }
