@@ -1,6 +1,11 @@
 //! RAR5 archive header and file encryption extraction.
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, bounded};
+use sha2::{Digest, Sha256};
+
+use super::{
+    Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, ReadAt, bounded, budget_exceeded,
+    read_failed,
+};
 use crate::types::Rar5;
 use crate::{HashType, HashValue};
 
@@ -26,6 +31,7 @@ const FHEXTRA_CRYPT_PSWCHECK: u64 = 0x01;
 const SIZE_SALT: usize = 16;
 const SIZE_IV: usize = 16;
 const SIZE_PSWCHECK: usize = 8;
+const SIZE_CHECKSUM: usize = 4;
 
 struct Cursor<'a> {
     data: &'a [u8],
@@ -93,46 +99,38 @@ impl<'a> Cursor<'a> {
     }
 }
 
+/// Reads an encryption record. The inner error is why no line can be written.
 fn crypt_record(
     cursor: &mut Cursor<'_>,
     has_iv: bool,
-    has_checksum: bool,
-) -> Result<Option<Rar5>, ExtractError> {
-    let version = cursor.vint()?;
-    if version != 0 {
-        return Err(ExtractError::Unsupported(format!(
-            "unsupported RAR5 encryption version {version}"
-        )));
+) -> Result<Result<Rar5, &'static str>, ExtractError> {
+    if cursor.vint()? != 0 {
+        return Ok(Err("RAR5 records with an unknown encryption version"));
     }
     let flags = cursor.vint()?;
     let iterations = cursor.byte()?;
     if iterations > 24 {
-        return Err(ExtractError::Unsupported(format!(
-            "unsupported RAR5 iteration exponent {iterations}"
-        )));
+        return Ok(Err("RAR5 records with more iterations than RAR allows"));
     }
-    let salt: [u8; SIZE_SALT] = cursor
-        .bytes(SIZE_SALT)?
-        .try_into()
-        .expect("sixteen-byte salt");
-    if flags & FHEXTRA_CRYPT_PSWCHECK == 0 {
-        return Err(ExtractError::Unsupported(
-            "RAR5 encryption without a password check is not supported".to_owned(),
-        ));
-    }
+    let salt = cursor.bytes(SIZE_SALT)?.try_into().expect("salt size");
     let iv = if has_iv {
-        cursor.bytes(SIZE_IV)?.try_into().expect("sixteen-byte IV")
+        cursor.bytes(SIZE_IV)?.try_into().expect("IV size")
     } else {
         [0; SIZE_IV]
     };
+    if flags & FHEXTRA_CRYPT_PSWCHECK == 0 {
+        return Ok(Err("RAR5 records without a password check value"));
+    }
     let password_check: [u8; SIZE_PSWCHECK] = cursor
         .bytes(SIZE_PSWCHECK)?
         .try_into()
-        .expect("eight-byte password check");
-    if has_checksum {
-        cursor.uint32()?;
+        .expect("password check size");
+    // Old versions of RAR wrote zeros into service records.
+    let checksum = cursor.bytes(SIZE_CHECKSUM)?;
+    if Sha256::digest(password_check)[..SIZE_CHECKSUM] != *checksum {
+        return Ok(Err("RAR5 records with a damaged password check value"));
     }
-    Ok(Some(Rar5 {
+    Ok(Ok(Rar5 {
         salt,
         iterations,
         iv,
@@ -140,7 +138,7 @@ fn crypt_record(
     }))
 }
 
-fn extra_record(extra: &[u8]) -> Result<Option<Rar5>, ExtractError> {
+fn extra_record(extra: &[u8]) -> Result<Option<Result<Rar5, &'static str>>, ExtractError> {
     let mut cursor = Cursor::new(extra);
     while cursor.remaining() > 0 {
         let field_size = cursor.vint()?;
@@ -158,8 +156,7 @@ fn extra_record(extra: &[u8]) -> Result<Option<Rar5>, ExtractError> {
         let payload = cursor.bytes(payload_len)?;
         if field_type == FHEXTRA_CRYPT {
             let mut field = Cursor::new(payload);
-            let hash = crypt_record(&mut field, true, false)?;
-            return Ok(hash);
+            return crypt_record(&mut field, true).map(Some);
         }
     }
     Ok(None)
@@ -174,24 +171,31 @@ const MAX_HEADER: u64 = 2 * 1024 * 1024;
 fn read(source: &dyn ReadAt, offset: usize, len: usize) -> Result<Vec<u8>, ExtractError> {
     source
         .read_vec(offset as u64, len as u64)
-        .map_err(|_| ExtractError::Invalid("truncated RAR5 header".to_owned()))
+        .map_err(|error| read_failed(&error, "truncated RAR5 header"))
 }
 
 /// Reads every archive whose signature lies in the first `window` bytes. A
 /// self-extracting stub can hold the signature in its own code, so one that no
 /// archive follows is passed over.
-fn hashes(source: &dyn ReadAt, window: u64) -> Result<Vec<Rar5>, ExtractError> {
+fn hashes(
+    source: &dyn ReadAt,
+    window: u64,
+    first_only: bool,
+) -> Result<(Vec<Rar5>, LeftOut), ExtractError> {
     let search = bounded::Prefix::new(source, window.saturating_add(SIGNATURE.len() as u64));
     let mut hashes = Vec::new();
+    let mut left_out = LeftOut::default();
     let mut failure = None;
     let mut position = 0;
     let mut archives = 0;
     while let Some(signature) = bounded::find_next(&search, position, SIGNATURE, "RAR5 archive")? {
         position = signature + 1;
-        match archive_hashes(source, signature) {
-            Ok((found, end)) => {
-                hashes.extend(found);
+        match archive_hashes(source, signature, first_only, &mut hashes, &mut left_out) {
+            Ok(end) => {
                 archives += 1;
+                if first_only && !hashes.is_empty() {
+                    break;
+                }
                 position = position.max(end);
             }
             Err(error) => {
@@ -204,19 +208,24 @@ fn hashes(source: &dyn ReadAt, window: u64) -> Result<Vec<Rar5>, ExtractError> {
         None if archives == 0 => Err(ExtractError::Unsupported(
             "no RAR5 signature found".to_owned(),
         )),
-        _ => Ok(hashes),
+        _ => Ok((hashes, left_out)),
     }
 }
 
 /// Walks the block headers after a signature, reading each header on its own
 /// so file data is skipped rather than read. Returns where the walk ended too.
-fn archive_hashes(source: &dyn ReadAt, signature: u64) -> Result<(Vec<Rar5>, u64), ExtractError> {
+fn archive_hashes(
+    source: &dyn ReadAt,
+    signature: u64,
+    first_only: bool,
+    hashes: &mut Vec<Rar5>,
+    left_out: &mut LeftOut,
+) -> Result<u64, ExtractError> {
     let len = usize::try_from(source.len())
         .map_err(|_| ExtractError::Unsupported("RAR5 archive is too large".to_owned()))?;
     let mut position =
         usize::try_from(signature).expect("signature within the file") + SIGNATURE.len();
-    let mut hashes = Vec::new();
-    let mut header_crypt: Option<Rar5> = None;
+    let mut header_crypt = None;
 
     while position < len {
         let block_start = position;
@@ -246,9 +255,10 @@ fn archive_hashes(source: &dyn ReadAt, signature: u64) -> Result<(Vec<Rar5>, u64
             break;
         }
         match header_type {
-            HEAD_CRYPT => {
-                header_crypt = crypt_record(&mut cursor, false, true)?;
-            }
+            HEAD_CRYPT => match crypt_record(&mut cursor, false)? {
+                Ok(hash) => header_crypt = Some(hash),
+                Err(reason) => left_out.add(reason),
+            },
             HEAD_MAIN => {
                 let _archive_flags = cursor.vint()?;
             }
@@ -273,8 +283,15 @@ fn archive_hashes(source: &dyn ReadAt, signature: u64) -> Result<(Vec<Rar5>, u64
                         ExtractError::Invalid("RAR5 extra area is too large".to_owned())
                     })?;
                     let extra = cursor.bytes(extra_len)?;
-                    if let Some(hash) = extra_record(extra)? {
-                        hashes.push(hash);
+                    match extra_record(extra)? {
+                        Some(Ok(hash)) => {
+                            hashes.push(hash);
+                            if first_only {
+                                break;
+                            }
+                        }
+                        Some(Err(reason)) => left_out.add(reason),
+                        None => {}
                     }
                 }
             }
@@ -300,7 +317,7 @@ fn archive_hashes(source: &dyn ReadAt, signature: u64) -> Result<(Vec<Rar5>, u64
         }
         position = next;
     }
-    Ok((hashes, position as u64))
+    Ok(position as u64)
 }
 
 fn header_start_next(
@@ -327,14 +344,20 @@ impl Extractor for Rar5Extractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match hashes(artifact.primary(), PROBE_WINDOW) {
-            Ok(hashes) if !hashes.is_empty() => Probe::yes("RAR5 encrypted header or file"),
-            _ => Probe::No,
+        match hashes(artifact.primary(), PROBE_WINDOW, true) {
+            Ok((hashes, _)) if !hashes.is_empty() => Probe::yes("RAR5 encrypted header or file"),
+            Err(error) if budget_exceeded(&error) => Probe::maybe(error.to_string()),
+            Ok((_, left_out)) => match left_out.report(artifact, false) {
+                Err(reason) => Probe::unsupported(reason.to_string()),
+                Ok(()) => Probe::No,
+            },
+            Err(_) => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let hashes = hashes(artifact.primary(), u64::MAX)?;
+        let (hashes, left_out) = hashes(artifact.primary(), u64::MAX, false)?;
+        left_out.report(artifact, !hashes.is_empty())?;
         if hashes.is_empty() {
             return Err(ExtractError::Unsupported(
                 "no encrypted RAR5 records found".to_owned(),

@@ -93,7 +93,9 @@ fn central_entries(source: &dyn ReadAt) -> Result<Option<Vec<Entry>>, ExtractErr
         let comment_len = u64::from(LittleEndian::read_u16(&header[32..34]));
         let mut disk = LittleEndian::read_u16(&header[34..36]);
         let mut offset = u64::from(LittleEndian::read_u32(&header[42..46]));
-        let extra = at(source, position + 46 + name_len, extra_len).map_err(io)?;
+        let Ok(extra) = at(source, position + 46 + name_len, extra_len) else {
+            break;
+        };
         position += 46 + name_len + extra_len + comment_len;
         if flags & FLAG_ENCRYPTED == 0 || method != AES_METHOD {
             continue;

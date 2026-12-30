@@ -2,7 +2,10 @@
 
 use lzma_rs::decompress::raw::LzmaProperties;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, bounded};
+use super::{
+    Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, bounded, budget_exceeded,
+    read_failed,
+};
 use crate::types::{SEVENZIP_TRUNCATED, SevenZip};
 use crate::{HashType, HashValue};
 
@@ -47,7 +50,7 @@ fn read(
 ) -> Result<Vec<u8>, ExtractError> {
     source
         .read_vec(offset as u64, len as u64)
-        .map_err(|_| ExtractError::Invalid(format!("truncated 7-Zip {what}")))
+        .map_err(|error| read_failed(&error, &format!("truncated 7-Zip {what}")))
 }
 
 struct Cursor<'a> {
@@ -1035,6 +1038,7 @@ impl Extractor for SevenZipExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match hashes(artifact.primary(), PROBE_WINDOW, false) {
             Ok((hashes, _)) if !hashes.is_empty() => Probe::yes("7-Zip AES coder"),
+            Err(error) if budget_exceeded(&error) => Probe::maybe(error.to_string()),
             _ => Probe::No,
         }
     }

@@ -347,3 +347,227 @@ fn an_oversized_winzip_entry_does_not_hide_others() {
     assert_eq!(skipped.len(), 1, "{skipped:?}");
     assert!(skipped[0].contains("67108864-byte limit"), "{skipped:?}");
 }
+
+fn crc32(data: &[u8]) -> u32 {
+    !data.iter().fold(!0, |crc, byte| {
+        (0..8).fold(crc ^ u32::from(*byte), |crc, _| {
+            (crc >> 1) ^ (0xedb8_8320 * (crc & 1))
+        })
+    })
+}
+
+fn vint(mut value: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    while value > 0x7f {
+        out.push(value as u8 | 0x80);
+        value >>= 7;
+    }
+    out.push(value as u8);
+    out
+}
+
+/// A RAR5 file block without data, whose extra area holds an encryption
+/// record with the given check value and flags.
+fn rar5_file(index: usize, flags: u8, check: [u8; 8], checksum: [u8; 4]) -> Vec<u8> {
+    let mut record = vec![1, 0, flags, 15];
+    record.extend([index as u8; 16]);
+    record.extend([7; 16]);
+    if flags & 1 != 0 {
+        record.extend(check);
+        record.extend(checksum);
+    }
+    let extra = [vint(record.len()), record].concat();
+    let name = format!("directory/file-{index:06}.bin").repeat(4);
+    let mut header = vec![2, 1];
+    header.extend(vint(extra.len()));
+    header.extend([0, 0, 0, 0, 0]);
+    header.extend(vint(name.len()));
+    header.extend(name.bytes());
+    header.extend(extra);
+    let sized = [vint(header.len()), header].concat();
+    [crc32(&sized).to_le_bytes().to_vec(), sized].concat()
+}
+
+/// The first four bytes of the SHA-256 of eight times `0x11`.
+const CHECK: ([u8; 8], [u8; 4]) = ([0x11; 8], [0xe6, 0xf4, 0x8a, 0x00]);
+
+fn rar5(files: &[Vec<u8>]) -> Vec<u8> {
+    let main = [3, 1, 0, 0];
+    let mut data = b"Rar!\x1a\x07\x01\x00".to_vec();
+    data.extend(crc32(&main).to_le_bytes());
+    data.extend(main);
+    data.extend(files.concat());
+    data
+}
+
+#[test]
+fn archives_with_very_many_files_are_detected() {
+    let files: Vec<_> = (0..20_000)
+        .map(|index| rar5_file(index, 1, CHECK.0, CHECK.1))
+        .collect();
+    let data = rar5(&files);
+    assert!(data.len() > 3 << 20);
+    assert_eq!(
+        detected(&Artifact::from_bytes("many.rar", data)),
+        Some("rar5")
+    );
+
+    let file = fixture("rar3p", "archive.rar")[20..].to_vec();
+    let end = file.len() - 7;
+    let mut data = fixture("rar3p", "archive.rar")[..20].to_vec();
+    data.extend(file[..end].repeat(40_000));
+    assert!(data.len() > 3 << 20);
+    assert_eq!(
+        detected(&Artifact::from_bytes("many.rar", data)),
+        Some("rar3p")
+    );
+}
+
+#[test]
+fn a_rar5_record_that_cannot_be_tested_does_not_hide_others() {
+    let good = rar5_file(1, 1, CHECK.0, CHECK.1);
+    for (other, reason) in [
+        (
+            rar5_file(2, 0, CHECK.0, CHECK.1),
+            "without a password check",
+        ),
+        (rar5_file(2, 1, [0; 8], [0; 4]), "damaged password check"),
+    ] {
+        let artifact = Artifact::from_bytes("a.rar", rar5(&[other.clone(), good.clone()]));
+        assert_eq!(john("rar5", &artifact).unwrap().len(), 1);
+        assert!(artifact.take_skipped()[0].contains(reason));
+        let only = Artifact::from_bytes("a.rar", rar5(&[other]));
+        assert!(
+            john("rar5", &only)
+                .unwrap_err()
+                .to_string()
+                .contains(reason)
+        );
+        assert!(matches!(
+            extract::by_slug("rar5").unwrap().probe(&only),
+            Probe::Unsupported(_)
+        ));
+    }
+}
+
+/// The RAR3 fixture with other flags and unpacked size in its file header.
+fn rar3(flags: u16, unpacked: u32) -> Vec<u8> {
+    let mut data = fixture("rar3p", "archive.rar");
+    data[20 + 3..20 + 5].copy_from_slice(&flags.to_le_bytes());
+    data[20 + 11..20 + 15].copy_from_slice(&unpacked.to_le_bytes());
+    data
+}
+
+#[test]
+fn a_rar3_archive_that_cannot_be_read_does_not_hide_others() {
+    let good = rar3(0x8404, 20);
+    let marker = good[..7].to_vec();
+    let header_encrypted = fixture("rar3hp", "archive.rar");
+    for other in [
+        marker,
+        header_encrypted,
+        rar3(0x8406, 20),
+        rar3(0x8414, 20),
+        rar3(0x8004, 20),
+        rar3(0x8404, 0),
+    ] {
+        let expected = john("rar3p", &Artifact::from_bytes("a.rar", good.clone())).unwrap();
+        for data in [
+            [other.clone(), good.clone()].concat(),
+            [good.clone(), other.clone()].concat(),
+        ] {
+            let artifact = Artifact::from_bytes("a.rar", data);
+            assert_eq!(john("rar3p", &artifact).unwrap(), expected, "{other:02x?}");
+            assert_eq!(artifact.take_skipped().len(), 1, "{other:02x?}");
+        }
+    }
+    for (flags, unpacked, reason) in [
+        (0x8405, 20, "split over several volumes"),
+        (0x8404, 0, "are empty"),
+    ] {
+        let artifact = Artifact::from_bytes("a.rar", rar3(flags, unpacked));
+        let error = john("rar3p", &artifact).unwrap_err().to_string();
+        assert!(error.contains(reason), "{error}");
+    }
+}
+
+#[test]
+fn rar3_markers_in_a_row_are_walked_once() {
+    let archive = rar3(0x8404, 20);
+    let mut data = archive[..20].repeat(4000);
+    data.extend(&archive[20..]);
+    let artifact = Artifact::from_bytes("markers.rar", data);
+    assert_eq!(john("rar3p", &artifact).unwrap().len(), 1);
+}
+
+#[test]
+fn the_end_of_a_header_encrypted_rar3_archive_must_be_known() {
+    let archive = fixture("rar3hp", "archive.rar");
+    let error = |data: Vec<u8>| {
+        john("rar3hp", &Artifact::from_bytes("a.rar", data))
+            .unwrap_err()
+            .to_string()
+    };
+    let mut volume = archive.clone();
+    volume[7 + 3] |= 1;
+    assert!(error(volume).contains("volume"));
+    assert!(error([archive.clone(), b"\r\n".to_vec()].concat()).contains("incomplete"));
+    assert!(error(archive[..archive.len() - 5].to_vec()).contains("incomplete"));
+
+    // A signed self-extractor: PE32+ with a certificate table at the end.
+    let mut signed = vec![0; 512];
+    signed[..2].copy_from_slice(b"MZ");
+    signed[0x3c] = 0x80;
+    signed[0x80..0x84].copy_from_slice(b"PE\0\0");
+    signed[0x98..0x9a].copy_from_slice(&[0x0b, 0x02]);
+    signed.extend(&archive);
+    let padded = signed.len().next_multiple_of(8);
+    signed.resize(padded, 0);
+    let entry = 0x98 + 112 + 32;
+    signed[entry..entry + 4].copy_from_slice(&u32::try_from(padded).unwrap().to_le_bytes());
+    signed.extend([0xcc; 100]);
+    assert_eq!(
+        john("rar3hp", &Artifact::from_bytes("setup.exe", signed)),
+        john("rar3hp", &Artifact::from_bytes("a.rar", archive))
+    );
+}
+
+#[test]
+fn a_damaged_winzip_entry_does_not_hide_others() {
+    let original = fixture("winzip", "aes.zip");
+    let expected = john("winzip", &Artifact::from_bytes("a", original.clone())).unwrap();
+    let central = original
+        .windows(4)
+        .position(|window| window == b"PK\x01\x02")
+        .unwrap();
+    let entry = &original[..central];
+
+    // Without a directory: a good entry and one cut inside its data, as in a
+    // download that broke off, or one whose data is too short.
+    let cut = [entry, &entry[..entry.len() - 5]].concat();
+    let artifact = Artifact::from_bytes("cut.zip", cut);
+    assert_eq!(john("winzip", &artifact).unwrap(), expected);
+    assert!(artifact.take_skipped()[0].contains("damaged"));
+
+    // With one: the local header of the first of two entries is gone.
+    let mut data = [entry, entry].concat();
+    data[..4].fill(0);
+    let end = original
+        .windows(4)
+        .rposition(|window| window == b"PK\x05\x06")
+        .unwrap();
+    let directory = &original[central..end];
+    let mut second = directory.to_vec();
+    second[42..46].copy_from_slice(&u32::try_from(central).unwrap().to_le_bytes());
+    let start = u32::try_from(data.len()).unwrap();
+    data.extend(directory);
+    data.extend(&second);
+    let mut trailer = original[end..].to_vec();
+    trailer[8..12].copy_from_slice(&[2, 0, 2, 0]);
+    trailer[12..16].copy_from_slice(&u32::try_from(2 * directory.len()).unwrap().to_le_bytes());
+    trailer[16..20].copy_from_slice(&start.to_le_bytes());
+    data.extend(trailer);
+    let artifact = Artifact::from_bytes("damaged.zip", data);
+    assert_eq!(john("winzip", &artifact).unwrap(), expected);
+    assert!(artifact.take_skipped()[0].contains("damaged"));
+}

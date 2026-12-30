@@ -505,6 +505,12 @@ version is zero, a minor release may change the CLI or a serialization.
 - PKCS#12 files written by Firefox gave a hash of the wrong data. BitShares and
   LastPass databases lost about one in eight large records, and a LastPass
   export its vault after an unrelated `iterations=`.
+- RAR archives with very many files are detected again, as 0.2.4 did. An
+  archive or record that cannot be read no longer hides the others, and is
+  reported: split, solid and empty files, records without or with a damaged
+  password check value, and volumes or incomplete archives with encrypted
+  headers, whose lines could never crack. When nothing else is in the file,
+  detection gives that reason.
 
 ## [0.2.4] - 2026-12-14
 
