@@ -193,7 +193,7 @@ fn standard_hash(data: &[u8]) -> Result<Office, ExtractError> {
 
 /// Access databases and OneNote sections are no OLE files; from Office 2010 on
 /// they hold the same encryption XML near their start.
-const ACCESS_MAGIC: &[u8] = b"Standard ACE DB";
+pub(super) const ACCESS_MAGIC: &[u8] = b"Standard ACE DB";
 const ONENOTE_MAGIC: &[u8] = &[
     0xe4, 0x52, 0x5c, 0x7b, 0x8c, 0xd8, 0xa7, 0x4d, 0xae, 0xb1, 0x53, 0x78, 0xd0, 0x29, 0x96, 0xd3,
 ];
@@ -223,7 +223,8 @@ fn embedded(source: &dyn ReadAt) -> Result<Option<Vec<Office>>, ExtractError> {
     });
     let Some(xml) = xml else {
         return Err(ExtractError::Unsupported(format!(
-            "{application} without agile encryption"
+            "{application} without agile encryption; `oldoffice` reads the RC4 encryption of \
+             Access 2007"
         )));
     };
     agile_hashes(&xml).map(Some)

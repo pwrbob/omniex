@@ -196,3 +196,75 @@ fn recognised_files_without_a_usable_hash_say_why() {
         );
     }
 }
+
+#[test]
+fn lists_are_read_in_parts_without_losing_a_line() {
+    // Lines of many lengths, so that parts end at every place in a line.
+    let digests: Vec<String> = (0..60_000u32)
+        .map(|index| format!("{index:016x}"))
+        .collect();
+    let mut dump = b"\xef\xbb\xbfINSERT INTO user VALUES\n".to_vec();
+    for (index, digest) in digests.iter().enumerate() {
+        dump.extend(format!("('{digest}'),{}\n", " ".repeat(index % 71)).as_bytes());
+    }
+    assert!(dump.len() > 3 << 20);
+    assert_eq!(lines("mysql323", &text(dump)).unwrap(), digests);
+
+    // The value of an attribute goes on in the next line, after a space.
+    let folded = "userPassword: {SHA}W6ph5Mm5Pz8\r\n GgiULbPgzG37mj9g=\r\n";
+    let count = (5 << 20) / folded.len();
+    let found = lines("ldap-sha1", &text(folded.repeat(count))).unwrap();
+    assert_eq!(found.len(), count);
+    let one = lines("ldap-sha1", &text(folded.replace("\r\n ", ""))).unwrap();
+    assert!(found.iter().all(|line| *line == one[0]));
+}
+
+/// An Access 2007 database, whose header has the RC4 CryptoAPI record of
+/// `[MS-OFFCRYPTO]` 2.3.5.1.
+fn access(key_size: u32) -> Vec<u8> {
+    let provider: Vec<u8> = "Microsoft Base Cryptographic Provider v1.0\0"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let size = 32 + u32::try_from(provider.len()).unwrap();
+    let mut data = b"\0\x01\0\0Standard ACE DB\0".to_vec();
+    data.resize(0x299, 0);
+    data.extend([2, 0, 2, 0]);
+    for value in [4, size, 4, 0, 0x6801, 0x8004, key_size, 1, 0, 0] {
+        data.extend(u32::to_le_bytes(value));
+    }
+    data.extend(provider);
+    data.extend(16u32.to_le_bytes());
+    data.extend([0x11; 16]);
+    data.extend([0x22; 16]);
+    data.extend(20u32.to_le_bytes());
+    data.extend([0x33; 20]);
+    data.resize(8192, 0);
+    data
+}
+
+#[test]
+fn access_2007_databases_are_read() {
+    for (key_size, version) in [(40, 3), (0, 3), (128, 4)] {
+        let artifact = Artifact::from_bytes("base.accdb", access(key_size));
+        assert!(matches!(
+            extract::select(extract::EXTRACTORS, &artifact),
+            extract::Selection::Unique(found) if found.slug() == "oldoffice"
+        ));
+        assert_eq!(
+            lines("oldoffice", &artifact).unwrap(),
+            [format!(
+                "$oldoffice${version}*{}*{}*{}",
+                "11".repeat(16),
+                "22".repeat(16),
+                "33".repeat(20)
+            )]
+        );
+    }
+    let mut plain = access(40);
+    plain.truncate(0x299);
+    let plain = Artifact::from_bytes("base.accdb", plain);
+    assert_eq!(extractor("oldoffice").probe(&plain), Probe::No);
+    let error = lines("office", &plain).unwrap_err();
+    assert!(error.contains("`oldoffice`"), "{error}");
+}

@@ -1451,6 +1451,51 @@ pub(crate) fn text_start(artifact: &Artifact) -> Option<Artifact> {
     artifact.text_prefix(TEXT_PROBE_PREFIX).ok()
 }
 
+/// Passes a list to `visit` in parts of whole lines, so that large dumps are
+/// not held in memory. A part does not end before a line that starts with a
+/// space, which continues the one before in LDIF. Text is decoded as
+/// [`read_list`] does.
+pub(crate) fn for_each_list_part(
+    artifact: &Artifact,
+    what: &str,
+    mut visit: impl FnMut(&str),
+) -> Result<(), ExtractError> {
+    const CHUNK: usize = 1 << 20;
+    let source = artifact.primary();
+    let cannot_read =
+        |error| ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()));
+    let mut buffer = vec![0; CHUNK];
+    let mut offset = 0;
+    let mut pending = Vec::new();
+    loop {
+        let read = source.read_at(offset, &mut buffer).map_err(cannot_read)?;
+        if offset == 0 && matches!(buffer[..read], [0xff, 0xfe, ..] | [0xfe, 0xff, ..]) {
+            visit(&read_list(artifact, what)?);
+            return Ok(());
+        }
+        if read == 0 {
+            break;
+        }
+        offset += read as u64;
+        let searched = pending.len().saturating_sub(1);
+        pending.extend_from_slice(&buffer[..read]);
+        let end = pending[searched..]
+            .windows(2)
+            .rposition(|pair| pair[0] == b'\n' && pair[1] != b' ');
+        if let Some(end) = end {
+            let rest = pending.split_off(searched + end + 1);
+            visit(&String::from_utf8_lossy(without_mark(&pending)));
+            pending = rest;
+        }
+    }
+    visit(&String::from_utf8_lossy(without_mark(&pending)));
+    Ok(())
+}
+
+fn without_mark(data: &[u8]) -> &[u8] {
+    data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data)
+}
+
 /// Reads a list whose names and comments can have any 8-bit encoding. Bytes
 /// that are not UTF-8 become U+FFFD, so callers must not take a hash or a
 /// salt that holds one.
@@ -1461,8 +1506,7 @@ pub(crate) fn read_list(artifact: &Artifact, what: &str) -> Result<String, Extra
     if data.starts_with(&[0xff, 0xfe]) || data.starts_with(&[0xfe, 0xff]) {
         return decode_text(data, what);
     }
-    let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&data);
-    Ok(String::from_utf8_lossy(data).into_owned())
+    Ok(String::from_utf8_lossy(without_mark(&data)).into_owned())
 }
 
 /// Deepest element nesting that is parsed. The formats read here stay far

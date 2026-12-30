@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use byteorder::{ByteOrder, LittleEndian};
 
+use super::office::ACCESS_MAGIC;
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt};
 use crate::types::OldOffice;
 use crate::{HashType, HashValue};
@@ -741,7 +742,37 @@ fn hash_from_verifier(verifier: Verifier) -> Result<OldOffice, ExtractError> {
     })
 }
 
+/// Whether the source is an Access database of version 2007 or later.
+fn is_access(source: &dyn ReadAt) -> bool {
+    let mut magic = [0; 4 + ACCESS_MAGIC.len()];
+    source.read_exact_at(0, &mut magic).is_ok() && magic[4..] == *ACCESS_MAGIC
+}
+
+/// Finds the RC4 CryptoAPI header of an Access 2007 database, which is no OLE
+/// file, by its algorithm identifiers, in the part that office2john.py reads.
+fn access_verifier(source: &dyn ReadAt) -> Result<Verifier, ExtractError> {
+    const WINDOW: u64 = 40_960;
+    const RC4_SHA1: &[u8] = &[0x01, 0x68, 0, 0, 0x04, 0x80, 0, 0];
+    /// Version, flags, header size, flags again and extra size.
+    const BEFORE: usize = 20;
+    let data = source
+        .read_vec(0, source.len().min(WINDOW))
+        .map_err(|error| ExtractError::Invalid(format!("cannot read Access file: {error}")))?;
+    memchr::memmem::find_iter(&data, RC4_SHA1)
+        .filter_map(|at| data.get(at.checked_sub(BEFORE)?..))
+        .filter(|header| header[2..4] == [2, 0] && header[16..20] == [0; 4])
+        .find_map(|header| cryptoapi_verifier(&header[4..], "Access").ok())
+        .ok_or_else(|| {
+            ExtractError::Unsupported(
+                "Access database without RC4 encryption; `office` reads later versions".to_owned(),
+            )
+        })
+}
+
 fn hashes(source: &dyn ReadAt) -> Result<Vec<OldOffice>, ExtractError> {
+    if is_access(source) {
+        return Ok(vec![hash_from_verifier(access_verifier(source)?)?]);
+    }
     let cfb = Cfb::parse(source)?;
     let verifier = extract_verifier(&cfb)?;
     Ok(vec![hash_from_verifier(verifier)?])
@@ -753,6 +784,12 @@ impl Extractor for OldOfficeExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
+        if is_access(artifact.primary()) {
+            return match hashes(artifact.primary()) {
+                Ok(_) => Probe::yes("Access 2007 database with RC4 encryption"),
+                Err(_) => Probe::No,
+            };
+        }
         match Cfb::parse(artifact.primary()) {
             Ok(cfb)
                 if !cfb.has_stream("EncryptionInfo")

@@ -84,7 +84,7 @@ README badge counts checked lines in this file.
 - [x] RAR3 archives (`rar3p`, `rar3hp`)
 - [x] RAR5 archives (`rar5`)
 - [x] 7-Zip archives (`sevenzip`)
-- [x] MS Office 97-2003 documents (`oldoffice`)
+- [x] MS Office 97-2003 documents and Access 2007 databases (`oldoffice`)
 - [x] MS Office 2007+ documents, Access databases and OneNote sections (`office`)
 - [x] Excel sheet, range, workbook structure and modify passwords (`office2016-sheetprotection`)
 - [x] PDF user and owner passwords (`pdf`)

@@ -3,7 +3,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, probe_text, read_list};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, for_each_list_part, probe_text};
 use crate::types::{LdapSha1, LdapSsha1, LdapSsha256, LdapSsha512};
 use crate::{HashType, HashValue, Parse, ParseOptions};
 
@@ -15,10 +15,14 @@ pub struct LdapSsha512Extractor;
 const ATTRIBUTE: &str = "userPassword:";
 
 fn values(artifact: &Artifact) -> Result<Vec<String>, ExtractError> {
-    let text = read_list(artifact, "LDIF file")?;
+    let mut values = Vec::new();
+    for_each_list_part(artifact, "LDIF file", |part| collect(part, &mut values))?;
+    Ok(values)
+}
+
+fn collect(text: &str, values: &mut Vec<String>) {
     // RFC 2849: a line that starts with a space continues the one before.
     let text = text.replace("\r\n", "\n").replace("\n ", "");
-    let mut values = Vec::new();
     for line in text.lines() {
         let Some((name, rest)) = line.split_at_checked(ATTRIBUTE.len()) else {
             continue;
@@ -38,7 +42,6 @@ fn values(artifact: &Artifact) -> Result<Vec<String>, ExtractError> {
             values.push(value);
         }
     }
-    Ok(values)
 }
 
 fn extract<T: Parse>(artifact: &Artifact) -> Result<Vec<T>, ExtractError> {

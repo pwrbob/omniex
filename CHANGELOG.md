@@ -577,6 +577,7 @@ version is zero, a minor release may change the CLI or a serialization.
     `lm` read pwdump lines, `mysql-a` the values that MySQL 8 stores, `jwt` and
     `fernet` every token in a text, `dcc2` user names with spaces, quotes and
     letters outside ASCII, and database hashes may follow a `user:`.
+  - `ldap-*` and the SQL types read large dumps in parts.
   - `krb5db-*` no longer puts keys under the previous user when a name has a
     space, and keeps the salt of renamed accounts.
 - SHA-crypt, md5crypt and apr1 hashes with a round count were written as
@@ -655,8 +656,9 @@ version is zero, a minor release may change the CLI or a serialization.
 - `office2016-sheetprotection` also reads the passwords of chart, macro and
   dialog sheets, of editable ranges, of the workbook structure and to modify
   the file, and a sheet it cannot read no longer hides the others.
-- `oldoffice` reads 56-bit RC4, presentations that were saved again and files
-  that lost their last bytes, and names Word 95 and Excel 95 files.
+- `oldoffice` reads Access 2007 databases with RC4 encryption, 56-bit RC4,
+  presentations that were saved again and files that lost their last bytes, and
+  names Word 95 and Excel 95 files.
 - `oldoffice` lines with both a second block and an RC4 key are parsed.
 - OpenDocument files of OpenOffice.org 1 to 3 are read, a member of at least
   1024 bytes is chosen, as the tools need, and OpenPGP and encrypted-package
@@ -709,8 +711,8 @@ version is zero, a minor release may change the CLI or a serialization.
 - Parsers refuse what no tool loads: `mssql-2025`, `redhat-389ds`,
   `sap-codvn-h`, `pkzip`, `blockchain-second`, `windows-hello`, `dpapi`,
   `racf-passphrase` and `lotus85` check their lengths, and `hmac` leaves
-  `$DCC2$` and `M$` lines to their own types. The first three have real salt
-  and digest fields in place of a payload.
+  `$DCC2$` and `M$` lines to their own types. The first three and
+  `blockchain-second` have real fields in place of a payload.
 - `extract --tool` prints every hash the tool reads and warns about the rest,
   instead of failing at the first one it does not read. `--format human`
   follows `--tool` too, and `--opt full-data --tool hashcat` no longer prints a

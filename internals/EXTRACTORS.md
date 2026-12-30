@@ -103,7 +103,7 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - `rar3p`, `rar3hp` - RAR3 archives with password and header encryption.
 - `rar5` - RAR5 archives.
 - `sevenzip` - 7-Zip archives. Folders whose coders the tools cannot undo give the padding form, which only John reads.
-- `oldoffice` - MS Office 97-2003 documents.
+- `oldoffice` - MS Office 97-2003 documents and Access 2007 databases with RC4 encryption.
 - `office` - MS Office 2007+ documents, and Access databases and OneNote sections with agile encryption.
 - `office2016-sheetprotection` - Excel SHA-512 protection passwords of sheets, editable ranges, the workbook structure and the password to modify. Binary workbooks (`.xlsb`) are refused.
 - `pdf` - PDF user and owner password encryption dictionaries, each with the document ID of the trailer that names it.

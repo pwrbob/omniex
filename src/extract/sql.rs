@@ -1,7 +1,8 @@
 //! Password hashes embedded in SQL dumps and table exports.
 
 use super::{
-    Artifact, ExtractError, Extracted, Extractor, Probe, probe_text, read_list, text_start,
+    Artifact, ExtractError, Extracted, Extractor, Probe, for_each_list_part, probe_text, read_list,
+    text_start,
 };
 use crate::types::{
     Mssql2000, Mssql2005, Mssql2012, Mssql2025, Mysql323, MysqlA, MysqlSha1, OracleH, OracleSha1,
@@ -35,7 +36,6 @@ where
     T: Parse + HashType + HashValue + 'static,
 {
     let opts = ParseOptions::default();
-    let text = read_list(artifact, "SQL dump")?;
     let parse = |token: &str| {
         let candidate = prefix
             .and_then(|prefix| token.strip_prefix(prefix))
@@ -46,14 +46,17 @@ where
         }
         T::parse(candidate, &opts).ok()
     };
-    found(
-        text.split(separates)
-            .filter(|token| !token.is_empty())
-            .filter_map(|token| {
-                parse(token).or_else(|| parse(token.split_once(':').filter(|_| named)?.1))
-            })
-            .collect(),
-    )
+    let mut hashes = Vec::new();
+    for_each_list_part(artifact, "SQL dump", |text| {
+        hashes.extend(
+            text.split(separates)
+                .filter(|token| !token.is_empty())
+                .filter_map(|token| {
+                    parse(token).or_else(|| parse(token.split_once(':').filter(|_| named)?.1))
+                }),
+        );
+    })?;
+    found(hashes)
 }
 
 /// The value that MySQL stores for `caching_sha2_password`: `$A$`, the cost in
