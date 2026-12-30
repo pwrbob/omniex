@@ -73,7 +73,7 @@ fn build(
     Ok(BitwardenMasterHash {
         version: 2,
         iterations,
-        kdf: 2,
+        server_iterations: 2,
         // The key derivation takes the address in lower case.
         salt: email.trim().to_lowercase().into_bytes(),
         digest,
@@ -182,7 +182,7 @@ fn parse(artifact: &Artifact) -> Result<Vec<BitwardenMasterHash>, ExtractError> 
     let mut accounts = found.accounts;
     if artifact.flag("legacy") {
         for account in &mut accounts {
-            account.kdf = 1;
+            account.server_iterations = 1;
         }
     }
     let mut seen = HashSet::new();
@@ -190,7 +190,7 @@ fn parse(artifact: &Artifact) -> Result<Vec<BitwardenMasterHash>, ExtractError> 
         seen.insert((
             account.salt.clone(),
             account.iterations,
-            account.kdf,
+            account.server_iterations,
             account.digest.clone(),
         ))
     });

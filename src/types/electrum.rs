@@ -35,6 +35,10 @@ pub struct Electrum {
     /// HMAC-SHA256 of the file (versions 4 and 5)
     #[field(role = digest, encoding = hex)]
     pub mac: Option<[u8; 32]>,
+
+    /// Kind of the encrypted master key, such as `xprv` or `yprv` (version 2, if known)
+    #[field(role = other, encoding = ascii)]
+    pub master_key: Option<String>,
 }
 
 const TAG: &str = "$electrum$";
@@ -43,16 +47,31 @@ const MAX_DATA: usize = 16_384;
 const HASHCAT_MIN_FILE: usize = 64;
 const HASHCAT_TRUNCATED_FILE: usize = 1024;
 
+/// The master keys each tool recognizes when it decrypts one.
+const HASHCAT_MASTER_KEYS: [&str; 5] = ["xprv", "yprv", "zprv", "Yprv", "Zprv"];
+const JOHN_MASTER_KEYS: [&str; 2] = ["xprv", "zprv"];
+
+impl Electrum {
+    fn knows_master_key(&self, kinds: &[&str]) -> bool {
+        self.master_key
+            .as_deref()
+            .is_none_or(|kind| kinds.contains(&kind))
+    }
+}
+
 fn electrum_modes(value: &Electrum) -> Vec<Mode> {
     let length = value.data.len();
     let mut modes = Vec::new();
     match value.version {
+        2 if !value.knows_master_key(&HASHCAT_MASTER_KEYS) => return modes,
         1..=3 => modes.push(Mode::Hashcat(16600)),
         4 if length >= HASHCAT_MIN_FILE => modes.push(Mode::Hashcat(21700)),
         5 if length == HASHCAT_TRUNCATED_FILE => modes.push(Mode::Hashcat(21800)),
         _ => {}
     }
-    modes.push(Mode::John("electrum"));
+    if value.knows_master_key(&JOHN_MASTER_KEYS) {
+        modes.push(Mode::John("electrum"));
+    }
     if value.version >= 4 {
         modes.push(Mode::John("electrum-modern-opencl"));
     }
@@ -70,6 +89,7 @@ impl Parse for Electrum {
                 ephemeral_key: None,
                 data: fields.hex_of_length("data", SEED_BLOCK, SEED_BLOCK)?,
                 mac: None,
+                master_key: None,
             },
             4 | 5 => {
                 let ephemeral_key: [u8; 33] = fields.hex_array("ephemeral key")?;
@@ -85,6 +105,7 @@ impl Parse for Electrum {
                     ephemeral_key: Some(ephemeral_key),
                     data: fields.hex("data", MAX_DATA)?,
                     mac: Some(fields.hex_array("MAC")?),
+                    master_key: None,
                 }
             }
             _ => {

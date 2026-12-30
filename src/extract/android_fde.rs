@@ -2,7 +2,7 @@
 
 use byteorder::{ByteOrder, LittleEndian};
 
-use super::bitlocker::partition_offsets;
+use super::partitions::partition_offsets;
 use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, ReadAt, found_or};
 use crate::types::AndroidFde;
 use crate::{HashType, HashValue};

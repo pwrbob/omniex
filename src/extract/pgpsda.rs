@@ -11,16 +11,30 @@ pub struct PgpsdaExtractor;
 const MAGIC: &[u8] = b"PGPSDA";
 const HEADER_SIZE: usize = 44;
 
-/// SDA headers anywhere in the archive; the header sits at the end of a
-/// self-decrypting executable and names an offset inside it.
+/// Whether the fields fit an archive of `length` bytes: the offset of the
+/// data behind the program, its compressed length and its number of files.
+fn plausible(header: &[u8], length: u64) -> bool {
+    let offset = u64::from(LittleEndian::read_u32(&header[6..10]));
+    let compressed = LittleEndian::read_u64(&header[10..18]);
+    let files = LittleEndian::read_u64(&header[18..26]);
+    let iterations = LittleEndian::read_u16(&header[34..36]);
+    compressed > 0
+        && offset
+            .checked_add(compressed)
+            .is_some_and(|end| end <= length)
+        && (1..=compressed).contains(&files)
+        && iterations > 0
+}
+
+/// SDA headers anywhere in the archive; a self-decrypting executable ends
+/// with one.
 fn headers(source: &dyn ReadAt) -> Result<Vec<Vec<u8>>, ExtractError> {
     let mut headers = Vec::new();
     for offset in bounded::find_all(source, MAGIC, "PGP SDA archive")? {
         let Ok(header) = source.read_vec(offset, HEADER_SIZE as u64) else {
             continue;
         };
-        let file_offset = u64::from(LittleEndian::read_u32(&header[6..10]));
-        if file_offset < source.len() {
+        if plausible(&header, source.len()) {
             headers.push(header);
         }
     }
@@ -56,9 +70,16 @@ impl Extractor for PgpsdaExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match parse(artifact) {
-            Ok(_) => Probe::yes("PGP SDA header"),
-            Err(_) => Probe::No,
+        let source = artifact.primary();
+        let last = source
+            .len()
+            .checked_sub(HEADER_SIZE as u64)
+            .and_then(|offset| source.read_vec(offset, HEADER_SIZE as u64).ok())
+            .is_some_and(|header| header.starts_with(MAGIC) && plausible(&header, source.len()));
+        if last || parse(artifact).is_ok() {
+            Probe::yes("PGP SDA header")
+        } else {
+            Probe::No
         }
     }
 

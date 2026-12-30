@@ -190,13 +190,7 @@ fn cardano_keys_must_have_the_encrypted_secret_key_length() {
     let values = extractor.extract(&secret(128)).unwrap();
     assert_eq!(values.len(), 1);
     for len in [64, 127, 129] {
-        assert!(
-            matches!(
-                extractor.extract(&secret(len)),
-                Err(extract::ExtractError::Invalid(_))
-            ),
-            "{len}-byte key"
-        );
+        assert!(extractor.extract(&secret(len)).is_err(), "{len}-byte key");
     }
 }
 

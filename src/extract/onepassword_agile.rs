@@ -6,7 +6,7 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use serde_json::Value;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe};
 use crate::types::OnepasswordAgile;
 use crate::{HashType, HashValue};
 
@@ -41,38 +41,47 @@ fn keys(artifact: &Artifact) -> Result<Vec<OnepasswordAgile>, ExtractError> {
     }
 
     let mut keys = Vec::with_capacity(list.len());
+    let mut left_out = LeftOut::default();
     for entry in list {
-        let data = entry
-            .get("data")
-            .and_then(Value::as_str)
-            .ok_or_else(|| ExtractError::Invalid("missing 1Password key data".to_owned()))?;
-        let data = decode_base64(data)
-            .ok_or_else(|| ExtractError::Invalid("invalid 1Password key data".to_owned()))?;
-        let iterations = entry
-            .get("iterations")
-            .and_then(Value::as_u64)
-            .unwrap_or(1000);
-        let iterations = u32::try_from(iterations)
-            .ok()
-            .filter(|iterations| *iterations > 0)
-            .ok_or_else(|| ExtractError::Invalid("invalid 1Password iteration count".to_owned()))?;
-        let key = data
-            .strip_prefix(b"Salted__")
-            .and_then(|data| data.split_first_chunk::<8>())
-            .filter(|(_, data)| data.len() == OnepasswordAgile::DATA_LEN)
-            .ok_or_else(|| {
-                ExtractError::Unsupported(format!(
-                    "a 1Password key is not a salted {}-byte key, the only kind that can be attacked",
-                    OnepasswordAgile::DATA_LEN
-                ))
-            })?;
-        keys.push(OnepasswordAgile {
-            iterations,
-            salt: *key.0,
-            data: key.1.to_vec(),
-        });
+        match key(entry) {
+            Ok(key) => keys.push(key),
+            Err(error) => left_out.add(format!("1Password keys that cannot be used: {error}")),
+        }
     }
+    left_out.report(artifact, !keys.is_empty())?;
     Ok(keys)
+}
+
+fn key(entry: &Value) -> Result<OnepasswordAgile, ExtractError> {
+    let data = entry
+        .get("data")
+        .and_then(Value::as_str)
+        .ok_or_else(|| ExtractError::Invalid("missing 1Password key data".to_owned()))?;
+    let data = decode_base64(data)
+        .ok_or_else(|| ExtractError::Invalid("invalid 1Password key data".to_owned()))?;
+    let iterations = entry
+        .get("iterations")
+        .and_then(Value::as_u64)
+        .unwrap_or(1000);
+    let iterations = u32::try_from(iterations)
+        .ok()
+        .filter(|iterations| *iterations > 0)
+        .ok_or_else(|| ExtractError::Invalid("invalid 1Password iteration count".to_owned()))?;
+    let (salt, data) = data
+        .strip_prefix(b"Salted__")
+        .and_then(|data| data.split_first_chunk::<8>())
+        .filter(|(_, data)| data.len() == OnepasswordAgile::DATA_LEN)
+        .ok_or_else(|| {
+            ExtractError::Unsupported(format!(
+                "a 1Password key is not a salted {}-byte key, the only kind that can be attacked",
+                OnepasswordAgile::DATA_LEN
+            ))
+        })?;
+    Ok(OnepasswordAgile {
+        iterations,
+        salt: *salt,
+        data: data.to_vec(),
+    })
 }
 
 impl Extractor for OnepasswordAgileExtractor {

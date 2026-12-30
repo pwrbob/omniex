@@ -2,8 +2,8 @@
 
 use byteorder::{BigEndian, ByteOrder};
 
-use super::bitlocker::partition_offsets;
 use super::container::{Container, Window};
+use super::partitions::partition_offsets;
 use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, ReadAt, found_or};
 use crate::types::LuksV1;
 use crate::{HashType, HashValue};

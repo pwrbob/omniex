@@ -1,6 +1,6 @@
 //! Android Backup (`.ab`) encryption header extraction.
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, ReadAt};
 use crate::parse;
 use crate::types::AndroidBackup;
 use crate::{HashType, HashValue};
@@ -9,6 +9,7 @@ pub struct AndroidBackupExtractor;
 
 const MAGIC: &[u8] = b"ANDROID BACKUP\n";
 const PROBE_WINDOW: u64 = 1 << 20;
+const FIRST_WINDOW: u64 = 4096;
 const HEADER_LIMIT: usize = 8192;
 const SCAN_CHUNK: usize = 64 * 1024;
 
@@ -65,9 +66,11 @@ fn parse_header_at(source: &dyn ReadAt, offset: u64) -> Result<AndroidBackup, Ex
     let algorithm = std::str::from_utf8(lines[3])
         .map_err(|_| ExtractError::Invalid("Android backup algorithm is not ASCII".to_owned()))?;
     if algorithm != "AES-256" {
-        return Err(ExtractError::Unsupported(format!(
-            "unsupported Android backup encryption algorithm `{algorithm}`"
-        )));
+        return Err(ExtractError::Unsupported(if algorithm == "none" {
+            "the Android backup is not encrypted".to_owned()
+        } else {
+            format!("unsupported Android backup encryption algorithm `{algorithm}`")
+        }));
     }
     let decode = |index: usize, name: &str| -> Result<Vec<u8>, ExtractError> {
         let text = std::str::from_utf8(lines[index])
@@ -132,6 +135,11 @@ fn offsets(artifact: &Artifact, window: u64) -> Result<Vec<u64>, ExtractError> {
     }
     found.sort_unstable();
     found.dedup();
+    // Xiaomi writes lines of its own in front of the backup.
+    found.retain(|offset| {
+        let mut before = [0];
+        *offset == 0 || (source.read_exact_at(offset - 1, &mut before).is_ok() && before == *b"\n")
+    });
     Ok(found)
 }
 
@@ -141,8 +149,8 @@ impl Extractor for AndroidBackupExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        let mut magic = [0u8; 15];
-        if artifact.primary().read_exact_at(0, &mut magic).is_err() || magic != MAGIC {
+        // Other programs' lines in front of a backup are few and short.
+        if !matches!(offsets(artifact, FIRST_WINDOW), Ok(found) if !found.is_empty()) {
             return Probe::No;
         }
         let Ok(found) = offsets(artifact, PROBE_WINDOW) else {
@@ -151,12 +159,18 @@ impl Extractor for AndroidBackupExtractor {
         if found.is_empty() {
             return Probe::No;
         }
+        let mut reason = None;
         for offset in &found {
-            if parse_header_at(artifact.primary(), *offset).is_ok() {
-                return Probe::yes("Android Backup encrypted header");
+            match parse_header_at(artifact.primary(), *offset) {
+                Ok(_) => return Probe::yes("Android Backup encrypted header"),
+                Err(error) => reason = reason.or(Some((*offset, error))),
             }
         }
-        Probe::maybe("Android Backup magic is present but the header is unsupported")
+        match reason {
+            Some((0, ExtractError::Unsupported(reason))) => Probe::unsupported(reason),
+            Some((0, ExtractError::Invalid(reason))) => Probe::maybe(reason),
+            _ => Probe::No,
+        }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
@@ -167,10 +181,14 @@ impl Extractor for AndroidBackupExtractor {
             ));
         }
         let mut hashes = Vec::with_capacity(found.len());
+        let mut left_out = LeftOut::default();
         for offset in found {
-            let value = parse_header_at(artifact.primary(), offset)?;
-            hashes.push(Box::new(value) as Box<dyn HashValue>);
+            match parse_header_at(artifact.primary(), offset) {
+                Ok(value) => hashes.push(Box::new(value) as Box<dyn HashValue>),
+                Err(error) => left_out.add(format!("Android backups without a hash: {error}")),
+            }
         }
+        left_out.report(artifact, !hashes.is_empty())?;
         Ok(hashes)
     }
 }

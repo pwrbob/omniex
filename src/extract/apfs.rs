@@ -4,8 +4,8 @@ use std::io;
 
 use byteorder::{ByteOrder, LittleEndian};
 
-use super::bitlocker::partition_offsets;
 use super::filevault2::{read_exact, xts_decrypt_sectors};
+use super::partitions::partition_offsets;
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, found_or};
 use crate::types::Apfs;
 use crate::{HashType, HashValue};

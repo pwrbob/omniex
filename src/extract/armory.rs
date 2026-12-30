@@ -9,6 +9,7 @@ pub struct ArmoryExtractor;
 const MAGIC: &[u8] = b"\xbaWALLET\x00";
 const HEADER_LEN: usize = 2107;
 const ADDRESS_LEN: usize = 237;
+const ADDRESS_HASH_LEN: usize = 20;
 
 fn le_u32(data: &[u8], offset: usize) -> Option<u32> {
     let bytes = data.get(offset..offset + 4)?;
@@ -25,27 +26,18 @@ fn le_i64(data: &[u8], offset: usize) -> Option<i64> {
     Some(i64::from_le_bytes(bytes.try_into().ok()?))
 }
 
-fn crc32(data: &[u8]) -> u32 {
-    let mut crc = 0xffff_ffffu32;
-    for byte in data {
-        crc ^= u32::from(*byte);
-        for _ in 0..8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (0xedb8_8320 & mask);
-        }
-    }
-    !crc
-}
-
 struct Kdf {
-    memory: u64,
+    memory: u32,
     iterations: u32,
     salt: [u8; 32],
 }
 
 fn kdf(data: &[u8]) -> Result<Kdf, ExtractError> {
+    // The tools take the memory size as 32 bits; Armory uses at most 32 MiB.
     let memory = le_u64(data, 334)
         .ok_or_else(|| ExtractError::Invalid("truncated Armory KDF".to_owned()))?;
+    let memory = u32::try_from(memory)
+        .map_err(|_| ExtractError::Invalid("the Armory KDF memory is too large".to_owned()))?;
     let iterations = le_u32(data, 342)
         .ok_or_else(|| ExtractError::Invalid("truncated Armory KDF".to_owned()))?;
     let salt = data
@@ -56,6 +48,11 @@ fn kdf(data: &[u8]) -> Result<Kdf, ExtractError> {
             "Armory wallet has no key derivation parameters".to_owned(),
         ));
     }
+    if !Armory::memory_fits(memory) {
+        return Err(ExtractError::Unsupported(
+            "the Armory KDF memory is not a power of two of 1024 bytes or more".to_owned(),
+        ));
+    }
     Ok(Kdf {
         memory,
         iterations,
@@ -63,30 +60,71 @@ fn kdf(data: &[u8]) -> Result<Kdf, ExtractError> {
     })
 }
 
-fn address(data: &[u8], offset: usize) -> Result<Option<Vec<u8>>, ExtractError> {
-    let raw = data
-        .get(offset..offset + ADDRESS_LEN)
-        .ok_or_else(|| ExtractError::Invalid("truncated Armory address".to_owned()))?;
-    let flags = le_u64(raw, 28)
-        .ok_or_else(|| ExtractError::Invalid("truncated Armory address flags".to_owned()))?;
-    let chain_index = le_i64(raw, 72)
-        .ok_or_else(|| ExtractError::Invalid("truncated Armory chain index".to_owned()))?;
+fn truncated() -> ExtractError {
+    ExtractError::Invalid("truncated Armory entry".to_owned())
+}
+
+/// The hash of an address entry with an encrypted private key of its own.
+fn address(hash: &[u8], raw: &[u8], kdf: &Kdf) -> Option<Armory> {
+    let flags = le_u64(raw, 28)?;
+    let chain_index = le_i64(raw, 72)?;
     let has_private = flags & 1 != 0;
     let encrypted = flags & 4 != 0;
     let pending = flags & 8 != 0;
     if !has_private || !encrypted || pending || chain_index == -1 {
-        return Ok(None);
+        return None;
     }
-    let iv = raw
-        .get(88..104)
-        .ok_or_else(|| ExtractError::Invalid("truncated Armory IV".to_owned()))?;
-    let private = raw
-        .get(108..140)
-        .ok_or_else(|| ExtractError::Invalid("truncated Armory private key".to_owned()))?;
-    if iv.iter().all(|byte| *byte == 0) || private.iter().all(|byte| *byte == 0) {
-        return Ok(None);
+    let iv: [u8; 16] = raw.get(88..104)?.try_into().ok()?;
+    let private_key: [u8; 32] = raw.get(108..140)?.try_into().ok()?;
+    if iv == [0; 16] || private_key == [0; 32] {
+        return None;
     }
-    Ok(Some(raw.to_vec()))
+    Some(Armory {
+        address: hash.try_into().ok()?,
+        private_key,
+        iv,
+        memory: kdf.memory,
+        iterations: kdf.iterations,
+        salt: kdf.salt,
+    })
+}
+
+/// Reads one entry at `offset` and returns the offset behind it.
+fn entry(
+    data: &[u8],
+    offset: usize,
+    kdf: &Kdf,
+    hashes: &mut Vec<Armory>,
+) -> Result<usize, ExtractError> {
+    let kind = data[offset];
+    let body = offset + 1;
+    // Comments and deletions have a length behind the key they belong to.
+    let key = match kind {
+        0 => {
+            let end = body + ADDRESS_HASH_LEN + ADDRESS_LEN;
+            let (hash, raw) = data
+                .get(body..end)
+                .ok_or_else(truncated)?
+                .split_at(ADDRESS_HASH_LEN);
+            hashes.extend(address(hash, raw, kdf));
+            return Ok(end);
+        }
+        1 => ADDRESS_HASH_LEN,
+        2 => 32,
+        4 => 0,
+        _ => {
+            return Err(ExtractError::Unsupported(format!(
+                "unsupported Armory wallet entry of type {kind}"
+            )));
+        }
+    };
+    let length = data
+        .get(body + key..body + key + 2)
+        .map(|bytes| usize::from(u16::from_le_bytes([bytes[0], bytes[1]])))
+        .ok_or_else(truncated)?;
+    Some(body + key + 2 + length)
+        .filter(|end| *end <= data.len())
+        .ok_or_else(truncated)
 }
 
 fn parse(artifact: &Artifact) -> Result<Vec<Armory>, ExtractError> {
@@ -103,82 +141,17 @@ fn parse(artifact: &Artifact) -> Result<Vec<Armory>, ExtractError> {
     let mut hashes = Vec::new();
     let mut offset = HEADER_LEN;
     while offset < data.len() {
-        let kind = data[offset];
-        offset += 1;
-        match kind {
-            0 => {
-                let hash = data
-                    .get(offset..offset + 20)
-                    .ok_or_else(|| ExtractError::Invalid("truncated Armory entry".to_owned()))?;
-                let raw = address(&data, offset + 20)?;
-                if let Some(raw) = raw {
-                    let iv = &raw[88..104];
-                    let private = &raw[108..140];
-                    let mut payload = Vec::with_capacity(3 + 20 + 32 + 16 + 8 + 4 + 32 + 4);
-                    payload.extend_from_slice(b"ar:");
-                    payload.extend_from_slice(hash);
-                    payload.extend_from_slice(private);
-                    payload.extend_from_slice(iv);
-                    payload.extend_from_slice(&kdf.memory.to_le_bytes());
-                    payload.extend_from_slice(&kdf.iterations.to_le_bytes());
-                    payload.extend_from_slice(&kdf.salt);
-                    let crc = crc32(&payload);
-                    payload.extend_from_slice(&crc.to_le_bytes());
-                    hashes.push(Armory { data: payload });
-                }
-                offset += 20 + ADDRESS_LEN;
-            }
-            1 => {
-                offset = offset
-                    .checked_add(20)
-                    .ok_or_else(|| ExtractError::Invalid("truncated Armory comment".to_owned()))?;
-                let length = usize::from(
-                    data.get(offset..offset + 2)
-                        .map(|bytes| u16::from_le_bytes(bytes.try_into().unwrap()))
-                        .ok_or_else(|| {
-                            ExtractError::Invalid("truncated Armory comment".to_owned())
-                        })?,
-                );
-                offset = offset
-                    .checked_add(2 + length)
-                    .filter(|offset| *offset <= data.len())
-                    .ok_or_else(|| ExtractError::Invalid("truncated Armory comment".to_owned()))?;
-            }
-            2 => {
-                offset = offset
-                    .checked_add(32)
-                    .ok_or_else(|| ExtractError::Invalid("truncated Armory comment".to_owned()))?;
-                let length = usize::from(
-                    data.get(offset..offset + 2)
-                        .map(|bytes| u16::from_le_bytes(bytes.try_into().unwrap()))
-                        .ok_or_else(|| {
-                            ExtractError::Invalid("truncated Armory comment".to_owned())
-                        })?,
-                );
-                offset = offset
-                    .checked_add(2 + length)
-                    .filter(|offset| *offset <= data.len())
-                    .ok_or_else(|| ExtractError::Invalid("truncated Armory comment".to_owned()))?;
-            }
-            4 => {
-                let length = usize::from(
-                    data.get(offset..offset + 2)
-                        .map(|bytes| u16::from_le_bytes(bytes.try_into().unwrap()))
-                        .ok_or_else(|| {
-                            ExtractError::Invalid("truncated Armory deletion".to_owned())
-                        })?,
-                );
-                offset = offset
-                    .checked_add(2 + length)
-                    .filter(|offset| *offset <= data.len())
-                    .ok_or_else(|| ExtractError::Invalid("truncated Armory deletion".to_owned()))?;
-            }
-            _ => {
-                return Err(ExtractError::Invalid(
-                    "unsupported Armory wallet entry".to_owned(),
+        offset = match entry(&data, offset, &kdf, &mut hashes) {
+            Ok(next) => next,
+            Err(error) if hashes.is_empty() => return Err(error),
+            Err(error) => {
+                artifact.note_skipped(format!(
+                    "the last {} bytes of the wallet: {error}",
+                    data.len() - offset
                 ));
+                break;
             }
-        }
+        };
     }
     if hashes.is_empty() {
         return Err(ExtractError::Unsupported(

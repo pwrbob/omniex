@@ -4,9 +4,9 @@ use std::str;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, json};
 use crate::types::BlockchainSecond;
 use crate::{HashType, HashValue};
 
@@ -14,7 +14,6 @@ pub struct BlockchainSecondExtractor;
 
 const SIGNATURE: &[u8; 3] = b"bs:";
 const BLOB_SIZE: usize = 59;
-const MAX_DEPTH: usize = 16;
 
 fn crc32(data: &[u8]) -> u32 {
     let mut crc = 0xffff_ffffu32;
@@ -78,7 +77,7 @@ fn uuid_bytes(text: &str) -> Option<[u8; 16]> {
     bytes.as_slice().try_into().ok()
 }
 
-fn object(map: &Map<String, Value>) -> Result<Option<BlockchainSecond>, ExtractError> {
+fn record(map: &Value) -> Result<Option<BlockchainSecond>, ExtractError> {
     let Some(digest) = map.get("dpasswordhash").and_then(Value::as_str) else {
         return Ok(None);
     };
@@ -111,41 +110,6 @@ fn object(map: &Map<String, Value>) -> Result<Option<BlockchainSecond>, ExtractE
     blob(&digest, &salt, iterations).map(Some)
 }
 
-fn collect(
-    value: &Value,
-    depth: usize,
-    hashes: &mut Vec<BlockchainSecond>,
-) -> Result<(), ExtractError> {
-    if depth > MAX_DEPTH {
-        return Err(ExtractError::Invalid(
-            "Blockchain wallet nesting is too deep".to_owned(),
-        ));
-    }
-    match value {
-        Value::Object(map) => {
-            if let Some(hash) = object(map)? {
-                hashes.push(hash);
-            }
-            for value in map.values() {
-                collect(value, depth + 1, hashes)?;
-            }
-        }
-        Value::Array(values) => {
-            for value in values {
-                collect(value, depth + 1, hashes)?;
-            }
-        }
-        Value::String(text) if text.starts_with('{') || text.starts_with('[') => {
-            let nested: Value = serde_json::from_str(text).map_err(|error| {
-                ExtractError::Invalid(format!("invalid nested Blockchain JSON: {error}"))
-            })?;
-            collect(&nested, depth + 1, hashes)?;
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
 fn line_blobs(text: &str, hashes: &mut Vec<BlockchainSecond>) {
     for line in text.lines() {
         let line = line.trim_matches(|c: char| {
@@ -167,13 +131,24 @@ fn parse(artifact: &Artifact) -> Result<Vec<BlockchainSecond>, ExtractError> {
     let data = artifact.primary().read_all().map_err(|error| {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
     })?;
-    let text = str::from_utf8(&data)
-        .map_err(|_| ExtractError::Invalid("Blockchain wallet is not UTF-8".to_owned()))?;
+    let data = json::skip_bom(&data);
     let mut hashes = Vec::new();
-    match serde_json::from_str::<Value>(text) {
-        Ok(document) => collect(&document, 0, &mut hashes)?,
-        Err(_) => line_blobs(text, &mut hashes),
+    let mut left_out = LeftOut::default();
+    match serde_json::from_slice::<Value>(data) {
+        Ok(document) => json::walk(&document, &mut |value| match record(value) {
+            Ok(Some(hash)) if !hashes.contains(&hash) => hashes.push(hash),
+            Ok(_) => {}
+            Err(error) => left_out.add(format!(
+                "Blockchain wallet records that cannot be used: {error}"
+            )),
+        }),
+        Err(_) => {
+            let text = str::from_utf8(data)
+                .map_err(|_| ExtractError::Invalid("Blockchain wallet is not UTF-8".to_owned()))?;
+            line_blobs(text, &mut hashes);
+        }
     }
+    left_out.report(artifact, !hashes.is_empty())?;
     if hashes.is_empty() {
         return Err(ExtractError::Unsupported(
             "no Blockchain second-password wallet found".to_owned(),
@@ -190,7 +165,7 @@ impl Extractor for BlockchainSecondExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parse(artifact) {
             Ok(_) => Probe::yes("Blockchain second-password hash"),
-            Err(_) => Probe::No,
+            Err(error) => json::probe_failure(artifact, &error, &["dpasswordhash"]),
         }
     }
 

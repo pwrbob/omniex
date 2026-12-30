@@ -36,16 +36,25 @@ fn john(value: &dyn omniex::HashValue) -> String {
 }
 
 #[test]
-fn dashlane_probe_distinguishes_archives_from_extensions() {
+fn dashlane_probe_looks_for_the_vault_and_not_the_name() {
     let extractor = extract::by_slug("dashlane").expect("Dashlane extractor");
     assert!(matches!(
         extractor.probe(&artifact("dashlane", "sample.dash")),
-        Probe::Yes(reason) if reason == "Dashlane secure archive"
+        Probe::Yes(reason) if reason == "Dashlane `KWC3` vault"
     ));
     assert!(matches!(
         extractor.probe(&artifact("dashlane", "sample.aes")),
-        Probe::Maybe(reason) if reason.contains("extension")
+        Probe::Yes(_)
     ));
+    assert_eq!(
+        extractor.probe(&Artifact::from_bytes("other.aes", vec![7; 256])),
+        Probe::No
+    );
+    let text = b"Data BEGIN\nU29tZSBvdGhlciBiYXNlNjQgdGV4dCB0aGF0IGlzIG5vdCBhIHZhdWx0\n";
+    assert_eq!(
+        extractor.probe(&Artifact::from_bytes("text", text.to_vec())),
+        Probe::No
+    );
     assert_eq!(
         extractor.probe(&Artifact::from_bytes("data.bin", vec![0; 256])),
         Probe::No
@@ -74,7 +83,7 @@ fn dashlane_extracts_aes_and_secure_archives() {
 }
 
 #[test]
-fn dashlane_secure_archive_auto_detects_but_aes_requires_type() {
+fn dashlane_vaults_auto_detect() {
     let auto = omniex()
         .arg("extract")
         .arg(fixture("dashlane", "sample.dash"))
@@ -86,17 +95,10 @@ fn dashlane_secure_archive_auto_detects_but_aes_requires_type() {
     let aes = omniex()
         .arg("extract")
         .arg(fixture("dashlane", "sample.aes"))
+        .args(["--tool", "john"])
         .output()
         .unwrap();
-    assert_eq!(aes.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&aes.stderr).contains("has no reliable signature"));
-
-    let explicit = omniex()
-        .args(["extract", "--type", "dashlane", "--tool", "john"])
-        .arg(fixture("dashlane", "sample.aes"))
-        .output()
-        .unwrap();
-    assert!(explicit.status.success());
+    assert!(aes.status.success());
 }
 
 #[test]
@@ -120,11 +122,22 @@ fn dashlane_rejects_short_and_incomplete_data() {
 #[test]
 fn bks_probe_requires_a_complete_keystore() {
     let extractor = extract::by_slug("bks").expect("BKS extractor");
-    for version in [1, 2] {
+    for name in ["empty-v1.bks", "empty-v2.bks", "store-v2.bks", "store.uber"] {
         assert!(matches!(
-            extractor.probe(&artifact("bks", &format!("empty-v{version}.bks"))),
-            Probe::Yes(reason) if reason == "BKS keystore structure"
+            extractor.probe(&artifact("bks", name)),
+            Probe::Yes(reason) if reason == "Bouncy Castle keystore structure"
         ));
+    }
+    let store = std::fs::read(fixture("bks", "store-v2.bks")).unwrap();
+    let mut trailing = store.clone();
+    trailing.push(0);
+    let mut iterations = store.clone();
+    iterations[28..32].copy_from_slice(&0xffff_ff00u32.to_be_bytes());
+    for data in [trailing, iterations] {
+        assert_eq!(
+            extractor.probe(&Artifact::from_bytes("other", data)),
+            Probe::No
+        );
     }
     assert_eq!(
         extractor.probe(&Artifact::from_bytes("bad", vec![0, 0, 0, 9])),
@@ -133,16 +146,19 @@ fn bks_probe_requires_a_complete_keystore() {
 }
 
 #[test]
-fn bks_extracts_both_versions() {
+fn bks_extracts_every_kind() {
     let extractor = extract::by_slug("bks").expect("BKS extractor");
-    for version in [1, 2] {
-        let hashes = extractor
-            .extract(&artifact("bks", &format!("empty-v{version}.bks")))
-            .expect("extract");
+    for (name, expected) in [
+        ("empty-v1.bks", "empty-v1.hash"),
+        ("empty-v2.bks", "empty-v2.hash"),
+        ("store-v2.bks", "store-v2.hash"),
+        ("store.uber", "uber.hash"),
+    ] {
+        let hashes = extractor.extract(&artifact("bks", name)).expect("extract");
         assert_eq!(hashes.len(), 1);
         assert_eq!(
             john(hashes[0].as_ref()),
-            std::fs::read_to_string(fixture("bks", &format!("empty-v{version}.hash")))
+            std::fs::read_to_string(fixture("bks", expected))
                 .unwrap()
                 .trim_end()
         );
@@ -154,14 +170,14 @@ fn bks_extracts_both_versions() {
 fn bks_auto_detects_and_rejects_truncation() {
     let auto = omniex()
         .arg("extract")
-        .arg(fixture("bks", "empty-v2.bks"))
+        .arg(fixture("bks", "store-v2.bks"))
         .args(["--tool", "john"])
         .output()
         .unwrap();
     assert!(auto.status.success());
 
     let extractor = extract::by_slug("bks").expect("BKS extractor");
-    let data = std::fs::read(fixture("bks", "empty-v2.bks")).unwrap();
+    let data = std::fs::read(fixture("bks", "store-v2.bks")).unwrap();
     for len in [4, 8, data.len() - 1] {
         assert!(
             extractor

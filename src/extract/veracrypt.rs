@@ -1,8 +1,8 @@
 //! VeraCrypt volume header extraction.
 
-use omniex::extract::{Artifact, ExtractError, Extracted, Extractor, OptionSpec, Probe};
-use omniex::types::VeraCrypt;
-use omniex::{HashType, HashValue};
+use super::{Artifact, ExtractError, Extracted, Extractor, OptionSpec, Probe, looks_random};
+use crate::types::VeraCrypt;
+use crate::{HashType, HashValue};
 
 pub struct VeraCryptExtractor;
 
@@ -41,9 +41,10 @@ fn parse(artifact: &Artifact) -> Result<VeraCrypt, ExtractError> {
         .primary()
         .read_exact_at(offset(artifact)?, &mut header)
         .map_err(|error| ExtractError::Invalid(format!("cannot read VeraCrypt header: {error}")))?;
-    if header.iter().all(|byte| *byte == 0) {
+    if !looks_random(&header) {
         return Err(ExtractError::Unsupported(
-            "VeraCrypt volume header is empty".to_owned(),
+            "the VeraCrypt volume header is empty or not encrypted; for a whole disk pass `--opt offset=`"
+                .to_owned(),
         ));
     }
     let mut salt = [0u8; SALT_SIZE];

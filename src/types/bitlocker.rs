@@ -10,11 +10,11 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "BitLocker",
     slug = "bitlocker",
     hashcat = [22100],
-    john = ["BitLocker"],
+    john = ["BitLocker", "BitLocker-opencl"],
     modes_fn = bitlocker_modes
 )]
 pub struct BitLocker {
-    /// Verification type (`1`)
+    /// Attacked password: `0` or `1` (user password), `2` or `3` (recovery password)
     #[field(role = other, encoding = decimal)]
     pub kind: u8,
 
@@ -48,10 +48,12 @@ pub struct BitLocker {
 }
 
 pub fn bitlocker_modes(value: &BitLocker) -> Vec<crate::Mode> {
-    if value.kind == 1 {
-        vec![crate::Mode::Hashcat(22100), crate::Mode::John("BitLocker")]
-    } else {
-        vec![crate::Mode::John("BitLocker")]
+    // Kinds 2 and 3 are recovery passwords, which only John's OpenCL format
+    // tries.
+    match value.kind {
+        0 => vec![crate::Mode::John("BitLocker")],
+        1 => vec![crate::Mode::Hashcat(22100), crate::Mode::John("BitLocker")],
+        _ => vec![crate::Mode::John("BitLocker-opencl")],
     }
 }
 

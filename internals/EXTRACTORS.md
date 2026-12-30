@@ -19,7 +19,7 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
   messages whose session key is encrypted separately are noted and left out.
 - `ansible-vault` - Ansible Vault files (hashcat `16900`).
 - `filezilla-server` - FileZilla Server XML configurations with salted SHA-512 hashes (hashcat `15000`); older MD5 users are left out.
-- `enpass` - Enpass databases (John only), selected by the `.enpassdb`
+- `enpass` - Enpass databases (John only), selected by the `.enpassdb` or `.walletx`
   extension and requiring `--type` and `--opt version=<5|6|6.8>`, since the
   database does not record its KDF parameters.
 - `fernet` - Fernet tokens whose version, timestamp, IV, ciphertext, and HMAC
@@ -32,9 +32,9 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - `encfs` - EncFS `.encfs6.xml` configurations (John only).
 - `onepassword-agile` - 1Password agilekeychain `encryptionKeys.js` files, one hash per key.
 - `monero` - Monero `.keys` wallet files (John only).
-- `bks` - Bouncy Castle BKS v1/v2 keystores (John only).
-- `dashlane` - Dashlane `.aes` databases and secure archives (John only).
-- `geli` - FreeBSD GELI metadata from disk images.
+- `bks` - Bouncy Castle BKS v1/v2 and UBER keystores (John only).
+- `dashlane` - Dashlane `KWC3` vaults and secure archives (John only).
+- `geli` - FreeBSD GELI metadata from providers, `geli backup` files, and the partitions of disk images.
 - `openbsd-softraid` - OpenBSD softraid crypto metadata from disk images.
 - `pgpsda` - PGP self-decrypting archive stubs.
 - `iwork` - Apple iWork 2013/2014 password verifiers (`iwpv2`).
@@ -45,9 +45,9 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - `apple-dmg-v1` - Apple DMG cdsaencr (header v1) images.
 - `apple-dmg-v2-3des` - Apple DMG encrcdsa (header v2) images whose key blob is wrapped with 3DES, as dmg2john reads them.
 - `bisq` - Bisq bitcoinj wallets.
-- `blockchain` - Blockchain.com wallet JSON.
+- `blockchain` - Blockchain.com wallet JSON, on its own or in the service's object, and version 1 blobs.
 - `cardano-byron` - Cardano Byron-era (Daedalus) `secret.key` files.
-- `electrum` - encrypted Electrum wallets.
+- `electrum` - encrypted Electrum wallets, with the patches version 4.5 and later append. John recognizes files over 16 KB only if their JSON is indented, as older versions write it.
 - `exodus` - Exodus `seed.seco` wallets.
 - `ethereum-pbkdf2` - Ethereum keystore wallets using PBKDF2.
 - `ethereum-presale` - Ethereum pre-sale wallets.
@@ -160,14 +160,14 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - `android-fde`, `android-fde-samsung` - Android FDE footers. A footer in a partition of its own needs the userdata partition as `--companion data=`.
 - `luks-v1`, `luks-v2` - LUKS volume headers at the start of the artifact and of its partitions, also in VDI and QCOW2 images. A detached header needs the encrypted device as `--companion data=`.
 - `truecrypt`, `veracrypt` - TrueCrypt and VeraCrypt volume headers; `--opt offset=bootable|hidden|bootable+hidden|N` selects a system drive's or hidden volume's header; TrueCrypt's `--opt prf=ripemd160|ripemd160-boot|sha512|whirlpool` names the header hash function, which narrows the hashcat modes and enables John.
-- `diskcryptor` - DiskCryptor volumes.
+- `diskcryptor` - DiskCryptor volumes, at `--opt offset` in the image of a whole disk.
 - `filevault2` - FileVault 2 volumes.
 - `apfs` - APFS volumes.
 - `fscrypt` - Google fscrypt policy and key material.
 - `vmware-vmx` - VMware VMX encryption keySafe entries.
-- `signal` - Signal backups.
+- `signal` - `SecureSMS-Preferences.xml` of old Signal versions for Android; backups are not supported.
 - `telegram` - Telegram local data.
-- `sqlcipher` - SQLCipher databases.
+- `sqlcipher` - SQLCipher databases; the key derivation is given with `--opt preset` or `type` and `iterations`.
 - `flask-session` - Flask signed session cookies.
 - `racf-kdfaes-passphrase` - RACF KDFAES passphrase records.
 - `krb5tgs-aes` - Kerberos TGS-REP AES exchanges. The ticket key is salted with the service account, which the reply does not name, so it comes from `--opt account=`; the ticket realm completes the salt. `--opt spn=` chooses among tickets for several services.

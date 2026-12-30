@@ -896,6 +896,7 @@ mod aix;
 mod ansible;
 mod apple_dmg_v2_3des;
 mod bisq;
+mod bitcoinj;
 mod bitshares_v2;
 mod bks;
 mod blockchain;
@@ -915,10 +916,12 @@ mod geli;
 mod hashdump;
 mod hashlist;
 mod iwork;
+mod json;
 mod jwt;
 mod known_hosts;
 mod kwallet;
 mod ldap;
+mod leveldb;
 mod lotus;
 mod lotus85;
 mod metamask;
@@ -927,6 +930,7 @@ mod multibit;
 mod odf;
 mod onepassword_agile;
 mod openbsd_softraid;
+mod partitions;
 mod pgp;
 mod pgpdisk;
 mod pgpsda;
@@ -1303,6 +1307,38 @@ pub(crate) fn read_failed(error: &io::Error, truncated: &str) -> ExtractError {
     } else {
         truncated.to_owned()
     })
+}
+
+/// Reads a companion that holds one line of text, without a byte order mark
+/// and the space around it. `None` means that it was not given or is empty.
+pub(crate) fn companion_text(
+    artifact: &Artifact,
+    name: &str,
+) -> Result<Option<String>, ExtractError> {
+    let Some(source) = artifact.member(name) else {
+        return Ok(None);
+    };
+    let data = source.read_all().map_err(|error| {
+        ExtractError::Invalid(format!("cannot read the companion `{name}`: {error}"))
+    })?;
+    let text = decode_text(data, name).map_err(|_| {
+        ExtractError::Invalid(format!(
+            "the companion `{name}` is neither UTF-8 nor UTF-16 text"
+        ))
+    })?;
+    Ok(Some(text.trim().to_owned()).filter(|text| !text.is_empty()))
+}
+
+/// Whether bytes may be salt or ciphertext: random data has many different
+/// byte values, and text, code and tables have few.
+pub(crate) fn looks_random(data: &[u8]) -> bool {
+    let mut seen = [false; 256];
+    for byte in data {
+        seen[usize::from(*byte)] = true;
+    }
+    let different = seen.iter().filter(|seen| **seen).count() as f64;
+    let missed = (255.0f64 / 256.0).powf(data.len() as f64);
+    different >= 0.75 * 256.0 * (1.0 - missed)
 }
 
 /// Records an extractor recognizes but leaves out, counted by reason.

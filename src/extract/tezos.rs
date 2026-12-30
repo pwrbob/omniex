@@ -1,17 +1,16 @@
 //! Tezos wallet extraction.
 
-use std::str;
+use serde_json::Value;
 
-use serde_json::{Map, Value};
-
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, json};
 use crate::types::Tezos;
 use crate::{HashType, HashValue};
 
 pub struct TezosExtractor;
 
 const ALPHABET: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-const MAX_DEPTH: usize = 16;
+/// Characters of a base58 address with a 3-byte prefix and a checksum.
+const ADDRESS_LEN: usize = 36;
 
 const K: [u32; 64] = [
     0x428a_2f98,
@@ -210,8 +209,11 @@ fn mnemonic(value: &Value) -> Option<String> {
     }
 }
 
-fn object(map: &Map<String, Value>) -> Result<Option<Tezos>, ExtractError> {
-    let Some(value) = map.get("mnemonic") else {
+fn record(value: &Value) -> Result<Option<Tezos>, ExtractError> {
+    let Some((map, value)) = value
+        .as_object()
+        .and_then(|map| Some((map, map.get("mnemonic")?)))
+    else {
         return Ok(None);
     };
     let mnemonic = mnemonic(value)
@@ -226,6 +228,11 @@ fn object(map: &Map<String, Value>) -> Result<Option<Tezos>, ExtractError> {
         .or_else(|| map.get("address"))
         .and_then(Value::as_str)
         .ok_or_else(|| ExtractError::Invalid("missing Tezos address".to_owned()))?;
+    if address.len() != ADDRESS_LEN {
+        return Err(ExtractError::Invalid(format!(
+            "a Tezos address has {ADDRESS_LEN} characters"
+        )));
+    }
     if !address.starts_with("tz1") {
         return Err(ExtractError::Unsupported(
             "unsupported Tezos address type".to_owned(),
@@ -247,47 +254,16 @@ fn object(map: &Map<String, Value>) -> Result<Option<Tezos>, ExtractError> {
     Ok(Some(wallet))
 }
 
-fn collect(value: &Value, depth: usize, hashes: &mut Vec<Tezos>) -> Result<(), ExtractError> {
-    if depth > MAX_DEPTH {
-        return Err(ExtractError::Invalid(
-            "Tezos wallet nesting is too deep".to_owned(),
-        ));
-    }
-    match value {
-        Value::Object(map) => {
-            if let Some(hash) = object(map)? {
-                hashes.push(hash);
-            }
-            for value in map.values() {
-                collect(value, depth + 1, hashes)?;
-            }
-        }
-        Value::Array(values) => {
-            for value in values {
-                collect(value, depth + 1, hashes)?;
-            }
-        }
-        Value::String(text) if text.starts_with('{') || text.starts_with('[') => {
-            let nested: Value = serde_json::from_str(text).map_err(|error| {
-                ExtractError::Invalid(format!("invalid nested Tezos JSON: {error}"))
-            })?;
-            collect(&nested, depth + 1, hashes)?;
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
 fn parse(artifact: &Artifact) -> Result<Vec<Tezos>, ExtractError> {
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
-    let text = str::from_utf8(&data)
-        .map_err(|_| ExtractError::Invalid("Tezos wallet is not UTF-8".to_owned()))?;
-    let document: Value = serde_json::from_str(text)
-        .map_err(|error| ExtractError::Invalid(format!("invalid Tezos wallet JSON: {error}")))?;
+    let document = json::document(artifact, "Tezos wallet")?;
     let mut hashes = Vec::new();
-    collect(&document, 0, &mut hashes)?;
+    let mut left_out = LeftOut::default();
+    json::walk(&document, &mut |value| match record(value) {
+        Ok(Some(hash)) if !hashes.contains(&hash) => hashes.push(hash),
+        Ok(_) => {}
+        Err(error) => left_out.add(format!("Tezos wallet records that cannot be used: {error}")),
+    });
+    left_out.report(artifact, !hashes.is_empty())?;
     if hashes.is_empty() {
         return Err(ExtractError::Unsupported(
             "no Tezos wallet found".to_owned(),
@@ -304,7 +280,7 @@ impl Extractor for TezosExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parse(artifact) {
             Ok(_) => Probe::yes("Tezos wallet JSON"),
-            Err(_) => Probe::No,
+            Err(error) => json::probe_failure(artifact, &error, &["mnemonic"]),
         }
     }
 

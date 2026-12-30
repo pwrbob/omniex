@@ -278,9 +278,11 @@ fn all_extracts_recognized_wallets() {
 fn whole_artifacts_are_scanned_for_every_record() {
     let blockchain = std::fs::read_to_string(fixture("blockchain-second", "wallet.json")).unwrap();
     let wallet: serde_json::Value = serde_json::from_str(&blockchain).unwrap();
+    let mut second = wallet.clone();
+    second["dpasswordhash"] = serde_json::json!("11".repeat(32));
     let path = scratch(
         "blockchain-many.json",
-        &serde_json::to_string(&serde_json::json!([wallet, wallet])).unwrap(),
+        &serde_json::to_string(&serde_json::json!([wallet, second])).unwrap(),
     );
     let hashes = extract::by_slug("blockchain-second")
         .unwrap()
@@ -304,9 +306,11 @@ fn whole_artifacts_are_scanned_for_every_record() {
 
     let tezos = std::fs::read_to_string(fixture("tezos", "wallet.json")).unwrap();
     let wallet: serde_json::Value = serde_json::from_str(&tezos).unwrap();
+    let mut second = wallet.clone();
+    second["email"] = serde_json::json!("other@tezos.example.org");
     let path = scratch(
         "tezos-many.json",
-        &serde_json::to_string(&serde_json::json!({"wallets": [wallet, wallet]})).unwrap(),
+        &serde_json::to_string(&serde_json::json!({"wallets": [wallet, second]})).unwrap(),
     );
     let hashes = extract::by_slug("tezos")
         .unwrap()
@@ -316,11 +320,17 @@ fn whole_artifacts_are_scanned_for_every_record() {
 
     let stellar = std::fs::read_to_string(fixture("stellar", "local-storage.json")).unwrap();
     let storage: serde_json::Value = serde_json::from_str(&stellar).unwrap();
+    let first = &storage["key.GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"];
+    let mut second = match first {
+        serde_json::Value::String(text) => serde_json::from_str(text).unwrap(),
+        value => value.clone(),
+    };
+    second[1] = serde_json::json!("AAAAAAAAAAAAAAAAAAAAAA==");
     let path = scratch(
         "stellar-many.json",
         &serde_json::to_string(&serde_json::json!({
-            "one": storage["key.GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"],
-            "two": storage["key.GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"],
+            "one": first,
+            "two": second,
         }))
         .unwrap(),
     );

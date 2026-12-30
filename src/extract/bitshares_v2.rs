@@ -1,7 +1,10 @@
 //! BitShares 2 wallet extraction: SQLite wallets and backup files, as
 //! bitshares2john reads them.
 
-use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, sqlite};
+use super::{
+    Artifact, CompanionSpec, ExtractError, Extracted, Extractor, LeftOut, Probe, budget_exceeded,
+    sqlite,
+};
 use crate::types::BitsharesV2;
 use crate::{HashType, HashValue};
 
@@ -12,39 +15,46 @@ const WALLET_KEY_TAIL: usize = 32;
 /// Larger SQLite files are not wallets this extractor reads whole.
 const MAX_SQLITE: u64 = 64 * 1024 * 1024;
 
-/// The `encryption_key` of every wallet record, in file order.
-fn wallet_keys(data: &[u8]) -> Result<Vec<Vec<u8>>, ExtractError> {
+/// The `encryption_key` of every wallet record, in file order. Other programs
+/// use that name too, so the record must have a wallet's other members.
+fn wallet_keys(data: &[u8]) -> (Vec<Vec<u8>>, LeftOut) {
     let mut keys = Vec::new();
-    let mut failure = None;
+    let mut left_out = LeftOut::default();
     sqlite::for_each_text_row(data, |row| {
         for value in row {
             match wallet_key(value) {
                 Some(Ok(tail)) if !keys.contains(&tail) => keys.push(tail),
-                Some(Err(error)) => {
-                    failure.get_or_insert(error);
-                }
+                Some(Err(reason)) => left_out.add(reason),
                 _ => {}
             }
         }
     });
-    match failure {
-        Some(error) if keys.is_empty() => Err(error),
-        _ => Ok(keys),
-    }
+    (keys, left_out)
 }
 
-fn wallet_key(value: &str) -> Option<Result<Vec<u8>, ExtractError>> {
+/// The last blocks of a wallet record's key, or why John cannot use them.
+fn wallet_key(value: &str) -> Option<Result<Vec<u8>, &'static str>> {
+    const MEMBERS: [&str; 4] = [
+        "public_name",
+        "chain_id",
+        "password_pubkey",
+        "encrypted_brainkey",
+    ];
     let record: serde_json::Value = serde_json::from_str(value).ok()?;
-    let key = record.as_object()?.get("encryption_key")?;
+    let record = record.as_object()?;
+    let key = record.get("encryption_key")?;
+    if !MEMBERS.iter().any(|name| record.contains_key(*name)) {
+        return None;
+    }
     let Some(key) = key.as_str().and_then(|key| hex::decode(key).ok()) else {
-        return Some(Err(ExtractError::Invalid(
-            "BitShares encryption_key is not hexadecimal".to_owned(),
-        )));
+        return Some(Err(
+            "BitShares wallets whose encryption_key is not hexadecimal",
+        ));
     };
     if key.len() < WALLET_KEY_TAIL || !key.len().is_multiple_of(16) {
-        return Some(Err(ExtractError::Invalid(
-            "BitShares encryption_key is not whole AES blocks".to_owned(),
-        )));
+        return Some(Err(
+            "BitShares wallets whose encryption_key is not whole AES blocks",
+        ));
     }
     Some(Ok(key[key.len() - WALLET_KEY_TAIL..].to_vec()))
 }
@@ -64,9 +74,20 @@ fn sqlite_wallet(artifact: &Artifact) -> Result<Option<Vec<Vec<u8>>>, ExtractErr
         ));
     }
     let data = sqlite::read(artifact)?;
-    let keys = wallet_keys(&data)?;
+    let (keys, left_out) = wallet_keys(&data);
+    left_out.report(artifact, !keys.is_empty())?;
     sqlite::note_log(artifact, &data);
     Ok(Some(keys))
+}
+
+fn names_a_wallet(artifact: &Artifact) -> bool {
+    let source = artifact.primary();
+    let start = source.read_vec(0, source.len().min(super::TEXT_PROBE_PREFIX));
+    start.is_ok_and(|start| {
+        ["\"encryption_key\"", "\"public_name\""]
+            .iter()
+            .all(|name| memchr::memmem::find(&start, name.as_bytes()).is_some())
+    })
 }
 
 /// A backup file: a compressed secp256k1 public key, then AES-CBC blocks.
@@ -133,8 +154,10 @@ impl Extractor for BitsharesV2Extractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match sqlite_wallet(artifact) {
             Ok(Some(keys)) if !keys.is_empty() => Probe::yes("BitShares SQLite wallet"),
-            Ok(Some(_)) => Probe::No,
-            Err(error) => sqlite::probe_failure(artifact, &error),
+            Err(error) if budget_exceeded(&error) && names_a_wallet(artifact) => {
+                Probe::maybe("a BitShares SQLite wallet too large to read whole")
+            }
+            Ok(Some(_)) | Err(_) => Probe::No,
             Ok(None) => match backup(artifact) {
                 Ok(_) => Probe::maybe("BitShares backups have no signature"),
                 Err(_) => Probe::No,

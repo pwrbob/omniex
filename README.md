@@ -616,7 +616,7 @@ checked against that command in CI.
 | `mysql-a` | MySQL $A$ (sha256crypt) | 7401 | - |
 | `nsec3` | DNSSEC (NSEC3) | 8300 | `nsec3` |
 | `ethereum-pbkdf2` | Ethereum Wallet, PBKDF2-HMAC-SHA256 | 15600 | `ethereum` |
-| `ethereum-scrypt` | Ethereum Wallet, SCRYPT | 15700 | - |
+| `ethereum-scrypt` | Ethereum Wallet, SCRYPT | 15700 | `ethereum` |
 | `solarwinds` | SolarWinds Orion | 21500, 21501 | `solarwinds` |
 | `snmpv3` | SNMPv3 HMAC | 25000, 25100, 25200, 26700, 26800, 26900, 27300 | `SNMP` |
 | `bitcoin-wif` | Bitcoin WIF private key | 28501, 28502, 28503, 28504, 28505, 28506, 30901, 30902, 30903, 30904, 30905, 30906 | - |
@@ -635,7 +635,7 @@ checked against that command in CI.
 | `stuffit5` | Stuffit5 | 24700 | - |
 | `terra` | Terra Station Wallet | 29600 | - |
 | `jks-private-key` | JKS Java Key Store Private Keys (SHA1) | 15500 | - |
-| `ethereum-presale` | Ethereum Pre-Sale Wallet, PBKDF2-HMAC-SHA256 | 16300 | `ethereum-presale-opencl` |
+| `ethereum-presale` | Ethereum Pre-Sale Wallet, PBKDF2-HMAC-SHA256 | 16300 | `ethereum, ethereum-presale-opencl` |
 | `multibit-wallet` | MultiBit Classic .wallet (scrypt) | 27700 | - |
 | `pem-private-key` | PKCS#8 Private Keys | 24410, 24420 | `PEM` |
 | `pkcs12` | PKCS#12 | 24430, 24440 | `pfx` |
@@ -669,7 +669,7 @@ checked against that command in CI.
 | `itunes-backup` | iTunes backup | 14700, 14800 | `itunes-backup` |
 | `multibit-hd` | MultiBit HD (scrypt) | 22700 | - |
 | `sshng` | OpenSSH private keys | 22911, 22921, 22931, 22941, 22951, 36800 | `SSH` |
-| `bitlocker` | BitLocker | 22100 | `BitLocker` |
+| `bitlocker` | BitLocker | 22100 | `BitLocker, BitLocker-opencl` |
 | `blake2s-256` | BLAKE2s-256 | 31000 | - |
 | `sm3` | ShangMi 3 (SM3) | 31100 | `Raw-SM3` |
 | `as400-ssha1` | AS/400 SSHA1 | 35200 | `as400-ssha1` |

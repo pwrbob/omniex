@@ -151,7 +151,7 @@ fn records_of_every_size_are_read_from_overflow_pages() {
     for length in (4000..9000).step_by(37) {
         let wallet_key = "ab".repeat(48);
         let key = format!(
-            "{{\"encryption_key\":\"{wallet_key}\",\"backup\":\"{}\"}}",
+            "{{\"public_name\":\"x\",\"encryption_key\":\"{wallet_key}\",\"backup\":\"{}\"}}",
             "A".repeat(length)
         );
         let mut record = vec![3];
@@ -224,10 +224,8 @@ fn row(columns: &[(bool, &[u8])]) -> Vec<u8> {
 }
 
 fn wallet(key: u8) -> String {
-    format!(
-        "{{\"encryption_key\":\"{}\"}}",
-        format!("{key:02x}").repeat(48)
-    )
+    let key = format!("{key:02x}").repeat(48);
+    format!("{{\"public_name\":\"x\",\"encryption_key\":\"{key}\"}}")
 }
 
 fn wallets(data: Vec<u8>) -> usize {

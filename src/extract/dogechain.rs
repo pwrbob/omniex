@@ -1,20 +1,18 @@
 //! Dogechain.info wallet extraction.
 
-use std::str;
-
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value};
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, json};
 use crate::types::Dogechain;
 use crate::{HashType, HashValue};
 
 pub struct DogechainExtractor;
 
+/// Bytes hashcat reads; a wallet with one address has no more.
 const PAYLOAD_SIZE: usize = 240;
 const SALT_SIZE: usize = 16;
-const MAX_DEPTH: usize = 16;
 
 fn decode(map: &Map<String, Value>, field: &str) -> Result<Vec<u8>, ExtractError> {
     let text = map
@@ -26,10 +24,13 @@ fn decode(map: &Map<String, Value>, field: &str) -> Result<Vec<u8>, ExtractError
         .map_err(|_| ExtractError::Invalid(format!("invalid Dogechain `{field}` base64")))
 }
 
-fn object(map: &Map<String, Value>) -> Result<Option<Dogechain>, ExtractError> {
-    if !map.contains_key("payload") || !map.contains_key("salt") {
+fn record(value: &Value) -> Result<Option<Dogechain>, ExtractError> {
+    let Some(map) = value
+        .as_object()
+        .filter(|map| map.contains_key("payload") && map.contains_key("salt"))
+    else {
         return Ok(None);
-    }
+    };
     if let Some(cipher) = map.get("cipher").and_then(Value::as_str)
         && cipher != "AES-CBC"
     {
@@ -48,12 +49,13 @@ fn object(map: &Map<String, Value>) -> Result<Option<Dogechain>, ExtractError> {
             "Dogechain iterations must be positive".to_owned(),
         ));
     }
-    let data = decode(map, "payload")?;
-    if data.len() != PAYLOAD_SIZE {
+    let mut data = decode(map, "payload")?;
+    if data.len() < PAYLOAD_SIZE || !data.len().is_multiple_of(16) {
         return Err(ExtractError::Unsupported(
             "unsupported Dogechain payload size".to_owned(),
         ));
     }
+    data.truncate(PAYLOAD_SIZE);
     let salt = decode(map, "salt")?;
     if salt.len() != SALT_SIZE {
         return Err(ExtractError::Invalid(
@@ -68,45 +70,18 @@ fn object(map: &Map<String, Value>) -> Result<Option<Dogechain>, ExtractError> {
     }))
 }
 
-fn collect(value: &Value, depth: usize, hashes: &mut Vec<Dogechain>) -> Result<(), ExtractError> {
-    if depth > MAX_DEPTH {
-        return Err(ExtractError::Invalid(
-            "Dogechain wallet nesting is too deep".to_owned(),
-        ));
-    }
-    match value {
-        Value::Object(map) => {
-            if let Some(hash) = object(map)? {
-                hashes.push(hash);
-            }
-            for value in map.values() {
-                collect(value, depth + 1, hashes)?;
-            }
-        }
-        Value::Array(values) => {
-            for value in values {
-                collect(value, depth + 1, hashes)?;
-            }
-        }
-        Value::String(text) if text.starts_with('{') || text.starts_with('[') => {
-            let nested: Value = serde_json::from_str(text).map_err(|error| {
-                ExtractError::Invalid(format!("invalid nested Dogechain JSON: {error}"))
-            })?;
-            collect(&nested, depth + 1, hashes)?;
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
 fn parse(artifact: &Artifact) -> Result<Vec<Dogechain>, ExtractError> {
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
-    let document: Value = serde_json::from_slice(&data)
-        .map_err(|error| ExtractError::Invalid(format!("invalid Dogechain JSON: {error}")))?;
+    let document = json::document(artifact, "Dogechain wallet")?;
     let mut hashes = Vec::new();
-    collect(&document, 0, &mut hashes)?;
+    let mut left_out = LeftOut::default();
+    json::walk(&document, &mut |value| match record(value) {
+        Ok(Some(hash)) if !hashes.contains(&hash) => hashes.push(hash),
+        Ok(_) => {}
+        Err(error) => left_out.add(format!(
+            "Dogechain wallet records that cannot be used: {error}"
+        )),
+    });
+    left_out.report(artifact, !hashes.is_empty())?;
     if hashes.is_empty() {
         return Err(ExtractError::Unsupported(
             "not a Dogechain wallet".to_owned(),
@@ -123,7 +98,7 @@ impl Extractor for DogechainExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parse(artifact) {
             Ok(_) => Probe::yes("Dogechain wallet JSON"),
-            Err(_) => Probe::No,
+            Err(error) => json::probe_failure(artifact, &error, &["pbkdf2_iterations"]),
         }
     }
 

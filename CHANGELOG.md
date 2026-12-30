@@ -632,6 +632,48 @@ version is zero, a minor release may change the CLI or a serialization.
 - `krb5db-*` reads UTF-16 exports and reports keys that it leaves out.
 - EXTRACTION.md no longer lists sources that were never read, such as cached
   credentials in a SECURITY hive.
+- Wallet extraction reads every record of a file and reports the ones it
+  leaves out: a damaged or unsupported record no longer hides the good ones in
+  1Password, Cardano, Armory, Stellar, Tezos, Dogechain, Blockchain.com, Keplr
+  and Bitcoin Core files. Lists of Ethereum, Terra and MetaMask wallets give
+  all their hashes, and a byte order mark in front of JSON is skipped.
+- MetaMask vaults are found in the browser's LevelDB files and in copied text.
+  Electrum files of version 4.5 and later, old Blockchain.com wallets of any
+  length and wallets inside the service's own object, exported Terra keys,
+  longer Dogechain payloads, the Cardano root key and big-endian Bitcoin
+  wallets are read.
+- Bisq wallets are read as bitcoinj writes them; real ones were refused as
+  unencrypted. Armory hashes have the memory size John expects, and `armory`
+  holds each value in its own field and checks the checksum.
+- Files that only resemble a wallet are no longer recognized with certainty:
+  databases with an `encryption_key`, a SHA-512 `checksum`, keystores of other
+  chains than Ethereum, and Ethereum keystores as Keplr. `openssl-enc` answers
+  with certainty only when its options are given, so `--all` works for
+  MultiBit keys. Unencrypted Bitcoin, Electrum and MultiBit wallets are named.
+- Wallet hashes are offered only to modes that load and can crack them:
+  Ethereum (John reads scrypt and pre-sale wallets too), Blockchain.com,
+  Bitcoin wallets over 999,999 rounds, Electrum `yprv` keys, and WIF keys by
+  the kind of their public key.
+- Crafted CBOR, LevelDB, SQLite and Tezos files no longer crash omniex or keep
+  it busy, and files with many WIF keys are read quickly.
+- Backups, keystores and vaults: Xiaomi's Android backups, UBER keystores,
+  GELI providers in the partitions of a disk image, Dashlane vaults of any
+  name and Enpass 5 `.walletx` files are recognized. An unencrypted or cut
+  record no longer hides others in Android and Veeam backups, and Flask
+  cookies and `known_hosts` entries that were dropped in silence are read or
+  reported.
+- Unrelated files are no longer claimed as Veeam backups, PGP self-decrypting
+  archives, Bouncy Castle keystores, STRIP or Enpass databases, encrypted
+  volumes or LastPass CLI files, so plain text is reported as not recognized.
+- `sqlcipher` takes `--opt preset`, `type` and `iterations`, and
+  `diskcryptor` an `--opt offset`. Companion files may have a byte order mark
+  or be UTF-16, and a wrong value is reported as such.
+- Signal preferences are read by their names. A crafted XML file or Java
+  keystore no longer makes omniex busy or run out of memory.
+- John's `BitLocker-opencl` is named for recovery passwords. RAR3 files over
+  327,520 packed bytes, LastPass CLI addresses over 32 bytes and long Java key
+  aliases no longer give lines that a tool refuses, and `bitwarden-master-hash`
+  has its second iteration count in place of a `kdf`.
 
 ## [0.2.4] - 2026-12-14
 

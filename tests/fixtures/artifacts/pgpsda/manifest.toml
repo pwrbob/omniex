@@ -1,5 +1,5 @@
 type = "pgpsda"
-generator = "synthetic PGP SDA header"
+generator = "tests/fixtures/generate_wallets.py"
 notes = "Synthetic SDA stub; no real archive."
 artifact = "sample.sda"
 john = "$pgpsda$0*1000*1122334455667788*99aabbccddeeff00"

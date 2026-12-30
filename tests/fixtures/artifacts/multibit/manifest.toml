@@ -1,8 +1,8 @@
 type = "multibit"
-generator = "synthetic MultiBit Classic and HD wallet fixtures"
+generator = "tests/fixtures/generate_wallets.py, and a synthetic MultiBit HD wallet"
 notes = "Synthetic wallet data; no real keys."
 
 [[case]]
 artifact = "classic.key"
-hashcat = "$multibit$1*0102030405060708*00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9"
-john = "$multibit$1*0102030405060708*00070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9"
+hashcat = "$multibit$1*218a2fe897a2c8cf*1f37b1dc7b310199a04ef741761609940208c517d8241fcee07da2b8948b88f0"
+john = "$multibit$1*218a2fe897a2c8cf*1f37b1dc7b310199a04ef741761609940208c517d8241fcee07da2b8948b88f0"

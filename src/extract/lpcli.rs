@@ -1,32 +1,32 @@
 //! LastPass CLI state extraction.
 
-use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe};
+use super::{
+    Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, companion_text,
+    looks_random,
+};
 use crate::types::Lpcli;
 use crate::{HashType, HashValue};
 
 pub struct LpcliExtractor;
 
 const VERIFY_LENGTH: u64 = 64;
+const MAX_LENGTH: u64 = 1024;
 
-fn text_member(artifact: &Artifact, names: &[&str]) -> Option<String> {
-    names.iter().find_map(|name| {
-        artifact
-            .member(name)
-            .and_then(|source| source.read_all().ok())
-            .and_then(|data| String::from_utf8(data).ok())
-            .map(|text| text.trim().to_owned())
-            .filter(|text| !text.is_empty())
-    })
+fn username(artifact: &Artifact) -> Result<Option<String>, ExtractError> {
+    Ok(companion_text(artifact, "username")?.map(|name| name.to_lowercase()))
 }
 
-fn username(artifact: &Artifact) -> Option<String> {
-    text_member(artifact, &["username"]).map(|name| name.to_lowercase())
-}
-
-fn iterations(artifact: &Artifact) -> Option<u32> {
-    text_member(artifact, &["iterations"])
-        .and_then(|text| text.parse::<u32>().ok())
+fn iterations(artifact: &Artifact) -> Result<Option<u32>, ExtractError> {
+    let Some(text) = companion_text(artifact, "iterations")? else {
+        return Ok(None);
+    };
+    text.parse()
+        .ok()
         .filter(|iterations| *iterations > 0)
+        .map(Some)
+        .ok_or_else(|| {
+            ExtractError::Invalid(format!("invalid LastPass CLI iteration count `{text}`"))
+        })
 }
 
 fn build(artifact: &Artifact) -> Result<Lpcli, ExtractError> {
@@ -42,10 +42,10 @@ fn build(artifact: &Artifact) -> Result<Lpcli, ExtractError> {
         .map_err(|error| {
             ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
         })?;
-    let username = username(artifact).ok_or_else(|| {
+    let username = username(artifact)?.ok_or_else(|| {
         ExtractError::Unsupported("missing LastPass CLI username companion (`username`)".to_owned())
     })?;
-    let iterations = iterations(artifact).ok_or_else(|| {
+    let iterations = iterations(artifact)?.ok_or_else(|| {
         ExtractError::Unsupported("missing LastPass CLI iteration companion".to_owned())
     })?;
     Ok(Lpcli {
@@ -78,7 +78,15 @@ impl Extractor for LpcliExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        if artifact.primary().len() < VERIFY_LENGTH {
+        let length = artifact.primary().len();
+        // An HMAC, an IV and the ciphertext of one line, in whole blocks.
+        if !(VERIFY_LENGTH..=MAX_LENGTH).contains(&length)
+            || !length.is_multiple_of(16)
+            || !artifact
+                .primary()
+                .read_all()
+                .is_ok_and(|data| looks_random(&data))
+        {
             return Probe::No;
         }
         Probe::maybe("LastPass CLI verify file has no structural signature; use `--type lpcli`")

@@ -1,7 +1,7 @@
 //! Ethereum PBKDF2 wallets, rendered as `$ethereum$p*<iterations>*<salt>*<ciphertext>*<mac>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Mode, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Ethereum PBKDF2-HMAC-SHA256 wallets.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -9,6 +9,7 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
     name = "Ethereum Wallet, PBKDF2-HMAC-SHA256",
     slug = "ethereum-pbkdf2",
     hashcat = [15600], john = ["ethereum"],
+    modes_fn = ethereum_pbkdf2_modes,
 )]
 pub struct EthereumPbkdf2 {
     /// Iteration count
@@ -26,6 +27,20 @@ pub struct EthereumPbkdf2 {
     /// MAC
     #[field(role = digest, encoding = hex)]
     pub mac: Vec<u8>,
+}
+
+fn ethereum_pbkdf2_modes(value: &EthereumPbkdf2) -> Vec<Mode> {
+    let mut modes = Vec::new();
+    if value.iterations == 0 || value.ciphertext.len() != 32 || value.mac.len() != 32 {
+        return modes;
+    }
+    if value.iterations <= 999_999 && matches!(value.salt.len(), 16 | 32) {
+        modes.push(Mode::Hashcat(15600));
+    }
+    if value.salt.len() <= 64 {
+        modes.push(Mode::John("ethereum"));
+    }
+    modes
 }
 
 impl Parse for EthereumPbkdf2 {

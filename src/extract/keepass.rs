@@ -183,7 +183,6 @@ fn xml_keyfile_key(data: &[u8]) -> Result<Option<[u8; 32]>, ExtractError> {
     Ok(Some(key))
 }
 
-/// Renders the `*1*64*<key>` suffix when a key file accompanies the database.
 /// Digest of the key file, if one is attached.
 pub(super) fn key_file(artifact: &Artifact, xml: bool) -> Result<Option<[u8; 32]>, ExtractError> {
     let Some(source) = artifact.member("keyfile") else {

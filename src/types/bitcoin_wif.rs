@@ -18,16 +18,26 @@ pub struct BitcoinWif {
     /// Bitcoin address (Base58Check or Bech32)
     #[field(role = digest, encoding = ascii)]
     pub address: String,
+
+    /// Whether the public key is compressed (if known; the address does not tell)
+    #[field(role = other, encoding = raw)]
+    pub compressed: Option<bool>,
 }
 
 fn bitcoin_wif_modes(value: &BitcoinWif) -> Vec<Mode> {
-    let modes = match bitcoin_address::kind(&value.address, false) {
-        Some(AddressKind::P2pkh) => [28501, 28502, 30901, 30902],
-        Some(AddressKind::P2wpkh) => [28503, 28504, 30903, 30904],
-        Some(AddressKind::P2sh) => [28505, 28506, 30905, 30906],
+    let [compressed, uncompressed] = match bitcoin_address::kind(&value.address, false) {
+        Some(AddressKind::P2pkh) => [[28501, 30901], [28502, 30902]],
+        Some(AddressKind::P2wpkh) => [[28503, 30903], [28504, 30904]],
+        Some(AddressKind::P2sh) => [[28505, 30905], [28506, 30906]],
         None => return Vec::new(),
     };
-    modes.map(Mode::Hashcat).to_vec()
+    let mut modes = match value.compressed {
+        Some(true) => compressed.to_vec(),
+        Some(false) => uncompressed.to_vec(),
+        None => [compressed, uncompressed].concat(),
+    };
+    modes.sort_unstable();
+    modes.into_iter().map(Mode::Hashcat).collect()
 }
 
 impl Parse for BitcoinWif {
@@ -47,7 +57,10 @@ impl Parse for BitcoinWif {
             AddressKind::P2wpkh => input.to_ascii_lowercase(),
             AddressKind::P2pkh | AddressKind::P2sh => input.to_owned(),
         };
-        Ok(Self { address })
+        Ok(Self {
+            address,
+            compressed: None,
+        })
     }
 }
 
