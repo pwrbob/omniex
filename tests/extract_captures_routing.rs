@@ -235,7 +235,7 @@ fn eigrp_over_ipv6_leaves_the_address_out() {
 }
 
 #[test]
-fn hsrp_reads_its_ipv6_port_and_glbp_and_names_vrrp() {
+fn hsrp_reads_its_ipv6_port_and_glbp() {
     let mut group = vec![1, 40];
     group.extend([4; 40]);
     group.extend([4, 28]);
@@ -262,11 +262,32 @@ fn hsrp_reads_its_ipv6_port_and_glbp_and_names_vrrp() {
             "d1".repeat(16)
         )]
     );
+}
 
-    let vrrp = sent(112, &[0x21, 1, 100, 1, 254, 254, 0, 0, 0, 0, 0, 0]);
-    let mut advertisement = vrrp.clone();
-    advertisement[24] = 1;
-    reported("hsrp", &plain, &advertisement, "VRRP");
+#[test]
+fn vrrp_is_read_with_ciscos_md5_authentication() {
+    // Header with the authentication type at 4 and the interval at 5, address,
+    // authentication data, four more bytes and the digest.
+    let mut packet = vec![0x21, 1, 100, 1, 254, 1, 0xaa, 0xbb, 10, 0, 0, 9];
+    packet.extend([0; 12]);
+    packet.extend([0xd1; 16]);
+    let lines = john("hsrp", &artifact(&[sent(112, &packet)])).unwrap();
+    let covered = format!("21016401fe0100000a000009{}", "00".repeat(8));
+    assert_eq!(lines, [format!("$hsrp${covered}${}", "d1".repeat(16))]);
+
+    let mut plain = packet.clone();
+    plain[4..6].copy_from_slice(&[1, 254]);
+    assert_eq!(probe("hsrp", &artifact(&[sent(112, &plain)])), Probe::No);
+
+    let mut two = packet.clone();
+    two[3] = 2;
+    two.splice(12..12, [10, 0, 0, 10]);
+    reported(
+        "hsrp",
+        &sent(112, &packet),
+        &sent(112, &two),
+        "not one address",
+    );
 }
 
 #[test]

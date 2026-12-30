@@ -69,6 +69,24 @@ def hsrp_v2():
     )
 
 
+def vrrp():
+    # Cisco's authentication type 254. John's first vrrp2john.py gives what the
+    # digest covers: the header with a zero checksum, one address and the empty
+    # authentication data. It says nothing of the four bytes after them.
+    covered = struct.pack(
+        "!BBBBBBH4s8s", 0x21, 9, 100, 1, 254, 1, 0, bytes([10, 0, 9, 1]), bytes(8)
+    )
+    digest = keyed_md5(PASSWORD, covered)
+    packet = covered + bytes(4) + digest
+    checksum = struct.pack("!H", internet_checksum(packet))
+    packet = packet[:6] + checksum + packet[8:]
+    return (
+        Ether(dst="01:00:5e:00:00:12")
+        / IP(src="10.0.9.2", dst="224.0.0.18", ttl=255, proto=112)
+        / Raw(packet)
+    )
+
+
 def eigrp_header(checksum=0):
     return struct.pack("!BBHIIIHH", 2, 5, checksum, 0, 0, 0, 0, 100)
 
@@ -288,6 +306,7 @@ def netntlmv1():
 def main():
     wrpcap(str(ROOT / "hsrp" / "crack.pcap"), [hsrp_v1()])
     wrpcap(str(ROOT / "hsrp" / "crack2.pcap"), [hsrp_v2()])
+    wrpcap(str(ROOT / "hsrp" / "vrrp.pcap"), [vrrp()])
     wrpcap(str(ROOT / "eigrp" / "crack.pcap"), [eigrp(md5=True)])
     wrpcap(str(ROOT / "eigrp" / "crack-sha256.pcap"), [eigrp(md5=False)])
     wrpcap(str(ROOT / "tacacs-plus" / "crack.pcap"), [tacacs_reply()])

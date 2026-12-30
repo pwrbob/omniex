@@ -1,5 +1,4 @@
-//! HSRP, HSRPv2 and GLBP MD5 authentication extraction. VRRP packets with
-//! MD5 authentication are reported only.
+//! HSRP, HSRPv2, GLBP and VRRP MD5 authentication extraction.
 
 use std::collections::BTreeSet;
 
@@ -106,6 +105,31 @@ fn glbp(data: &[u8], source: &[u8]) -> Option<Hsrp> {
     })
 }
 
+/// Whether a VRRP packet is of version 2 with Cisco's MD5 authentication.
+fn is_vrrp_md5(data: &[u8]) -> bool {
+    data.first() == Some(&0x21) && data.get(4) == Some(&254)
+}
+
+/// Reads a VRRP packet as John's vrrp2john.py did: the digest is at the end and
+/// covers the header, the address and the empty authentication data, with the
+/// checksum zeroed. pcap2john.py, which replaced it, leaves the digest in the
+/// salt, so its lines never crack. How several addresses are covered is not
+/// known.
+fn vrrp(data: &[u8]) -> Option<Hsrp> {
+    const COVERED: usize = 20;
+    const CHECKSUM: std::ops::Range<usize> = 6..8;
+    const SHORTEST: usize = 40;
+    if data.len() < SHORTEST || data[3] != 1 {
+        return None;
+    }
+    let mut packet = data[..COVERED].to_vec();
+    packet[CHECKSUM].fill(0);
+    Some(Hsrp {
+        packet,
+        digest: *data.last_chunk()?,
+    })
+}
+
 struct Found {
     values: Vec<Hsrp>,
     left_out: LeftOut,
@@ -117,24 +141,24 @@ fn scan_records(artifact: &Artifact) -> Result<Found, ExtractError> {
     let mut values = Vec::new();
     let mut left_out = LeftOut::default();
     let end = net::scan_ip(artifact.primary(), |ip| {
-        if ip.protocol == PROTOCOL_VRRP {
-            // Version 2 with Cisco's authentication type for MD5.
-            if ip.payload.first() == Some(&0x21) && ip.payload.get(5) == Some(&254) {
-                left_out.add("VRRP packets with MD5 authentication, which are not read");
+        let value = if ip.protocol == PROTOCOL_VRRP && is_vrrp_md5(ip.payload) {
+            let value = vrrp(ip.payload);
+            if value.is_none() && ip.whole {
+                left_out.add("VRRP packets with MD5 authentication and not one address");
             }
-            return;
-        }
-        if ip.protocol != net::PROTOCOL_UDP {
-            return;
-        }
-        let Some((source, destination, data)) = net::udp(ip.payload) else {
-            return;
-        };
-        let uses = |port| source == port || destination == port;
-        let value = if uses(HSRP_PORT) || uses(HSRP_IPV6_PORT) {
-            record(data)
-        } else if uses(GLBP_PORT) && ip.version == 4 {
-            glbp(data, &ip.source[..4])
+            value
+        } else if ip.protocol == net::PROTOCOL_UDP {
+            let Some((source, destination, data)) = net::udp(ip.payload) else {
+                return;
+            };
+            let uses = |port| source == port || destination == port;
+            if uses(HSRP_PORT) || uses(HSRP_IPV6_PORT) {
+                record(data)
+            } else if uses(GLBP_PORT) && ip.version == 4 {
+                glbp(data, &ip.source[..4])
+            } else {
+                None
+            }
         } else {
             None
         };
@@ -169,7 +193,7 @@ fn split_too_long(values: Vec<Hsrp>) -> (Vec<Hsrp>, usize) {
 fn probe_records(artifact: &Artifact) -> Probe {
     match scan_records(artifact) {
         Ok(found) if !found.values.is_empty() => {
-            Probe::yes("HSRP or GLBP MD5 authentication records")
+            Probe::yes("HSRP, GLBP or VRRP MD5 authentication records")
         }
         Ok(found) => found.end.probe(),
         Err(ExtractError::Unsupported(_)) => Probe::No,
