@@ -6,7 +6,10 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, OptionSpec, Probe, found_or};
+use super::{
+    Artifact, ExtractError, Extracted, Extractor, OptionSpec, Probe, TEXT_PROBE_PREFIX,
+    budget_exceeded, found_or,
+};
 use crate::types::BitwardenMasterHash;
 use crate::{HashType, HashValue};
 
@@ -199,6 +202,13 @@ fn parse(artifact: &Artifact) -> Result<Vec<BitwardenMasterHash>, ExtractError> 
     )
 }
 
+fn names_key_hash(start: &[u8]) -> bool {
+    start.starts_with(b"{")
+        && ["masterKeyHash", "keyHash"]
+            .iter()
+            .any(|name| memchr::memmem::find(start, name.as_bytes()).is_some())
+}
+
 impl Extractor for BitwardenMasterHashExtractor {
     fn slug(&self) -> &'static str {
         BitwardenMasterHash::SLUG
@@ -211,6 +221,14 @@ impl Extractor for BitwardenMasterHashExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parse(artifact) {
             Ok(_) => Probe::yes("Bitwarden local account data"),
+            Err(error) if budget_exceeded(&error) => {
+                match artifact.primary().read_vec(0, TEXT_PROBE_PREFIX) {
+                    Ok(start) if names_key_hash(&start) => {
+                        Probe::maybe("Bitwarden account data too large to read for detection")
+                    }
+                    _ => Probe::No,
+                }
+            }
             Err(_) => Probe::No,
         }
     }

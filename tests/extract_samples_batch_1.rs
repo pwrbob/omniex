@@ -159,10 +159,10 @@ fn encdv_probe_requires_a_structural_header() {
     );
 
     let index = artifact("encdatavault-md5", "index-v3.dat");
-    assert_eq!(
+    assert!(matches!(
         probe("encdatavault-md5", &index),
-        omniex::extract::Probe::No
-    );
+        omniex::extract::Probe::Maybe(reason) if reason.contains("keychain")
+    ));
     assert!(extractor.extract(&index).is_err());
 }
 

@@ -1157,7 +1157,20 @@ fn keyrings_inside_the_data_of_another_are_not_read_again() {
 fn deeply_nested_xml_is_refused() {
     let nested = "<a>".repeat(5000);
     let entities = "<!DOCTYPE a [<!ENTITY b \"<a><a>\">]><a>&b;</a>";
-    for text in [&nested[..], entities, "<", "<a b=\"", "<!--"] {
+    let names: String = (0..5000).map(|index| format!(" a{index}=\"\"")).collect();
+    let attributes = format!("<a{names}/>");
+    let namespaces: String = (0..100)
+        .map(|index| format!("<a xmlns:n{index}=\"n\">"))
+        .collect();
+    for text in [
+        &nested[..],
+        &attributes,
+        &namespaces,
+        entities,
+        "<",
+        "<a b=\"",
+        "<!--",
+    ] {
         assert!(!matches!(detect(text), extract::Selection::Unique(_)));
     }
 }
@@ -1559,4 +1572,32 @@ fn a_telegram_profile_without_a_passcode_is_named() {
         data.extend(hex::decode(key).unwrap());
         assert!(unsupported_reason(data).contains("without a local passcode"));
     }
+}
+
+#[test]
+fn a_large_bitwarden_file_is_a_candidate() {
+    let data = String::from_utf8(fixture("bitwarden-master-hash/data.json")).unwrap();
+    let large = data.replacen(
+        '{',
+        &format!("{{\"padding\":\"{}\",", "x".repeat(3 << 20)),
+        1,
+    );
+    let at_end = matches!(
+        detect(large),
+        extract::Selection::Unique(found) if found.slug() == "bitwarden-master-hash"
+    );
+    assert!(!at_end, "the start of the file does not name an account");
+    let large = data.replacen(
+        "\n}",
+        &format!(",\"padding\":\"{}\"}}", "x".repeat(3 << 20)),
+        1,
+    );
+    let extract::Selection::Unconfirmed(found) = detect(large) else {
+        panic!("must be a candidate");
+    };
+    assert!(
+        found
+            .iter()
+            .any(|found| found.extractor.slug() == "bitwarden-master-hash")
+    );
 }
