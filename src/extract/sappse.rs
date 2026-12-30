@@ -178,22 +178,38 @@ fn parse(artifact: &Artifact) -> Result<Sappse, ExtractError> {
     })
 }
 
+/// Whether the file starts as an encrypted PSE does: a sequence with the
+/// version and the content tag. Certificates and other DER files differ there.
+fn has_container(artifact: &Artifact) -> bool {
+    let Ok(data) = artifact.primary().read_all() else {
+        return false;
+    };
+    let Some((&TAG_SEQUENCE, rest)) = data.split_first() else {
+        return false;
+    };
+    let length = match rest.first() {
+        Some(length @ 0x80..) => 1 + usize::from(length & 0x7f),
+        _ => 1,
+    };
+    let mut file = Der::new(rest.get(length..).unwrap_or_default());
+    let version = expect_tag(&mut file, TAG_INTEGER, "version").and_then(parse_integer);
+    version.is_ok()
+        && file
+            .data
+            .first()
+            .is_some_and(|tag| matches!(*tag, TAG_ENCRYPTED_CONTENT_V2 | TAG_ENCRYPTED_CONTENT_V4))
+}
+
 impl Extractor for SappseExtractor {
     fn slug(&self) -> &'static str {
         Sappse::SLUG
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match artifact.primary().read_all() {
-            Ok(data) if data.first() == Some(&TAG_SEQUENCE) => {}
-            _ => return Probe::No,
-        }
         match parse(artifact) {
             Ok(_) => Probe::yes("SAP PSE encrypted v2 container"),
-            Err(ExtractError::Invalid(reason)) if reason.starts_with("SAP PSE file has tag") => {
-                Probe::No
-            }
-            Err(error) => Probe::maybe(error.to_string()),
+            Err(error) if has_container(artifact) => Probe::maybe(error.to_string()),
+            Err(_) => Probe::No,
         }
     }
 

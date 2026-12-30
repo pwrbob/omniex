@@ -1,4 +1,5 @@
-//! Domain Cached Credentials 2 records from SECURITY hive exports and dumps.
+//! `$DCC2$` lines of Domain Cached Credentials 2 in text dumps, such as those
+//! of secretsdump. A SECURITY hive itself is not read.
 
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
 use crate::types::Dcc2;

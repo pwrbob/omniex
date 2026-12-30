@@ -16,11 +16,12 @@ README badge counts checked lines in this file.
 ## Windows
 
 - [x] SAM hive local account NT hashes (`ntlm`)
-- [x] SECURITY hive cached domain credentials (`dcc2`)
-- [x] SECURITY hive DPAPI masterkeys (`dpapi`)
+- [x] Cached domain credentials in text dumps (`dcc2`)
+- [ ] SECURITY hive cached domain credentials
+- [ ] SECURITY hive DPAPI masterkeys
 - [x] User DPAPI masterkey files (`dpapi`; the account SID comes from `--opt sid=` or the `Protect\<SID>` folder)
-- [x] Windows Credential Manager vaults (`dpapi`)
-- [x] Windows Hello PIN and container data (`windows-hello`)
+- [ ] Windows Credential Manager vaults
+- [x] Windows Hello PIN records in text dumps (`windows-hello`)
 - [x] BitLocker recovery keys and VMK material (`bitlocker`)
 
 ## Unix and directory credentials
@@ -42,7 +43,7 @@ README badge counts checked lines in this file.
 - [x] Login keychain (`apple-keychain`)
 - [x] Secure Notes (`apple-secure-notes`)
 - [x] macOS local account password plists (`macos-sha1`, `macos-sha512`, `macos-pbkdf2-sha512`)
-- [x] iCloud keychain records
+- [ ] iCloud keychain records
 - [x] iOS keychain records from a backup (`keyring`, `iphone-passcode`)
 - [x] iTunes and Finder iOS backups (`itunes-backup`)
 - [x] Apple iWork 2013/2014 documents with an iwpv2 verifier (`iwork`)
@@ -99,7 +100,7 @@ README badge counts checked lines in this file.
 - [x] PKCS#12 and PFX bundles (`pkcs12`)
 - [x] PKCS#8 and PEM private keys (`pem-private-key`)
 - [x] PEM private keys in the John serialization (`pem`)
-- [x] JKS and JCEKS private keys (`jks-private-key`)
+- [x] JKS private keys (`jks-private-key`)
 - [x] OpenSSH private keys (`sshng`)
 - [x] PuTTY private keys (`putty`)
 - [x] XCA databases (`xca`)
@@ -133,7 +134,7 @@ README badge counts checked lines in this file.
 
 - [x] Firefox `key4.db` master-password verifier (`mozilla-aes`)
 - [x] Firefox `key3.db` and `key4.db` 3DES master-password verifiers (`mozilla-3des`)
-- [x] Safari saved-password records in the login keychain
+- [ ] Safari saved-password records in the login keychain
 
 ## Wallets and cryptocurrency stores
 

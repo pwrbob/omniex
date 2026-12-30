@@ -55,6 +55,7 @@ fn read_u32_be(data: &[u8], offset: usize) -> u32 {
 }
 
 struct Header {
+    version: u8,
     parameter: u8,
     salt: [u8; 8],
     check: [u8; 8],
@@ -75,11 +76,21 @@ fn header(source: &dyn ReadAt) -> Result<Header, ExtractError> {
             "ENCDataVault header not found".to_owned(),
         ));
     }
+    let version = match u32::from_le_bytes([data[4], data[5], data[6], data[7]]) {
+        1 => 1,
+        3 => 3,
+        other => {
+            return Err(ExtractError::Unsupported(format!(
+                "unsupported ENCDataVault version {other}"
+            )));
+        }
+    };
     let parameter = u32::from_le_bytes([data[8], data[9], data[10], data[11]]);
     let parameter = u8::try_from(parameter).map_err(|_| {
         ExtractError::Invalid("ENCDataVault cipher parameter is invalid".to_owned())
     })?;
     Ok(Header {
+        version,
         parameter,
         salt: data[12..20].try_into().expect("eight-byte salt"),
         check: data[20..28].try_into().expect("eight-byte check value"),
@@ -142,6 +153,9 @@ fn keychain_tail(source: &dyn ReadAt) -> Result<Vec<u8>, ExtractError> {
     Ok(tail[4..].to_vec())
 }
 
+const NEEDS_KEYCHAIN: &str =
+    "the ENCDataVault keychain.dat is required; pass it with `--companion keychain=PATH`";
+
 struct Vault {
     version: u8,
     header: Header,
@@ -150,28 +164,19 @@ struct Vault {
 }
 
 fn vault(artifact: &Artifact) -> Result<Vault, ExtractError> {
-    let filesystem = member_named(artifact, "filesystem");
-    let index = member_named(artifact, "index");
-    let keychain = member_named(artifact, "keychain");
-    let (source, version) = if let Some(source) = filesystem {
-        (source, 1)
-    } else if let Some(source) = index {
-        (source, 3)
-    } else if keychain.is_some() {
-        (artifact.primary(), 3)
-    } else {
-        (artifact.primary(), 1)
-    };
+    let source = member_named(artifact, "filesystem")
+        .or_else(|| member_named(artifact, "index"))
+        .unwrap_or_else(|| artifact.primary());
     let header = header(source)?;
+    let version = header.version;
 
     let key_derivation = match member_named(artifact, "enckey") {
         Some(enckey) => Some(key_derivation(enckey)?),
         None => None,
     };
     let keychain = if version == 3 {
-        let keychain = keychain.ok_or_else(|| {
-            ExtractError::Unsupported("ENCDataVault keychain.dat is required".to_owned())
-        })?;
+        let keychain = member_named(artifact, "keychain")
+            .ok_or_else(|| ExtractError::Unsupported(NEEDS_KEYCHAIN.to_owned()))?;
         Some(keychain_tail(keychain)?)
     } else {
         None
@@ -201,6 +206,11 @@ fn md5_vault(artifact: &Artifact) -> Result<EncDataVaultMd5, ExtractError> {
 }
 
 fn pbkdf2_vault(artifact: &Artifact) -> Result<EncDataVaultPbkdf2, ExtractError> {
+    if member_named(artifact, "enckey").is_none() {
+        return Err(ExtractError::Unsupported(
+            "the ENCDataVault has no enckey.dat".to_owned(),
+        ));
+    }
     let vault = vault(artifact)?;
     let (salt, iterations) = vault.key_derivation.ok_or_else(|| {
         ExtractError::Unsupported("the ENCDataVault has no enckey.dat".to_owned())
@@ -241,6 +251,9 @@ macro_rules! vault_extractor {
             fn probe(&self, artifact: &Artifact) -> Probe {
                 match $parse(artifact) {
                     Ok(_) => Probe::yes("ENCDataVault encrypted vault header"),
+                    Err(ExtractError::Unsupported(reason)) if reason == NEEDS_KEYCHAIN => {
+                        Probe::maybe(reason)
+                    }
                     Err(_) => Probe::No,
                 }
             }

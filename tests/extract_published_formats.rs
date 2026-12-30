@@ -1218,3 +1218,345 @@ fn a_cut_key_at_the_end_does_not_hide_the_ones_before() {
         assert_eq!(input.take_skipped().len(), 1, "{slug}");
     }
 }
+
+/// One entry of a compound file: name, kind (1 storage, 2 stream), the links to
+/// its left and right sibling and its child, and the content.
+type OleEntry<'a> = (&'a str, u8, [u32; 3], Vec<u8>);
+
+const NONE: u32 = u32::MAX;
+const END: u32 = 0xffff_fffe;
+
+/// A compound file ([MS-CFB]) with 512-byte sectors and all streams in regular
+/// sectors. The entries follow the root, whose child is the first of them.
+fn compound_file(entries: &[OleEntry]) -> Vec<u8> {
+    let directory_sectors = (entries.len() + 1).div_ceil(4);
+    let mut fat = vec![0xffff_fffd_u32];
+    fat.extend((1..=directory_sectors).map(|at| {
+        if at == directory_sectors {
+            END
+        } else {
+            u32::try_from(at + 1).unwrap()
+        }
+    }));
+    let mut directory = Vec::new();
+    let mut body = Vec::new();
+    let mut entry = |name: &str, kind: u8, links: [u32; 3], start: u32, size: usize| {
+        let mut entry = utf16(name);
+        let length = u16::try_from(entry.len() + 2).unwrap();
+        entry.resize(64, 0);
+        entry.extend(length.to_le_bytes());
+        entry.extend([kind, 1]);
+        entry.extend(links.map(u32::to_le_bytes).concat());
+        entry.resize(116, 0);
+        entry.extend(start.to_le_bytes());
+        entry.extend(u32::try_from(size).unwrap().to_le_bytes());
+        // Old writers left this undefined.
+        entry.extend(0xdead_beef_u32.to_le_bytes());
+        directory.extend(entry);
+    };
+    entry("Root Entry", 5, [NONE, NONE, 1], END, 0);
+    for (name, kind, links, data) in entries {
+        let start = u32::try_from(fat.len()).unwrap();
+        let sectors = data.len().div_ceil(512);
+        entry(name, *kind, *links, start, data.len());
+        for index in 1..=sectors {
+            let next = start + u32::try_from(index).unwrap();
+            fat.push(if index == sectors { END } else { next });
+        }
+        body.extend(data);
+        body.resize(body.len().next_multiple_of(512), 0);
+    }
+    directory.resize(directory_sectors * 512, 0);
+
+    let mut data = vec![0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+    data.resize(24, 0);
+    data.extend([0x3e, 0, 3, 0, 0xfe, 0xff, 9, 0, 6, 0]);
+    data.resize(44, 0);
+    data.extend(
+        [1_u32, 1, 0, 0, END, 0, END, 0, 0]
+            .map(u32::to_le_bytes)
+            .concat(),
+    );
+    data.resize(512, 0xff);
+    data.extend(fat.iter().flat_map(|next| next.to_le_bytes()));
+    data.resize(1024, 0xff);
+    [data, directory, body].concat()
+}
+
+fn word_document(flags: u8) -> Vec<u8> {
+    let mut data = vec![0xec, 0xa5];
+    data.resize(11, 0);
+    data.push(flags);
+    data.resize(64, 0);
+    data
+}
+
+fn rc4_header() -> Vec<u8> {
+    [vec![1, 0, 1, 0], (0..48).collect()].concat()
+}
+
+/// A CryptoAPI header with a verifier, as Office 2002 writes it.
+fn cryptoapi(key_size: u32) -> Vec<u8> {
+    let fields = [4_u32, 32, 4, 0, 0x6801, 0x8004, key_size, 1, 0, 0];
+    let mut data = vec![2, 0, 2, 0];
+    data.extend(fields.map(u32::to_le_bytes).concat());
+    data.extend(16_u32.to_le_bytes());
+    data.extend(0..32);
+    data.extend(20_u32.to_le_bytes());
+    data.extend(0..20);
+    data
+}
+
+fn unsupported_reason(data: Vec<u8>) -> String {
+    match detect(data) {
+        extract::Selection::Unsupported(found) => found.reason,
+        _ => panic!("must be unsupported"),
+    }
+}
+
+#[test]
+fn a_word_document_may_embed_a_workbook() {
+    let data = compound_file(&[
+        ("WordDocument", 2, [2, 3, NONE], word_document(1)),
+        ("0Table", 2, [NONE; 3], rc4_header()),
+        ("ObjectPool", 1, [NONE, NONE, 4], Vec::new()),
+        ("Workbook", 2, [NONE; 3], vec![9, 8, 0, 0]),
+    ]);
+    let found = run("oldoffice", &artifact(data.clone()), Tool::John).unwrap();
+    assert!(found[0].starts_with("$oldoffice$1*000102"));
+    assert!(matches!(
+        detect(data),
+        extract::Selection::Unique(found) if found.slug() == "oldoffice"
+    ));
+}
+
+#[test]
+fn word_protections_without_a_hash_are_named() {
+    let document = |document: Vec<u8>, table: Vec<u8>| {
+        compound_file(&[
+            ("WordDocument", 2, [2, NONE, NONE], document),
+            ("0Table", 2, [NONE; 3], table),
+        ])
+    };
+    let plain = document(word_document(0), rc4_header());
+    assert!(unsupported_reason(plain).contains("not encrypted"));
+    let obfuscated = document(word_document(0x81), rc4_header());
+    assert!(unsupported_reason(obfuscated).contains("XOR"));
+    let mut word95 = word_document(1);
+    word95[0] = 0xdc;
+    assert!(unsupported_reason(document(word95, Vec::new())).contains("XOR"));
+
+    let rc4_56 = document(word_document(1), cryptoapi(56));
+    let found = run("oldoffice", &artifact(rc4_56.clone()), Tool::John).unwrap();
+    assert!(found[0].starts_with("$oldoffice$5*"), "{}", found[0]);
+    let mut cut = rc4_56;
+    cut.truncate(cut.len() - 100);
+    assert_eq!(run("oldoffice", &artifact(cut), Tool::John).unwrap(), found);
+}
+
+#[test]
+fn excel_records_are_checked_and_old_workbooks_named() {
+    let book =
+        |name: &'static str, record: &[u8]| compound_file(&[(name, 2, [NONE; 3], record.to_vec())]);
+    let short = book("Workbook", &[0x2f, 0, 5, 0, 1, 0, 2, 0, 0]);
+    let reason = failure("oldoffice", &artifact(short));
+    assert!(reason.contains("truncated"), "{reason}");
+    let old = book("Book", &[0x2f, 0, 4, 0, 1, 2, 3, 4]);
+    assert!(unsupported_reason(old).contains("XOR"));
+}
+
+#[test]
+fn a_presentation_saved_again_keeps_its_encryption_record() {
+    // The container at 0, then the first edit with its directory, and a newer
+    // edit whose directory starts at another ID.
+    let mut document = vec![0x0f, 0, 0x14, 0x2f, 0, 0, 0, 0];
+    document.extend(cryptoapi(40));
+    let edit = |document: &mut Vec<u8>, last: u32, first: u32, offset: u32| {
+        let directory = u32::try_from(document.len()).unwrap();
+        document.extend([0, 0, 0x72, 0x17, 8, 0, 0, 0]);
+        document.extend((first | 1 << 20).to_le_bytes());
+        document.extend(offset.to_le_bytes());
+        let at = u32::try_from(document.len()).unwrap();
+        document.extend([0, 0, 0xf5, 0x0f, 32, 0, 0, 0]);
+        document.extend(
+            [0, 0, last, directory, 1, 9, 0, 7]
+                .map(u32::to_le_bytes)
+                .concat(),
+        );
+        at
+    };
+    let first = edit(&mut document, 0, 7, 0);
+    let second = edit(&mut document, first, 3, 0xffff);
+    let user = [vec![0; 16], second.to_le_bytes().to_vec(), vec![0; 4]].concat();
+    let data = compound_file(&[
+        ("PowerPoint Document", 2, [2, NONE, NONE], document),
+        ("Current User", 2, [NONE; 3], user),
+    ]);
+    let found = run("oldoffice", &artifact(data), Tool::John).unwrap();
+    assert!(found[0].starts_with("$oldoffice$3*000102"), "{}", found[0]);
+}
+
+#[test]
+fn one_response_shared_by_many_messages_is_read_once() {
+    let message = ntlm_authenticate("alice", &[0x11; 64]);
+    let mut frame = Vec::new();
+    for _ in 0..50 {
+        frame.extend(&message[..64]);
+    }
+    frame.extend(&message[64..]);
+    frame.extend([0; 4096]);
+    let input = capture(&[
+        tcp(1001, 445, true, 1, &ntlm_challenge([0x11; 8])),
+        tcp(1001, 445, false, 1, &frame),
+    ]);
+    let found = extract::by_slug("netntlmv2").unwrap().extract(&input);
+    assert!(found.unwrap().len() < 50);
+}
+
+#[test]
+fn kerberos_exports_report_what_they_leave_out() {
+    let key = "aa".repeat(32);
+    let text = format!(
+        "SAM Username         : alice\n* Primary:Kerberos-Newer-Keys *\n    \
+         Default Salt : EXAMPLE.COMalice\n    Credentials\n      \
+         aes256_hmac       (4096) : {key}\n\n\
+         bob:aes256-cts-hmac-sha1-96:{key}\n\
+         carol:aes256-cts-hmac-sha1-96:aabbcc\n12:17:45\n"
+    );
+    let wide: Vec<u8> = format!("\u{feff}{text}")
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    for data in [text.clone().into_bytes(), wide] {
+        let input = artifact(data);
+        assert_eq!(run("krb5db-aes", &input, Tool::John).unwrap().len(), 1);
+        let notes = input.take_skipped().join("; ");
+        assert!(notes.contains("--opt realm="), "{notes}");
+    }
+    let realm = with_option(artifact(text), "realm", "EXAMPLE.COM");
+    assert_eq!(run("krb5db-aes", &realm, Tool::John).unwrap().len(), 2);
+    assert!(realm.take_skipped()[0].contains("wrong length"));
+}
+
+#[test]
+fn bitwarden_salts_are_lower_case_and_old_clients_have_an_option() {
+    let data = String::from_utf8(fixture("bitwarden-master-hash/data.json")).unwrap();
+    let upper = data.replace("noreply@hashcat.net", "NoReply@Hashcat.net");
+    let expected = lines("bitwarden-master-hash/data.hash");
+    let slug = "bitwarden-master-hash";
+    assert_eq!(
+        run(slug, &artifact(upper), Tool::Hashcat).unwrap(),
+        expected
+    );
+    let mut options = ExtractOptions::new();
+    options.set("legacy", None);
+    let old = run(slug, &artifact(data).with_options(options), Tool::Hashcat).unwrap();
+    assert_eq!(old, [expected[0].replacen("*2*", "*1*", 1)]);
+}
+
+#[test]
+fn java_stores_without_a_readable_key_are_told_apart() {
+    let reason = unsupported_reason(fixture("jks-private-key/keystore.jceks"));
+    assert!(reason.contains("JCEKS"), "{reason}");
+    let mut trust_store = vec![0xfe, 0xed, 0xfe, 0xed, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 2];
+    trust_store.extend(b"\0\x02ca\0\0\0\0\0\0\0\0\0\x05X.509\0\0\0\x03\x30\x01\0");
+    trust_store.extend([0; 20]);
+    let stored = failure("jks-private-key", &artifact(trust_store.clone()));
+    assert!(stored.contains("no private key entries"), "{stored}");
+    assert_eq!(probe("jks-private-key", &artifact(trust_store)), Probe::No);
+}
+
+#[test]
+fn an_enc_data_vault_index_is_read_by_its_header() {
+    let index = fixture("encdatavault-md5/index-v3.dat");
+    let alone = Artifact::from_bytes("vaultheader.bin", index.clone());
+    assert!(matches!(
+        probe("encdatavault-md5", &alone),
+        Probe::Maybe(reason) if reason.contains("--companion keychain=")
+    ));
+    let keychain = MemorySource::from(fixture("encdatavault-md5/keychain-v3.dat"));
+    let both = Artifact::from_bytes("vaultheader.bin", index).with_member("keychain", keychain);
+    assert_eq!(
+        run("encdatavault-md5", &both, Tool::John).unwrap(),
+        lines("encdatavault-md5/index-v3.hash")
+    );
+}
+
+#[test]
+fn a_sparse_bundle_token_asks_for_its_first_band() {
+    let data = fixture("apple-dmg-v2-3des/sample.dmg");
+    let offset = u64::from_be_bytes(data[64..72].try_into().unwrap());
+    let token = data[..usize::try_from(offset).unwrap()].to_vec();
+    assert!(matches!(
+        probe("apple-dmg-v2-3des", &artifact(token)),
+        Probe::Maybe(reason) if reason.contains("bands/0")
+    ));
+}
+
+#[test]
+fn certificates_are_not_taken_for_a_pse() {
+    let certificate = der(0x30, &der(0x30, &[0xa0, 3, 2, 1, 2, 2, 1, 5]));
+    assert_eq!(probe("sappse", &artifact(certificate)), Probe::No);
+}
+
+#[test]
+fn a_wrapped_as400_profile_is_reported() {
+    let mut data = fixture("as400/profile.bin");
+    data[100] = 0x11;
+    assert!(failure("as400-des", &artifact(data)).contains("wrapped"));
+}
+
+#[test]
+fn mac_volumes_are_detected_in_partitions() {
+    for (slug, file) in [
+        ("apfs", "apfs/sample.img"),
+        ("filevault2", "filevault2/sample.img"),
+    ] {
+        let mut disk = disk_with(&[]);
+        disk.resize(8 << 20, 0);
+        disk[0x1be + 8..0x1be + 12].copy_from_slice(&(16_384_u32).to_le_bytes());
+        disk.extend(fixture(file));
+        assert!(
+            matches!(detect(disk), extract::Selection::Unique(found) if found.slug() == slug),
+            "{slug}"
+        );
+    }
+}
+
+#[test]
+fn a_telegram_profile_without_a_passcode_is_named() {
+    // Keys sealed with an empty passcode under the salt 00 to 1f, in the scheme
+    // that telegram2john.py undoes, before and after Desktop 2.1.14.
+    for (version, key) in [
+        (
+            1_003_008_u32,
+            concat!(
+                "3817ea59ea8b57c9bef574e3927c5c9f7591dff44dc986d5953972a9672dbf9e7f36c68ae8d43eded49d87319adb6453",
+                "480c1babaa6485f4d444d2696f87775095828c0752a32ccf2d2d6cbd49163c8eb99cd710cd66aec799119eb244ff01e2",
+                "1b77723481ee50b6f6bc6b9edf81e041ce0a90d365914d9449ee9465016f2b36de51d9ea13d28b7566e0e65255e4ef94",
+                "7fd13bbe49d9e091faa848a781a3c883b89b54fe4c3f85712d720b6bf1bb5607a945fec6c60ef1a5801f8131b3ba77ad",
+                "880e0d465c476d630010aee7b3e3d4b775c5ec2bceef3f66f1fdbf184959ae2fc7445105ce380d32bcc17c649661f8b4",
+                "3cd6a89000b1b07a54634d97335439175a8a60ee768666f67179b2604e3feb7681e6faecfb017ab580eea68c0dd24d41",
+            ),
+        ),
+        (
+            5_010_001,
+            concat!(
+                "3817ea59ea8b57c9bef574e3927c5c9faab7d12b20432f504c9c92645f0600ebe4670d5a28307c2a3450279abf458052",
+                "163fec2f9ae871861df99b0bd37af1fc79573e21eabfce0945f9ee732fe0dd4c51a299f60c2ae92bcc5bf5a10c5b3f9a",
+                "b55bc5084d09332e7595f0101925427abd285e4ca6bc5fc6195426d15aa4d8e4193c3862590ead1463296472247b972f",
+                "ee09c6b4158ddb250dbc4fe92ee52973fb0714222f4d7f05967754a8024f33ec802840aec3a581ef8fae6c76269dc89b",
+                "e8438f54c9ca8c1623ef1cddb1296286bc5bc39501a3e30ab05a93f6b1e567a035459160bce26e1f6f69558c4e9ddccf",
+                "5813314826d384fdb6e5cab9d90ad198766eb15eafe1af7a00efe81a32049515d70f0bf3f331641dbed66930482bc278",
+            ),
+        ),
+    ] {
+        let mut data = b"TDF$".to_vec();
+        data.extend(version.to_le_bytes());
+        data.extend(32_u32.to_be_bytes());
+        data.extend(0..32);
+        data.extend(288_u32.to_be_bytes());
+        data.extend(hex::decode(key).unwrap());
+        assert!(unsupported_reason(data).contains("without a local passcode"));
+    }
+}

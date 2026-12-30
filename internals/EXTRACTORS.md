@@ -19,9 +19,8 @@ This file documents the extractors currently registered in
   database does not record its KDF parameters.
 - `fernet` - Fernet tokens whose version, timestamp, IV, ciphertext, and HMAC
   layout is valid.
-- `jwt` - HMAC JSON Web Tokens whose header, payload, algorithm, and signature
-  length are structurally valid. Non-HMAC JWTs are reported as possible
-  candidates and require `--type`.
+- `jwt` - JSON Web Tokens with an HMAC signature, anywhere in a text. Tokens
+  with another algorithm are named as unsupported.
 - `known-hosts` - Hashed SSH `known_hosts` entries (John only).
 - `pwsafe` - Password Safe v3 databases. hashcat `40011` needs the first 360 bytes, which a small database does not have.
 - `encfs` - EncFS `.encfs6.xml` configurations (John only).
@@ -106,7 +105,7 @@ This file documents the extractors currently registered in
 - `openssl-enc` - OpenSSL `enc` files. The `Salted__` envelope is detected directly; the cipher and digest are not stored, so extraction requires `--opt cipher=aes-256|aes-128` and `--opt digest=md5|sha1|sha256`. Ciphertexts that are not a multiple of the AES block size are refused because John's format only serializes AES. Base64 inputs are buffered up to 16 MiB; decode larger files first.
 - `pkcs12` - PKCS#12 and PFX bundle MAC records.
 - `pem-private-key` - PEM private keys.
-- `jks-private-key` - JKS and JCEKS private keys.
+- `jks-private-key` - private keys in JKS key stores. No tool reads those of JCEKS.
 - `sshng` - OpenSSH private keys.
 - `putty` - PuTTY private keys.
 - `xca` - XCA databases.
@@ -116,7 +115,7 @@ This file documents the extractors currently registered in
 - `clipperz` - Clipperz exports.
 - `onepassword-cloud` - 1Password cloudkeychain `profile.js` files.
 - `onepassword-mobile` - 1Password mobile account records.
-- `bitwarden-master-hash` - Bitwarden local data (`data.json`): the master password hash.
+- `bitwarden-master-hash` - Bitwarden local data (`data.json`): the master password hash. Old clients hashed the master key once, which the file does not tell: `--opt legacy`.
 - `lastpass` - LastPass LPB64 vaults, inline-prefixed browser exports, and SQLite `LastPassData` tables with a companion username.
 - `lpcli` - LastPass CLI state with companion username and iteration records.
 - `cryptosafe` - cryptoSafe vaults.
@@ -139,9 +138,9 @@ This file documents the extractors currently registered in
 - `krb5asrep23` - Kerberos AS-REP etype 23 exchanges.
 - `krb5asrep-aes` - Kerberos AS-REP etype 17 and 18 exchanges.
 - `krb5tgs23` - Kerberos TGS-REP etype 23 exchanges.
-- `dcc2` - DCC2 cached domain credential records.
+- `dcc2` - `$DCC2$` records in text dumps.
 - `dpapi` - DPAPI master key records.
-- `windows-hello` - Windows Hello PIN and container records.
+- `windows-hello` - `$WINHELLO$` PIN records in text dumps.
 - `bitlocker` - BitLocker FVE volume metadata and VMK material. Raw volumes, MBR/GPT partitions, VDI images, and unencrypted QCOW2 images are read through the shared container layer. Use `--opt deep` to scan for embedded volumes that are not at a partition start.
 - `veeam` - Veeam VBK backup metadata.
 - `apple-keychain` - macOS login keychains.

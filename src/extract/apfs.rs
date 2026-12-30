@@ -4,6 +4,7 @@ use std::io;
 
 use byteorder::{ByteOrder, LittleEndian};
 
+use super::bitlocker::partition_offsets;
 use super::filevault2::{read_exact, xts_decrypt_sectors};
 use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, found_or};
 use crate::types::Apfs;
@@ -373,8 +374,16 @@ impl Extractor for ApfsExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
+        const EVIDENCE: &str = "APFS container keybag";
+        let source = artifact.primary();
+        for offset in partition_offsets(source) {
+            let mut found = Found::default();
+            if container(source, offset, &mut found).is_ok() && !found.hashes.is_empty() {
+                return Probe::yes(EVIDENCE);
+            }
+        }
         match extract_all(artifact, PROBE_WINDOW) {
-            Ok(_) => Probe::yes("APFS container keybag"),
+            Ok(_) => Probe::yes(EVIDENCE),
             Err(_) => Probe::No,
         }
     }

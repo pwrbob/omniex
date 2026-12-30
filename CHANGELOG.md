@@ -532,6 +532,19 @@ version is zero, a minor release may change the CLI or a serialization.
   and values that refer to each other.
 - A PuTTY, SSH or PKCS#8 key that is cut off or that no line can hold is
   reported and no longer hides the other keys of a file.
+- `oldoffice` reads 56-bit RC4, presentations that were saved again and files
+  that lost their last bytes, and names Word 95 and Excel 95 files.
+- `bitwarden-master-hash` writes the address in lower case, as the salt has it,
+  and takes `--opt legacy` for data of old clients.
+- Unprotected Office documents and Outlook files, Telegram profiles without a
+  passcode, JCEKS keys and tokens without an HMAC are named as such in
+  detection, and no longer spoil `--all` or give a line that cannot crack.
+- FileVault 2 and APFS volumes are detected in the partitions of a disk.
+- `encdatavault-*` takes the version from the header, and an `index.dat` or the
+  token of a sparse bundle says which companion it needs.
+- `krb5db-*` reads UTF-16 exports and reports keys that it leaves out.
+- EXTRACTION.md no longer lists sources that were never read, such as cached
+  credentials in a SECURITY hive.
 
 ## [0.2.4] - 2026-12-14
 
