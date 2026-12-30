@@ -61,7 +61,9 @@ pub fn netntlmv2_modes(value: &NetNtlmV2) -> Vec<crate::Mode> {
     {
         modes.extend([crate::Mode::Hashcat(5600), crate::Mode::Hashcat(27100)]);
     }
-    if !value.identity().contains(['$', ':']) {
+    let identity = value.identity();
+    // Upper case may take more bytes than the name had.
+    if identity.len() <= MAX_USERNAME + MAX_DOMAIN && !identity.contains(['$', ':']) {
         if value.blob.len() == LMV2_BLOB {
             modes.push(crate::Mode::John("netlmv2"));
         } else if JOHN_BLOB.contains(&value.blob.len()) {

@@ -165,6 +165,10 @@ fn netntlmv2_for_hashcat_needs_ascii_names_and_a_short_blob() {
     let lmv2 = render("netntlmv2", &line("Müllerß", "x", 8), Tool::John);
     assert!(lmv2.starts_with("$NETLMv2$MÜLLERßx$"), "{lmv2}");
 
+    // `ɐ` takes two bytes and its upper case three, over John's 105 in all.
+    let growing = line(&"ɐ".repeat(30), &"d".repeat(45), 100);
+    assert!(john("netntlmv2", &growing).is_empty());
+
     let long = omniex::types::NetNtlmV2 {
         username: "ADMIN".to_owned(),
         domain: "CORP".to_owned(),
@@ -241,6 +245,30 @@ fn john_does_not_get_text_with_its_separator() {
             file_name: name.to_owned(),
         })
     };
+    let putty = |comment: &str| {
+        omniex::ModeCompat::modes(&omniex::types::Putty {
+            is_mac: 1,
+            mac: [0; 20],
+            public_key: vec![0; 32],
+            private_key: vec![0; 32],
+            algorithm: Some("ssh-rsa".to_owned()),
+            encryption: Some("aes256-cbc".to_owned()),
+            comment: Some(comment.to_owned()),
+        })
+    };
+    assert_eq!(putty("me@host laptop"), [Mode::John("PuTTY")]);
+    assert!(putty("me@host: laptop").is_empty());
+
+    let clipperz = |username: &str| {
+        omniex::ModeCompat::modes(&omniex::types::Clipperz {
+            verifier: [0; 33],
+            salt: "salt".to_owned(),
+            username: username.to_owned(),
+        })
+    };
+    assert_eq!(clipperz("alice"), [Mode::John("Clipperz")]);
+    assert!(clipperz("alice:home").is_empty());
+
     assert_eq!(zip("a.txt").len(), 2);
     assert_eq!(zip("a:b.txt"), [Mode::Hashcat(23003)]);
 }

@@ -2,9 +2,11 @@
 //! rules follow ISO 32000 and `pdf2john`, and one line of every shape was
 //! cracked by hand while the extractor was written.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use omniex::extract::{self, Artifact, ExtractError, Probe, Selection};
+use omniex::extract::{self, Artifact, ExtractError, Probe, ReadAt, Selection};
 use omniex::{HashValue, Mode, RenderOptions, Tool};
 
 const ID: &str = "000102030405060708090a0b0c0d0e0f";
@@ -233,4 +235,43 @@ fn unclosed_strings_and_comments_do_not_stall_the_scan() {
         assert_eq!(lines(data), [line("2*3*128", ID)]);
         assert!(start.elapsed() < Duration::from_secs(20), "{unclosed}");
     }
+}
+
+/// A large file that records the longest read.
+struct Watched {
+    data: Vec<u8>,
+    longest: Arc<AtomicUsize>,
+}
+
+impl ReadAt for Watched {
+    fn len(&self) -> u64 {
+        self.data.len() as u64
+    }
+
+    fn read_at(&self, offset: u64, out: &mut [u8]) -> std::io::Result<usize> {
+        self.longest.fetch_max(out.len(), Ordering::Relaxed);
+        let rest = &self.data[(offset as usize).min(self.data.len())..];
+        let count = rest.len().min(out.len());
+        out[..count].copy_from_slice(&rest[..count]);
+        Ok(count)
+    }
+}
+
+#[test]
+fn large_files_are_read_in_steps() {
+    let encrypted = document(&standard("/V 2 /R 3", "/Length 128"), Some(ID));
+    // The dictionary crosses the end of a 4 MiB step.
+    let filler = "x".repeat((4 << 20) - 30);
+    let data =
+        encrypted.replacen("5 0 obj", &format!("{filler}\n5 0 obj"), 1) + &"x".repeat(12 << 20);
+    let longest = Arc::new(AtomicUsize::new(0));
+    let artifact = Artifact::new(
+        "large.pdf",
+        Watched {
+            data: data.into_bytes(),
+            longest: Arc::clone(&longest),
+        },
+    );
+    assert_eq!(values(&artifact).unwrap().len(), 1);
+    assert!(longest.load(Ordering::Relaxed) < 5 << 20);
 }

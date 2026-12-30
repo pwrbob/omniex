@@ -130,6 +130,9 @@ fn macos_10_4_shadow_files_are_read() {
     assert_eq!(run("macos-sha1", &windows).unwrap(), [sha1]);
     assert!(windows.take_skipped()[0].contains("NT and LM"));
 
+    // A file whose CRAM-MD5 value is 16 bytes shorter.
+    let short = format!("{}{sha1}{}", "0".repeat(136), "0".repeat(1208 - 184));
+    assert_eq!(run("macos-sha1", &artifact(short)).unwrap(), [sha1]);
     assert_eq!(probe("macos-sha1", &artifact("0".repeat(1240))), Probe::No);
 }
 
@@ -267,19 +270,20 @@ fn a_damaged_keybag_does_not_hide_the_next() {
 
 #[test]
 fn keybags_in_large_files_are_detected() {
+    let selected = |slug: &str, data: Vec<u8>| {
+        // Detection, unlike a direct probe, applies the read budget.
+        matches!(
+            extract::select(&[extract::by_slug(slug).unwrap()], &artifact(data)),
+            extract::Selection::Unique(_)
+        )
+    };
     for size in [1_048_513, 1_900_000, 4_000_000] {
         let mut list = [b"bplist00".to_vec(), keybag(1, 3)].concat();
         list.resize(size, 0);
-        assert!(
-            matches!(probe("itunes-backup", &artifact(list)), Probe::Yes(_)),
-            "{size}"
-        );
+        assert!(selected("itunes-backup", list), "{size}");
         let mut system = keybag(0, 3);
         system.resize(size, 0);
-        assert!(
-            matches!(probe("iphone-passcode", &artifact(system)), Probe::Yes(_)),
-            "{size}"
-        );
+        assert!(selected("iphone-passcode", system), "{size}");
     }
 }
 
