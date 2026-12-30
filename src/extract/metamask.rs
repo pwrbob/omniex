@@ -4,47 +4,103 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{
+    Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, budget_exceeded, json, leveldb,
+};
 use crate::types::{Metamask, MetamaskMobile};
 use crate::{HashType, HashValue};
 
 pub struct MetamaskExtractor;
 pub struct MetamaskMobileExtractor;
 
-fn parse_object(value: Value) -> Option<Value> {
-    match value {
-        Value::String(text) if text.trim_start().starts_with('{') => {
-            serde_json::from_str(text.trim()).ok()
-        }
-        other => Some(other),
-    }
+/// A `vault` member: an object, or its JSON text.
+fn vault(value: &Value) -> Option<Value> {
+    let vault = value.get("vault")?;
+    let vault = match vault {
+        Value::String(text) => serde_json::from_str(text).ok()?,
+        vault => vault.clone(),
+    };
+    is_vault(&vault).then_some(vault)
 }
 
-fn find_vault(value: &Value) -> Option<Value> {
-    match value {
-        Value::Object(map) => {
-            if let Some(vault) = map.get("vault") {
-                return parse_object(vault.clone());
+fn is_vault(value: &Value) -> bool {
+    value.get("salt").is_some() && (value.get("data").is_some() || value.get("cipher").is_some())
+}
+
+fn json_vaults(document: &Value, vaults: &mut Vec<Value>) {
+    json::walk(document, &mut |value| {
+        if let Some(vault) = vault(value)
+            && !vaults.contains(&vault)
+        {
+            vaults.push(vault);
+        }
+    });
+}
+
+/// Finds `"vault"` in other text, such as a copied part of the browser's
+/// storage. The object behind it may be quoted as a string once or more.
+fn text_vaults(data: &[u8], vaults: &mut Vec<Value>) {
+    let text: Vec<u8> = data.iter().copied().filter(|byte| *byte != b'\\').collect();
+    let mut from = 0;
+    while let Some(at) = memchr::memmem::find(&text[from..], b"\"vault\"") {
+        from += at + b"\"vault\"".len();
+        let Some(start) = text[from..]
+            .iter()
+            .position(|byte| !matches!(byte, b':' | b'"') && !byte.is_ascii_whitespace())
+            .map(|skipped| from + skipped)
+            .filter(|start| text[*start] == b'{')
+        else {
+            continue;
+        };
+        let mut values = serde_json::Deserializer::from_slice(&text[start..]).into_iter::<Value>();
+        if let Some(Ok(vault)) = values.next() {
+            from = start + values.byte_offset();
+            if is_vault(&vault) && !vaults.contains(&vault) {
+                vaults.push(vault);
             }
-            map.values().find_map(find_vault)
         }
-        Value::Array(items) => items.iter().find_map(find_vault),
-        Value::String(text) if text.trim_start().starts_with('{') => {
-            serde_json::from_str::<Value>(text.trim())
-                .ok()
-                .and_then(|nested| find_vault(&nested))
-        }
-        _ => None,
     }
 }
 
-fn document(artifact: &Artifact) -> Result<Value, ExtractError> {
+/// Every vault of a JSON file, of the browser's LevelDB files, or of text.
+fn vaults(artifact: &Artifact) -> Result<Vec<Value>, ExtractError> {
     let data = artifact.primary().read_all().map_err(|error| {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
     })?;
-    let document: Value = serde_json::from_slice(&data)
-        .map_err(|error| ExtractError::Invalid(format!("invalid MetaMask JSON: {error}")))?;
-    Ok(find_vault(&document).unwrap_or(document))
+    let mut vaults = Vec::new();
+    let mut damaged = 0;
+    match serde_json::from_slice::<Value>(json::skip_bom(&data)) {
+        Ok(document) => {
+            json_vaults(&document, &mut vaults);
+            if vaults.is_empty() && is_vault(&document) {
+                vaults.push(document);
+            }
+        }
+        Err(_) => {
+            let found = leveldb::entries(&data, &|_| true);
+            damaged = found.damaged;
+            for (_, value) in found.entries {
+                if memchr::memmem::find(&value, b"vault").is_some()
+                    && let Ok(document) = serde_json::from_slice(&value)
+                {
+                    json_vaults(&document, &mut vaults);
+                }
+            }
+            if vaults.is_empty() {
+                damaged = 0;
+                text_vaults(&data, &mut vaults);
+            }
+        }
+    }
+    if vaults.is_empty() {
+        return Err(ExtractError::Unsupported(
+            "no MetaMask vault found".to_owned(),
+        ));
+    }
+    if damaged > 0 {
+        artifact.note_skipped(format!("{damaged} damaged LevelDB records"));
+    }
+    Ok(vaults)
 }
 
 fn base64(value: &Value, field: &str) -> Result<Vec<u8>, ExtractError> {
@@ -76,20 +132,48 @@ fn mobile_vault(document: &Value) -> bool {
     }
 }
 
-fn parse_desktop(artifact: &Artifact) -> Result<Metamask, ExtractError> {
-    let document = document(artifact)?;
-    if mobile_vault(&document) {
+/// Reads the vaults of one kind, `mobile` or not.
+fn parse<T: PartialEq>(
+    artifact: &Artifact,
+    mobile: bool,
+    read: fn(&Value) -> Result<T, ExtractError>,
+) -> Result<Vec<T>, ExtractError> {
+    let mut hashes = Vec::new();
+    let mut left_out = LeftOut::default();
+    for vault in vaults(artifact)? {
+        if mobile_vault(&vault) != mobile {
+            continue;
+        }
+        match read(&vault) {
+            Ok(hash) if !hashes.contains(&hash) => hashes.push(hash),
+            Ok(_) => {}
+            Err(error) => {
+                left_out.add(format!("MetaMask vaults that cannot be used: {error}"));
+            }
+        }
+    }
+    left_out.report(artifact, !hashes.is_empty())?;
+    if hashes.is_empty() {
         return Err(ExtractError::Unsupported(
-            "MetaMask mobile vault".to_owned(),
+            if mobile {
+                "no MetaMask mobile vault found"
+            } else {
+                "no MetaMask browser vault found"
+            }
+            .to_owned(),
         ));
     }
-    let iterations = iterations(&document, 10_000)?;
-    let mut ciphertext = base64(&document, "data")?;
+    Ok(hashes)
+}
+
+fn desktop(document: &Value) -> Result<Metamask, ExtractError> {
+    let iterations = iterations(document, 10_000)?;
+    let mut ciphertext = base64(document, "data")?;
     if ciphertext.len() > 3000 {
         ciphertext.truncate(64);
     }
-    let salt = base64(&document, "salt")?;
-    let iv = base64(&document, "iv")?;
+    let salt = base64(document, "salt")?;
+    let iv = base64(document, "iv")?;
     let iv = iv
         .as_slice()
         .try_into()
@@ -102,15 +186,9 @@ fn parse_desktop(artifact: &Artifact) -> Result<Metamask, ExtractError> {
     })
 }
 
-fn parse_mobile(artifact: &Artifact) -> Result<MetamaskMobile, ExtractError> {
-    let document = document(artifact)?;
-    if !mobile_vault(&document) {
-        return Err(ExtractError::Unsupported(
-            "not a MetaMask mobile vault".to_owned(),
-        ));
-    }
-    let iterations = iterations(&document, 5_000)?;
-    let salt = base64(&document, "salt")?;
+fn mobile(document: &Value) -> Result<MetamaskMobile, ExtractError> {
+    let iterations = iterations(document, 5_000)?;
+    let salt = base64(document, "salt")?;
     let iv = document
         .get("iv")
         .and_then(Value::as_str)
@@ -121,7 +199,7 @@ fn parse_mobile(artifact: &Artifact) -> Result<MetamaskMobile, ExtractError> {
         .as_slice()
         .try_into()
         .map_err(|_| ExtractError::Invalid("MetaMask mobile IV must be 16 bytes".to_owned()))?;
-    let mut digest = base64(&document, "cipher")?;
+    let mut digest = base64(document, "cipher")?;
     digest.truncate(32);
     Ok(MetamaskMobile {
         iterations,
@@ -131,22 +209,34 @@ fn parse_mobile(artifact: &Artifact) -> Result<MetamaskMobile, ExtractError> {
     })
 }
 
+fn probe<T>(artifact: &Artifact, found: Result<Vec<T>, ExtractError>, kind: &str) -> Probe {
+    match found {
+        Ok(_) => Probe::yes(kind),
+        Err(error) if budget_exceeded(&error) && leveldb::is_large_table(artifact.primary()) => {
+            Probe::maybe("a LevelDB table too large to check it whole")
+        }
+        Err(error) => json::probe_failure(artifact, &error, &["KeyringController"]),
+    }
+}
+
 impl Extractor for MetamaskExtractor {
     fn slug(&self) -> &'static str {
         Metamask::SLUG
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match parse_desktop(artifact) {
-            Ok(_) => Probe::yes("MetaMask vault JSON"),
-            Err(_) => Probe::No,
-        }
+        probe(
+            artifact,
+            parse(artifact, false, desktop),
+            "MetaMask browser vault",
+        )
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(vec![
-            Box::new(parse_desktop(artifact)?) as Box<dyn HashValue>
-        ])
+        Ok(parse(artifact, false, desktop)?
+            .into_iter()
+            .map(|value| Box::new(value) as Box<dyn HashValue>)
+            .collect())
     }
 }
 
@@ -156,13 +246,17 @@ impl Extractor for MetamaskMobileExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match parse_mobile(artifact) {
-            Ok(_) => Probe::yes("MetaMask mobile vault JSON"),
-            Err(_) => Probe::No,
-        }
+        probe(
+            artifact,
+            parse(artifact, true, mobile),
+            "MetaMask mobile vault",
+        )
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(vec![Box::new(parse_mobile(artifact)?) as Box<dyn HashValue>])
+        Ok(parse(artifact, true, mobile)?
+            .into_iter()
+            .map(|value| Box::new(value) as Box<dyn HashValue>)
+            .collect())
     }
 }

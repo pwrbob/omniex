@@ -6,7 +6,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, json};
 use crate::types::Terra;
 use crate::{HashType, HashValue};
 
@@ -40,12 +40,36 @@ fn decode_hex<const N: usize>(text: &str, name: &str) -> Result<[u8; N], Extract
     Ok(out)
 }
 
-fn transit_message(value: &Value) -> Option<&str> {
-    value
-        .get("encrypted_key")
-        .or_else(|| value.get("encryptedKey"))
-        .or_else(|| value.get("key"))
-        .and_then(Value::as_str)
+/// The encrypted key of a wallet object. `key` alone is too common a name to
+/// count as one when its text is not such a key.
+fn wallet(value: &Value) -> Option<Result<Terra, ExtractError>> {
+    if let Some(text) = ["encrypted_key", "encryptedKey", "encrypted"]
+        .iter()
+        .find_map(|name| value.get(*name).and_then(Value::as_str))
+    {
+        return Some(parse_message(text));
+    }
+    let key = value.get("key").and_then(Value::as_str)?;
+    parse_message(key).ok().map(Ok)
+}
+
+fn wallets(document: &Value, artifact: &Artifact) -> Result<Vec<Terra>, ExtractError> {
+    let mut hashes = Vec::new();
+    let mut left_out = LeftOut::default();
+    json::walk(document, &mut |value| match wallet(value) {
+        Some(Ok(hash)) if !hashes.contains(&hash) => hashes.push(hash),
+        Some(Err(error)) => {
+            left_out.add(format!("Terra wallets that cannot be used: {error}"));
+        }
+        _ => {}
+    });
+    left_out.report(artifact, !hashes.is_empty())?;
+    if hashes.is_empty() {
+        return Err(ExtractError::Unsupported(
+            "Terra wallet has no encrypted key".to_owned(),
+        ));
+    }
+    Ok(hashes)
 }
 
 fn parse_message(text: &str) -> Result<Terra, ExtractError> {
@@ -85,21 +109,18 @@ fn parse(artifact: &Artifact) -> Result<Vec<Terra>, ExtractError> {
             "Terra wallet file is empty".to_owned(),
         ));
     }
-    let text = str::from_utf8(&data)
+    let text = str::from_utf8(json::skip_bom(&data))
         .map_err(|_| ExtractError::Invalid("Terra wallet is not UTF-8".to_owned()))?;
 
-    if let Ok(value) = serde_json::from_str::<Value>(text) {
-        if let Some(message) = transit_message(&value) {
-            return Ok(vec![parse_message(message)?]);
-        }
-        if let Some(Value::String(message)) = value.get("encrypted") {
-            return Ok(vec![parse_message(message)?]);
-        }
-        return Err(ExtractError::Unsupported(
-            "Terra wallet has no encrypted key".to_owned(),
-        ));
+    if let Ok(document) = serde_json::from_str::<Value>(text) {
+        return wallets(&document, artifact);
     }
-
+    // Terra Station exports base64 of the wallet's JSON.
+    if let Ok(decoded) = STANDARD.decode(text.trim())
+        && let Ok(document @ Value::Object(_)) = serde_json::from_slice(&decoded)
+    {
+        return wallets(&document, artifact);
+    }
     Ok(vec![parse_message(text)?])
 }
 
