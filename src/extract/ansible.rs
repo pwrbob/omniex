@@ -31,6 +31,11 @@ fn vault(header: &str, body: &str) -> Result<AnsibleVault, ExtractError> {
         )));
     }
 
+    if body.is_empty() {
+        return Err(ExtractError::Invalid(
+            "Ansible Vault body is empty".to_owned(),
+        ));
+    }
     let decoded = parse::decode_hex(body, 0)
         .map_err(|error| ExtractError::Invalid(format!("invalid Ansible Vault body: {error}")))?;
     let decoded = str::from_utf8(&decoded)
@@ -100,6 +105,10 @@ fn vaults(artifact: &Artifact) -> Result<Vec<AnsibleVault>, ExtractError> {
         let mut body = String::new();
         while let Some(line) = lines.next_if(|line| is_hex(line)) {
             body.push_str(line);
+        }
+        if body.is_empty() {
+            // Name what stands in the place of the body.
+            body.push_str(lines.peek().unwrap_or(&""));
         }
         match vault(header, &body) {
             Ok(vault) => found.push(vault),
