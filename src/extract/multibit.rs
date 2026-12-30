@@ -19,6 +19,12 @@ fn decoded_key(data: &[u8]) -> Option<Vec<u8>> {
     STANDARD.decode(&compact.as_bytes()[..64]).ok()
 }
 
+/// MultiBit wraps its base64 text at 76 characters and ends the lines with a
+/// carriage return, where `openssl enc -a` writes 64 characters without one.
+fn is_mime_line(line: &[u8]) -> bool {
+    line.len() == 77 && line.ends_with(b"\r")
+}
+
 impl Extractor for MultibitKeyExtractor {
     fn slug(&self) -> &'static str {
         Multibit::SLUG
@@ -35,7 +41,15 @@ impl Extractor for MultibitKeyExtractor {
         };
         match decoded_key(&data) {
             Some(key) if key.starts_with(b"Salted__") && key.len() >= 48 => {
-                Probe::yes("MultiBit Classic key file")
+                if data
+                    .split(|byte| *byte == b'\n')
+                    .next()
+                    .is_some_and(is_mime_line)
+                {
+                    Probe::yes("MultiBit Classic key file")
+                } else {
+                    Probe::maybe("a MultiBit Classic key file, or base64 of `openssl enc`")
+                }
             }
             _ => Probe::No,
         }

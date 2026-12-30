@@ -1,10 +1,9 @@
 //! OpenSSL `enc` salted payload extraction.
 //!
 //! The OpenSSL salted envelope records only the salt and ciphertext. The cipher
-//! and digest are command-line choices, so extraction assumes the OpenSSL 1.1
-//! and later defaults (AES-256-CBC with SHA-256) unless `--opt cipher=...` or
-//! `--opt digest=...` provide the original values. Only AES block sizes are
-//! serialized: John's `openssl-enc` format supports AES-128 and AES-256.
+//! and digest are command-line choices, so `--opt cipher=...` and
+//! `--opt digest=...` must give them. Only AES block sizes are serialized:
+//! John's `openssl-enc` format supports AES-128 and AES-256.
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -84,6 +83,14 @@ fn read_range(source: &dyn ReadAt, offset: u64, length: u64) -> Result<Vec<u8>, 
         .map_err(|error| ExtractError::Invalid(format!("cannot read OpenSSL payload: {error}")))
 }
 
+/// Whether base64 text starts with the salted envelope.
+fn base64_envelope(compact: &[u8]) -> bool {
+    compact
+        .get(..12)
+        .and_then(|start| STANDARD.decode(start).ok())
+        .is_some_and(|start| start.starts_with(SALTED_PREFIX))
+}
+
 fn envelope(artifact: &Artifact) -> Result<Payload, ExtractError> {
     let source = artifact.primary();
     let length = source.len();
@@ -116,14 +123,16 @@ fn envelope(artifact: &Artifact) -> Result<Payload, ExtractError> {
         .copied()
         .filter(|byte| !byte.is_ascii_whitespace())
         .collect::<Vec<_>>();
-    let data = STANDARD
-        .decode(&compact)
-        .map_err(|_| ExtractError::Unsupported("not an OpenSSL enc salted payload".to_owned()))?;
-    if !data.starts_with(SALTED_PREFIX) {
+    if !base64_envelope(&compact) {
         return Err(ExtractError::Unsupported(
             "not an OpenSSL enc salted payload".to_owned(),
         ));
     }
+    let data = STANDARD.decode(&compact).map_err(|_| {
+        ExtractError::Invalid(
+            "the base64 text of the OpenSSL enc payload is cut or other data follows it".to_owned(),
+        )
+    })?;
     if data.len() < 32 {
         return Err(ExtractError::Invalid(
             "OpenSSL enc payload is too short".to_owned(),
@@ -186,11 +195,16 @@ impl Extractor for OpensslEncExtractor {
         if source.read_exact_at(0, &mut head).is_err() {
             return Probe::No;
         }
+        // Without both options extraction fails, which `--all` must not run into.
+        let recognized = || match parameters(artifact) {
+            Ok(_) => Probe::yes("OpenSSL enc salted envelope"),
+            Err(error) => Probe::maybe(error.to_string()),
+        };
         if head.starts_with(SALTED_PREFIX) {
             return if length < 32 {
                 Probe::maybe("truncated OpenSSL enc salted payload")
             } else {
-                Probe::yes("OpenSSL enc salted envelope")
+                recognized()
             };
         }
 
@@ -203,13 +217,8 @@ impl Extractor for OpensslEncExtractor {
             .copied()
             .filter(|byte| !byte.is_ascii_whitespace())
             .collect::<Vec<_>>();
-        let usable = compact.len() / 4 * 4;
-        if usable >= 12
-            && STANDARD
-                .decode(&compact[..usable])
-                .is_ok_and(|decoded| decoded.starts_with(SALTED_PREFIX))
-        {
-            return Probe::yes("OpenSSL enc salted envelope");
+        if base64_envelope(&compact) {
+            return recognized();
         }
         Probe::No
     }

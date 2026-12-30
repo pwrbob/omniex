@@ -237,8 +237,12 @@ fn openssl_enc_detects_the_envelope_and_validates_parameters() {
     let openssl = extractor("openssl-enc");
     assert!(openssl.exact());
     assert!(matches!(
-        openssl.probe(&artifact("openssl-enc", "secret.enc")),
+        openssl.probe(&with_options(artifact("openssl-enc", "secret.enc"), OPENSSL_FIXTURE)),
         Probe::Yes(reason) if reason == "OpenSSL enc salted envelope"
+    ));
+    assert!(matches!(
+        openssl.probe(&artifact("openssl-enc", "secret.enc")),
+        Probe::Maybe(reason) if reason.contains("--opt cipher=")
     ));
     assert_eq!(
         openssl.probe(&Artifact::from_bytes("junk", b"not encrypted".to_vec())),
@@ -330,13 +334,13 @@ fn openssl_enc_detects_large_payloads_without_buffering() {
     file.set_len(8 * 1024 * 1024).unwrap();
     drop(file);
 
-    let artifact = Artifact::from_file(&path).unwrap();
+    let artifact = with_options(Artifact::from_file(&path).unwrap(), OPENSSL_FIXTURE);
     assert!(matches!(
         extract::select(extract::EXTRACTORS, &artifact),
         Selection::Unique(extractor) if extractor.slug() == "openssl-enc"
     ));
     let hashes = extractor("openssl-enc")
-        .extract(&with_options(artifact, OPENSSL_FIXTURE))
+        .extract(&artifact)
         .expect("extract");
     assert!(rendered(hashes[0].as_ref(), Tool::John).starts_with("$openssl$0$2$8$"));
 }
@@ -347,13 +351,13 @@ fn openssl_enc_refuses_non_aes_block_sizes() {
     let mut blob = b"Salted__".to_vec();
     blob.extend_from_slice(&[1; 8]);
     blob.extend_from_slice(&[2; 24]);
-    let artifact = Artifact::from_bytes("des.enc", blob);
+    let artifact = with_options(Artifact::from_bytes("des.enc", blob), OPENSSL_FIXTURE);
     assert!(matches!(
         openssl.probe(&artifact),
         Probe::Yes(reason) if reason == "OpenSSL enc salted envelope"
     ));
     let error = openssl
-        .extract(&with_options(artifact, OPENSSL_FIXTURE))
+        .extract(&artifact)
         .err()
         .expect("non-AES block size is refused");
     assert!(error.to_string().contains("AES block size"), "{error}");
@@ -421,7 +425,7 @@ fn auto_detection_and_all_respect_probe_confidence() {
         Selection::Unique(extractor) if extractor.slug() == "pdf"
     ));
 
-    let openssl = artifact("openssl-enc", "secret.enc");
+    let openssl = with_options(artifact("openssl-enc", "secret.enc"), OPENSSL_FIXTURE);
     assert!(matches!(
         extract::select(extract::EXTRACTORS, &openssl),
         Selection::Unique(extractor) if extractor.slug() == "openssl-enc"

@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Generate wallet and vault fixtures with the real crypto of each format.
+
+- bisq/bisq.wallet: a bitcoinj `Wallet` message (wallet.proto, as John's
+  run/protobuf/wallet_pb2.py has it) with Bisq's scrypt parameters.
+- blockchain/wallet.json: a version 3 wallet, PBKDF2-SHA1 and AES-256-CBC.
+- multibit/classic.key: `openssl enc` with MD5, in lines of 76 characters.
+- bitshares/wallet.log: the master key record of a 0.x wallet.
+- armory/test.hash: the payload of John's armory format for test.wallet.
+
+Every random-looking value is derived from a fixed label, so the output is
+reproducible. Requires pycryptodome. The passwords are in the manifests.
+"""
+
+import base64
+import binascii
+import hashlib
+import json
+import pathlib
+import struct
+
+from Crypto.Cipher import AES
+
+PASSWORD = b"hashcat"
+OUT = pathlib.Path(__file__).resolve().parent / "artifacts"
+
+
+def random_bytes(label, length):
+    out = b""
+    counter = 0
+    while len(out) < length:
+        out += hashlib.sha256(f"{label} {counter}".encode()).digest()
+        counter += 1
+    return out[:length]
+
+
+def encrypt(key, iv, data):
+    padding = 16 - len(data) % 16
+    return AES.new(key, AES.MODE_CBC, iv).encrypt(data + bytes([padding]) * padding)
+
+
+def varint(value):
+    out = b""
+    while value >= 0x80:
+        out += bytes([value & 0x7F | 0x80])
+        value >>= 7
+    return out + bytes([value])
+
+
+def number(field, value):
+    return varint(field << 3) + varint(value)
+
+
+def message(field, data):
+    return varint(field << 3 | 2) + varint(len(data)) + data
+
+
+def bisq():
+    salt = random_bytes("bisq salt", 8)
+    n, r, p = 32768, 8, 6
+    key = hashlib.scrypt(
+        PASSWORD.decode().encode("utf-16-be"),
+        salt=salt,
+        n=n,
+        r=r,
+        p=p,
+        dklen=32,
+        maxmem=1 << 28,
+    )
+    iv = random_bytes("bisq iv", 16)
+    encrypted = encrypt(key, iv, random_bytes("bisq private key", 32))
+    wallet_key = (
+        number(1, 2)
+        + message(3, b"\x02" + random_bytes("bisq public key", 32))
+        + number(5, 1500000000000)
+        + message(6, message(1, iv) + message(2, encrypted))
+    )
+    parameters = message(1, salt) + number(2, n) + number(3, r) + number(4, p)
+    wallet = (
+        message(1, b"org.bitcoin.production")
+        + message(2, random_bytes("bisq block", 32))
+        + message(3, wallet_key)
+        + number(5, 2)
+        + message(6, parameters)
+    )
+    (OUT / "bisq/bisq.wallet").write_bytes(wallet)
+    (OUT / "bisq/bisq.hash").write_text(
+        f"$bisq$3*{n}*{r}*{p}*{salt.hex()}*{encrypted[-32:].hex()}\n"
+    )
+
+
+def blockchain():
+    iterations = 5000
+    iv = random_bytes("blockchain iv", 16)
+    key = hashlib.pbkdf2_hmac("sha1", PASSWORD, iv, iterations, 32)
+    guid = "0b3d8b7a-1111-4222-8333-444455556666"
+    shared = "1c4e9c8b-2222-4333-9444-555566667777"
+    text = json.dumps(
+        {"guid": guid, "sharedKey": shared, "options": {"pbkdf2_iterations": 5000}},
+        separators=(",", ":"),
+    )
+    payload = iv + encrypt(key, iv, text.encode())
+    wallet = {
+        "pbkdf2_iterations": iterations,
+        "version": 3,
+        "payload": base64.b64encode(payload).decode(),
+    }
+    (OUT / "blockchain/wallet.json").write_text(json.dumps(wallet, indent=2) + "\n")
+    (OUT / "blockchain/wallet.hash").write_text(
+        f"$blockchain$v2${iterations}${len(payload)}${payload.hex()}\n"
+    )
+
+
+def multibit():
+    salt = random_bytes("multibit salt", 8)
+    digests = [b""]
+    for _ in range(3):
+        digests.append(hashlib.md5(digests[-1] + PASSWORD + salt).digest())
+    key, iv = digests[1] + digests[2], digests[3]
+    text = (
+        b"# KEEP YOUR PRIVATE KEYS SAFE !\r\n"
+        b"# Anyone who can read this file can spend your bitcoin.\r\n"
+        b"#\r\n# Format:\r\n#   <Base58 encoded private key>\r\n"
+    )
+    data = b"Salted__" + salt + encrypt(key, iv, text)
+    encoded = base64.b64encode(data)
+    lines = [encoded[index : index + 76] for index in range(0, len(encoded), 76)]
+    (OUT / "multibit/classic.key").write_bytes(b"\r\n".join(lines))
+    (OUT / "multibit/classic.hash").write_text(
+        f"$multibit$1*{salt.hex()}*{data[16:48].hex()}\n"
+    )
+
+
+def armory():
+    # Offsets of PyBtcWallet's version 1.35 file, from armoryengine.
+    wallet = (OUT / "armory/test.wallet").read_bytes()
+    memory, iterations = struct.unpack_from("<QI", wallet, 334)
+    seed = wallet[346:378]
+    lines = []
+    offset = 2107
+    while offset < len(wallet):
+        assert wallet[offset] == 0, "the fixture holds only keys"
+        address = wallet[offset + 1 : offset + 21]
+        entry = wallet[offset + 21 : offset + 258]
+        payload = b"ar:" + address + entry[108:140] + entry[88:104]
+        payload += struct.pack("<II", memory, iterations) + seed
+        payload += struct.pack("<I", binascii.crc32(payload))
+        lines.append(base64.b64encode(payload).decode())
+        offset += 258
+    (OUT / "armory/test.hash").write_text("\n".join(lines) + "\n")
+
+
+def bitshares():
+    # The master key record of a BitShares 0.x wallet, in a LevelDB log.
+    checksum = hashlib.sha512(hashlib.sha512(PASSWORD).digest()).hexdigest()
+    record = {
+        "type": "master_key_record_type",
+        "data": {
+            "index": -1,
+            "encrypted_key": random_bytes("bitshares key", 80).hex(),
+            "checksum": checksum,
+        },
+    }
+    value = json.dumps(record, separators=(",", ":")).encode()
+    batch = struct.pack("<QI", 1, 1) + b"\x01"
+    batch += message(0, struct.pack("<i", -1))[1:] + message(0, value)[1:]
+    (OUT / "bitshares/wallet.log").write_bytes(
+        struct.pack("<IHB", crc32c_masked(b"\x01" + batch), len(batch), 1) + batch
+    )
+
+
+def crc32c_masked(data):
+    crc = 0xFFFFFFFF
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = crc >> 1 ^ (0x82F63B78 if crc & 1 else 0)
+    crc ^= 0xFFFFFFFF
+    return ((crc >> 15 | crc << 17) + 0xA282EAD8) & 0xFFFFFFFF
+
+
+if __name__ == "__main__":
+    bitshares()
+    bisq()
+    blockchain()
+    multibit()
+    armory()
