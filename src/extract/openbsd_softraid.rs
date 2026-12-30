@@ -185,30 +185,43 @@ fn candidates(source: &dyn ReadAt) -> Result<Vec<u64>, ExtractError> {
     Ok(offsets)
 }
 
-/// The first CRYPTO volume a passphrase opens. A disk can hold other
-/// softraid metadata ahead of it, such as a RAID 1 chunk or a key disk.
-fn parse(artifact: &Artifact) -> Result<OpenbsdSoftraid, ExtractError> {
+fn volume_at(source: &dyn ReadAt, offset: u64) -> Result<Option<OpenbsdSoftraid>, ExtractError> {
+    if offset >= source.len() {
+        return Ok(None);
+    }
+    let len = (source.len() - offset).min(META_BYTES as u64);
+    let data = source
+        .read_vec(offset, len)
+        .map_err(|error| ExtractError::Invalid(format!("cannot read softraid: {error}")))?;
+    decode(&data)
+}
+
+/// Every CRYPTO volume that a passphrase opens. A disk can hold other
+/// softraid metadata too, such as a RAID 1 chunk or a key disk.
+fn parse(artifact: &Artifact) -> Result<Vec<OpenbsdSoftraid>, ExtractError> {
     let source = artifact.primary();
-    let mut skipped = None;
+    let mut found = Vec::new();
+    let mut left_out = Vec::new();
     let mut tried = std::collections::HashSet::new();
     for offset in candidates(source)? {
-        if !tried.insert(offset) || offset >= source.len() {
+        if !tried.insert(offset) {
             continue;
         }
-        let len = (source.len() - offset).min(META_BYTES as u64);
-        let data = source
-            .read_vec(offset, len)
-            .map_err(|error| ExtractError::Invalid(format!("cannot read softraid: {error}")))?;
-        match decode(&data) {
-            Ok(Some(value)) => return Ok(value),
-            Ok(None) => {}
-            Err(error) => {
-                skipped.get_or_insert(error);
-            }
+        match volume_at(source, offset) {
+            Ok(Some(value)) if !found.contains(&value) => found.push(value),
+            Ok(_) => {}
+            Err(error) => left_out.push(error),
         }
     }
-    Err(skipped
-        .unwrap_or_else(|| ExtractError::Unsupported("softraid metadata not found".to_owned())))
+    if found.is_empty() {
+        return Err(left_out.into_iter().next().unwrap_or_else(|| {
+            ExtractError::Unsupported("softraid metadata not found".to_owned())
+        }));
+    }
+    for error in left_out {
+        artifact.note_skipped(error.to_string());
+    }
+    Ok(found)
 }
 
 impl Extractor for OpenbsdSoftraidExtractor {
@@ -217,13 +230,20 @@ impl Extractor for OpenbsdSoftraidExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
+        const EVIDENCE: &str = "OpenBSD softraid crypto metadata";
+        if matches!(volume_at(artifact.primary(), META_OFFSET), Ok(Some(_))) {
+            return Probe::yes(EVIDENCE);
+        }
         match parse(artifact) {
-            Ok(_) => Probe::yes("OpenBSD softraid crypto metadata"),
+            Ok(_) => Probe::yes(EVIDENCE),
             Err(_) => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(vec![Box::new(parse(artifact)?) as Box<dyn HashValue>])
+        Ok(parse(artifact)?
+            .into_iter()
+            .map(|value| Box::new(value) as Box<dyn HashValue>)
+            .collect())
     }
 }

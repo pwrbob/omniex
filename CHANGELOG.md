@@ -563,6 +563,75 @@ version is zero, a minor release may change the CLI or a serialization.
 - BitLocker disks with 4096-byte sectors are read, and a volume that a password
   does not open says what does, a suspended one above all.
 - OpenPGP keys of RSA-5120 and more are offered to John only.
+- Extractors read the files that the programs themselves write, where they
+  followed a wrong layout before:
+  - `ntlm`: SAM hives. They need `--companion SYSTEM=PATH`, since the boot key
+    is in the SYSTEM hive.
+  - `dpapi`: master key files with any flags, and 3DES keys.
+  - `apfs`, `encfs`, `filezilla-server`, `virtualbox` (all disks of a machine),
+    `vmware-vmx`, `odf` manifests of OpenOffice 2, and `telegram` from Desktop
+    2.1.14 on.
+  - `android-fde`: footers of Android 4, in partition images and whole disks. A
+    footer partition alone needs `--companion data=PATH`.
+- Network captures:
+  - Kerberos and NTLM messages that span TCP segments are read, and NTLM logins
+    over HTTP, SMTP and IMAP, which carry them in base64.
+  - NTLM responses are paired with the challenge of their own connection.
+    Anonymous, cut and unpaired logins are reported and no longer stop the
+    extraction.
+  - `krb5pa-aes` takes the salt that the KDC announced to the same user, and
+    leaves out a login whose salt it cannot tell.
+  - Lines of computer accounts load, and John gets the port in an SPN after a
+    `~`, since it splits lines at `:`.
+  - `krb5tgs-aes` ignores tickets for `krbtgt` and takes `--opt spn=`.
+  - `krb4` reads the real reply layout and UDP port 750. It needs
+    `--opt key=des` or `--opt key=afs`, which a reply does not tell.
+- Lines that could never crack are no longer written:
+  - LUKS volumes with a detached header need `--companion data=PATH`.
+  - Bitwarden accounts with Argon2id, PuTTY keys whose
+    comment is not UTF-8 and old KWallet files with the CBC cipher are refused.
+  - Java private keys of 128, 129 and 256 to 258 bytes and `.sparseimage` files
+    get the right known data.
+  - The `enckey.dat` and `keychain.dat` next to an ENCDataVault are attached.
+  - `ansible-vault` lines are offered to each tool only within its limits.
+- One record that no tool reads no longer hides the others: LUKS keyslots,
+  SSH, PuTTY and Java keys and CoreStorage volumes.
+- `luks-v1` and `luks-v2` read partitions and virtual disks, `ansible-vault`
+  reads vaults inside YAML files, and `openbsd-softraid` returns every volume.
+- KeePass databases with the AES-KDF id of KeePassXC, or with another
+  end-of-header content, are read.
+- `pwsafe` reads databases of fewer than 360 bytes, of which John needs 72.
+- Lists, logs and dumps:
+  - Text files may have a byte order mark or be UTF-16, and only their start is
+    read to detect them, so large dumps are named too.
+  - `ldap-*` joins folded lines and takes any case of `userPassword`, `ntlm` and
+    `lm` read pwdump lines, `mysql-a` the values that MySQL 8 stores, `jwt` and
+    `fernet` every token in a text, `dcc2` user names with spaces, quotes and
+    letters outside ASCII, and database hashes may follow a `user:`.
+  - `krb5db-*` no longer puts keys under the previous user when a name has a
+    space, and keeps the salt of renamed accounts.
+- Unrelated files are no longer taken for `racf-passphrase` and `lotus5`, and
+  a Word document with an embedded workbook is read as a Word document.
+- PKCS#8 keys that no tool reads and damaged GNOME keyrings give their reason,
+  and `ecryptfs` version 1 files are named as candidates.
+- Small hostile files no longer exhaust memory, the stack or time: keyrings and
+  DPAPI keys inside each other's data, deeply nested XML, and registry lists
+  and values that refer to each other.
+- A PuTTY, SSH or PKCS#8 key that is cut off or that no line can hold is
+  reported and no longer hides the other keys of a file.
+- `oldoffice` reads 56-bit RC4, presentations that were saved again and files
+  that lost their last bytes, and names Word 95 and Excel 95 files.
+- `bitwarden-master-hash` writes the address in lower case, as the salt has it,
+  and takes `--opt legacy` for data of old clients.
+- Unprotected Office documents and Outlook files, Telegram profiles without a
+  passcode, JCEKS keys and tokens without an HMAC are named as such in
+  detection, and no longer spoil `--all` or give a line that cannot crack.
+- FileVault 2 and APFS volumes are detected in the partitions of a disk.
+- `encdatavault-*` takes the version from the header, and an `index.dat` or the
+  token of a sparse bundle says which companion it needs.
+- `krb5db-*` reads UTF-16 exports and reports keys that it leaves out.
+- EXTRACTION.md no longer lists sources that were never read, such as cached
+  credentials in a SECURITY hive.
 
 ## [0.2.4] - 2026-12-14
 

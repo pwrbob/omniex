@@ -109,8 +109,14 @@ fn parse(artifact: &Artifact) -> Result<AppleDmgV2Des, ExtractError> {
         )));
     }
     let sparsebundle = artifact.member("data").is_some();
+    if !sparsebundle && source.len() <= dataoffset {
+        return Err(ExtractError::Unsupported(NEEDS_DATA.to_owned()));
+    }
     let (chunks, data_size, dataoffset) = if sparsebundle {
         (1, 8192, 0)
+    } else if artifact.label().contains(".sparseimage") {
+        // The last chunks of a sparse image can be unused, as dmg2john notes.
+        (1, 8192, dataoffset)
     } else {
         let chunks = datasize
             .div_ceil(4096)
@@ -148,6 +154,9 @@ fn parse(artifact: &Artifact) -> Result<AppleDmgV2Des, ExtractError> {
     })
 }
 
+const NEEDS_DATA: &str =
+    "the token of an encrypted sparse bundle; pass its `bands/0` with `--companion data=PATH`";
+
 const COMPANIONS: &[CompanionSpec] = &[CompanionSpec::optional("data", "sparsebundle data fork")];
 
 impl Extractor for AppleDmgV2DesExtractor {
@@ -162,6 +171,7 @@ impl Extractor for AppleDmgV2DesExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parse(artifact) {
             Ok(_) => Probe::yes("Apple DMG encrcdsa header"),
+            Err(ExtractError::Unsupported(reason)) if reason == NEEDS_DATA => Probe::maybe(reason),
             Err(_) => Probe::No,
         }
     }

@@ -14,23 +14,24 @@ struct PemBlock {
     offset: usize,
 }
 
-fn pem_blocks(text: &str) -> Result<Vec<PemBlock>, ExtractError> {
+/// The complete blocks of a text, and whether the last one is cut off.
+fn pem_blocks(text: &str) -> (Vec<PemBlock>, bool) {
     let mut blocks = Vec::new();
     let mut search = 0;
     while let Some(begin) = text[search..].find("-----BEGIN ") {
         let begin = search + begin;
         let label_start = begin + "-----BEGIN ".len();
-        let label_end = text[label_start..]
-            .find("-----")
-            .map(|offset| label_start + offset)
-            .ok_or_else(|| ExtractError::Invalid("unterminated PEM header".to_owned()))?;
+        let Some(label_end) = text[label_start..].find("-----") else {
+            return (blocks, true);
+        };
+        let label_end = label_start + label_end;
         let label = text[label_start..label_end].to_owned();
         let body_start = label_end + "-----".len();
         let end_marker = format!("-----END {label}-----");
-        let end = text[body_start..]
-            .find(&end_marker)
-            .map(|offset| body_start + offset)
-            .ok_or_else(|| ExtractError::Invalid("unterminated PEM block".to_owned()))?;
+        let Some(end) = text[body_start..].find(&end_marker) else {
+            return (blocks, true);
+        };
+        let end = body_start + end;
 
         let mut headers = Vec::new();
         let mut body = String::new();
@@ -59,7 +60,7 @@ fn pem_blocks(text: &str) -> Result<Vec<PemBlock>, ExtractError> {
         });
         search = end + end_marker.len();
     }
-    Ok(blocks)
+    (blocks, false)
 }
 
 fn header<'a>(block: &'a PemBlock, name: &str) -> Option<&'a str> {
@@ -256,18 +257,30 @@ fn keys_from_artifact(artifact: &Artifact) -> Result<Vec<Sshng>, ExtractError> {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
     })?;
     let text = String::from_utf8_lossy(&data);
-    let blocks = pem_blocks(&text)?;
+    let (blocks, cut) = pem_blocks(&text);
     let mut keys = Vec::new();
+    let mut left_out = Vec::new();
+    if cut {
+        left_out.push(ExtractError::Invalid("unterminated PEM block".to_owned()));
+    }
     for block in &blocks {
-        if block.label == "OPENSSH PRIVATE KEY" {
-            if let Some(key) = new_format(&decode_body(block)?)? {
-                keys.push(key);
-            }
-        } else if block.label.ends_with("PRIVATE KEY")
-            && let Some(key) = legacy_format(block)?
-        {
-            keys.push(key);
+        let key = if block.label == "OPENSSH PRIVATE KEY" {
+            decode_body(block).and_then(|body| new_format(&body))
+        } else if block.label.ends_with("PRIVATE KEY") {
+            legacy_format(block)
+        } else {
+            continue;
+        };
+        match key {
+            Ok(key) => keys.extend(key),
+            Err(error) => left_out.push(error),
         }
+    }
+    if keys.is_empty() && !left_out.is_empty() {
+        return Err(left_out.swap_remove(0));
+    }
+    for error in left_out {
+        artifact.note_skipped(format!("a private key: {error}"));
     }
     if keys.is_empty() {
         return Err(ExtractError::Unsupported(

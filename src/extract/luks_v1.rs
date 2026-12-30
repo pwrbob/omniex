@@ -2,9 +2,11 @@
 
 use byteorder::{BigEndian, ByteOrder};
 
-use omniex::extract::{Artifact, ExtractError, Extracted, Extractor, Probe};
-use omniex::types::LuksV1;
-use omniex::{HashType, HashValue};
+use super::bitlocker::partition_offsets;
+use super::container::{Container, Window};
+use super::{Artifact, CompanionSpec, ExtractError, Extracted, Extractor, Probe, ReadAt, found_or};
+use crate::types::LuksV1;
+use crate::{HashType, HashValue};
 
 pub struct LuksV1Extractor;
 
@@ -31,24 +33,96 @@ fn text(data: &[u8], offset: usize, len: usize) -> Result<String, ExtractError> 
         .map_err(|_| ExtractError::Invalid("invalid LUKS v1 text field".to_owned()))
 }
 
-fn read(artifact: &Artifact, offset: u64, len: usize, what: &str) -> Result<Vec<u8>, ExtractError> {
-    artifact
-        .primary()
+pub(super) const COMPANIONS: &[CompanionSpec] = &[CompanionSpec::optional(
+    "data",
+    "encrypted device, when the header is detached",
+)];
+
+const DETACHED: &str = "the encrypted data of a detached LUKS header is not in this file; pass it with `--companion data=PATH`";
+
+pub(super) fn read(
+    source: &dyn ReadAt,
+    offset: u64,
+    len: usize,
+    what: &str,
+) -> Result<Vec<u8>, ExtractError> {
+    source
         .read_vec(offset, len as u64)
         .map_err(|error| ExtractError::Invalid(format!("cannot read {what}: {error}")))
 }
 
-fn parse(artifact: &Artifact) -> Result<Vec<LuksV1>, ExtractError> {
-    if artifact.primary().len() < HEADER_SIZE as u64 {
-        return Err(ExtractError::Invalid("truncated LUKS v1 header".to_owned()));
+/// Reads the first encrypted sector, on which the tools check a password. A
+/// detached header gives an offset into another device, usually 0.
+pub(super) fn payload(
+    artifact: &Artifact,
+    volume: &dyn ReadAt,
+    offset: u64,
+    header: u64,
+    what: &str,
+) -> Result<[u8; 512], ExtractError> {
+    let source = match artifact.member("data") {
+        Some(data) => data,
+        None if offset < header => return Err(ExtractError::Unsupported(DETACHED.to_owned())),
+        None => volume,
+    };
+    let data = read(source, offset, 512, what)?;
+    if data.iter().all(|byte| *byte == 0) {
+        return Err(ExtractError::Unsupported(format!(
+            "{what} is not initialized"
+        )));
     }
-    let header = read(artifact, 0, HEADER_SIZE, "LUKS v1 header")?;
-    if header.get(..MAGIC.len()) != Some(MAGIC) {
-        return Err(ExtractError::Unsupported("LUKS magic not found".to_owned()));
+    data.try_into()
+        .map_err(|_| ExtractError::Invalid(format!("truncated {what}")))
+}
+
+/// Reads the LUKS volumes of one version at the start of the artifact and of
+/// its partitions, looking through virtual disk formats.
+pub(super) fn volumes<T>(
+    artifact: &Artifact,
+    version: u16,
+    parse: impl Fn(&dyn ReadAt) -> Result<Vec<T>, ExtractError>,
+) -> Result<Vec<T>, ExtractError> {
+    let disk = Container::open(artifact)?;
+    let mut offsets = vec![0];
+    offsets.extend(partition_offsets(&disk));
+    offsets.sort_unstable();
+    offsets.dedup();
+
+    let mut found = Vec::new();
+    let mut left_out = Vec::new();
+    let mut magic = false;
+    for offset in offsets {
+        let mut header = [0; 8];
+        if disk.read_exact_at(offset, &mut header).is_err() || !header.starts_with(MAGIC) {
+            continue;
+        }
+        magic = true;
+        if BigEndian::read_u16(&header[6..]) != version {
+            continue;
+        }
+        match parse(&Window::new(&disk, offset, disk.len() - offset)) {
+            Ok(values) => found.extend(values),
+            Err(error) => left_out.push(error.to_string()),
+        }
     }
-    if BigEndian::read_u16(&number::<2>(&header, 6)?) != 1 {
-        return Err(ExtractError::Unsupported("not a LUKS v1 header".to_owned()));
+    let none = if magic {
+        format!("no LUKS v{version} keyslot found")
+    } else {
+        "LUKS magic not found".to_owned()
+    };
+    found_or(artifact, found, left_out, &none)
+}
+
+pub(super) fn probe<T>(result: &Result<Vec<T>, ExtractError>, evidence: &str) -> Probe {
+    match result {
+        Ok(_) => Probe::yes(evidence),
+        Err(error) if error.to_string().contains(DETACHED) => Probe::maybe(DETACHED),
+        Err(_) => Probe::No,
     }
+}
+
+fn parse(artifact: &Artifact, volume: &dyn ReadAt) -> Result<Vec<LuksV1>, ExtractError> {
+    let header = read(volume, 0, HEADER_SIZE, "LUKS v1 header")?;
 
     let hash = text(&header, 72, 32)?;
     let cipher = text(&header, 8, 32)?;
@@ -79,29 +153,15 @@ fn parse(artifact: &Artifact) -> Result<Vec<LuksV1>, ExtractError> {
             "unsupported LUKS v1 key size {key_bytes}"
         )));
     }
-    let payload = read(
+    let ciphertext = payload(
         artifact,
-        payload_offset
-            .checked_mul(512)
-            .ok_or_else(|| ExtractError::Invalid("LUKS v1 payload offset overflows".to_owned()))?,
-        512,
+        volume,
+        payload_offset * 512,
+        HEADER_SIZE as u64,
         "LUKS v1 payload",
     )?;
-    if payload.iter().all(|byte| *byte == 0) {
-        return Err(ExtractError::Unsupported(
-            "LUKS v1 payload is not initialized".to_owned(),
-        ));
-    }
-    let mut ciphertext = [0u8; 512];
-    ciphertext.copy_from_slice(&payload);
 
-    let mut values = Vec::new();
-    for index in 0..KEYS_COUNT {
-        let base = KEYS_OFFSET + index * KEYS_SLOT_SIZE;
-        let active = BigEndian::read_u32(&number::<4>(&header, base)?);
-        if active != ENABLED && active != ENABLED_OLD {
-            continue;
-        }
+    let keyslot = |base: usize| -> Result<LuksV1, ExtractError> {
         let iterations = BigEndian::read_u32(&number::<4>(&header, base + 4)?);
         if iterations == 0 {
             return Err(ExtractError::Invalid(
@@ -110,11 +170,6 @@ fn parse(artifact: &Artifact) -> Result<Vec<LuksV1>, ExtractError> {
         }
         let material_offset = u64::from(BigEndian::read_u32(&number::<4>(&header, base + 40)?));
         let stripes = BigEndian::read_u32(&number::<4>(&header, base + 44)?);
-        if stripes == 0 {
-            return Err(ExtractError::Invalid(
-                "LUKS v1 keyslot stripe count is zero".to_owned(),
-            ));
-        }
         let af_len = usize::try_from(key_bytes)
             .ok()
             .and_then(|bytes| bytes.checked_mul(stripes as usize))
@@ -124,33 +179,41 @@ fn parse(artifact: &Artifact) -> Result<Vec<LuksV1>, ExtractError> {
                 "LUKS v1 keyslot data length {af_len} is unsupported"
             )));
         }
-        let af = read(
-            artifact,
-            material_offset.checked_mul(512).ok_or_else(|| {
-                ExtractError::Invalid("LUKS v1 keyslot offset overflows".to_owned())
-            })?,
-            af_len,
-            "LUKS v1 keyslot data",
-        )?;
-        let salt = number::<32>(&header, base + 8)?;
-        values.push(LuksV1 {
+        Ok(LuksV1 {
             hash: hash.clone(),
             cipher: cipher.clone(),
             cipher_mode: cipher_mode.clone(),
             key_bytes: u16::try_from(key_bytes * 8)
                 .map_err(|_| ExtractError::Invalid("LUKS v1 key size is too large".to_owned()))?,
             iterations,
-            salt,
-            af,
+            salt: number::<32>(&header, base + 8)?,
+            af: read(
+                volume,
+                material_offset * 512,
+                af_len,
+                "LUKS v1 keyslot data",
+            )?,
             ciphertext,
-        });
+        })
+    };
+    let mut values = Vec::new();
+    let mut left_out = Vec::new();
+    for index in 0..KEYS_COUNT {
+        let base = KEYS_OFFSET + index * KEYS_SLOT_SIZE;
+        let active = BigEndian::read_u32(&number::<4>(&header, base)?);
+        if active != ENABLED && active != ENABLED_OLD {
+            continue;
+        }
+        match keyslot(base) {
+            Ok(value) => values.push(value),
+            Err(error) => left_out.push(format!("LUKS v1 keyslot {index}: {error}")),
+        }
     }
-    if values.is_empty() {
-        return Err(ExtractError::Unsupported(
-            "no active LUKS v1 keyslot".to_owned(),
-        ));
-    }
-    Ok(values)
+    found_or(artifact, values, left_out, "no active LUKS v1 keyslot")
+}
+
+fn extract(artifact: &Artifact) -> Result<Vec<LuksV1>, ExtractError> {
+    volumes(artifact, 1, |volume| parse(artifact, volume))
 }
 
 impl Extractor for LuksV1Extractor {
@@ -158,15 +221,16 @@ impl Extractor for LuksV1Extractor {
         LuksV1::SLUG
     }
 
+    fn companions(&self) -> &'static [CompanionSpec] {
+        COMPANIONS
+    }
+
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match parse(artifact) {
-            Ok(values) if !values.is_empty() => Probe::yes("LUKS v1 header"),
-            _ => Probe::No,
-        }
+        probe(&extract(artifact), "LUKS v1 header")
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(parse(artifact)?
+        Ok(extract(artifact)?
             .into_iter()
             .map(|value| Box::new(value) as Box<dyn HashValue>)
             .collect())

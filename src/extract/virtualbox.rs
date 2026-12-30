@@ -5,39 +5,41 @@ use std::str;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use byteorder::{ByteOrder, LittleEndian};
-use roxmltree::Document;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, found_or};
 use crate::types::Virtualbox;
 use crate::{HashType, HashValue};
 
 pub struct VirtualboxExtractor;
 
-fn parse(artifact: &Artifact) -> Result<Virtualbox, ExtractError> {
+fn parse(artifact: &Artifact) -> Result<Vec<Virtualbox>, ExtractError> {
     let data = artifact.primary().read_all().map_err(|error| {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
     })?;
     let text = str::from_utf8(&data)
         .map_err(|_| ExtractError::Invalid("VirtualBox XML is not UTF-8".to_owned()))?;
-    let document = Document::parse(text)
+    let document = super::parse_xml(text)
         .map_err(|error| ExtractError::Invalid(format!("invalid VirtualBox XML: {error}")))?;
-    let properties = document
-        .descendants()
-        .filter(|node| node.is_element() && node.has_tag_name("Property"))
-        .collect::<Vec<_>>();
-    let key_index = properties
-        .iter()
-        .position(|node| node.attribute("name") == Some("CRYPT/KeyId"))
-        .ok_or_else(|| ExtractError::Unsupported("missing VirtualBox CRYPT/KeyId".to_owned()))?;
-    let _key_id = properties[key_index]
-        .attribute("value")
-        .ok_or_else(|| ExtractError::Invalid("missing VirtualBox key id".to_owned()))?;
-    let blob = properties
-        .get(key_index + 1)
-        .and_then(|node| node.attribute("value"))
-        .ok_or_else(|| ExtractError::Unsupported("missing VirtualBox key store".to_owned()))?;
+
+    let mut found = Vec::new();
+    let mut left_out = Vec::new();
+    for property in document.descendants().filter(|node| {
+        node.has_tag_name("Property") && node.attribute("name") == Some("CRYPT/KeyStore")
+    }) {
+        match key_store(property.attribute("value").unwrap_or_default()) {
+            Ok(hash) if !found.contains(&hash) => found.push(hash),
+            Ok(_) => {}
+            Err(error) => left_out.push(error.to_string()),
+        }
+    }
+    found_or(artifact, found, left_out, "no VirtualBox key store found")
+}
+
+/// Reads the key store of one disk. VirtualBox wraps the base64 text.
+fn key_store(text: &str) -> Result<Virtualbox, ExtractError> {
+    let text: String = text.split_ascii_whitespace().collect();
     let blob = STANDARD
-        .decode(blob.replace("&#13;&#10;", ""))
+        .decode(text)
         .map_err(|_| ExtractError::Invalid("invalid VirtualBox key store base64".to_owned()))?;
     let version = blob.get(4..6).map(LittleEndian::read_u16);
     if blob.get(..4) != Some(b"SCNE") || version != Some(0x100) {
@@ -114,6 +116,9 @@ impl Extractor for VirtualboxExtractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(vec![Box::new(parse(artifact)?) as Box<dyn HashValue>])
+        Ok(parse(artifact)?
+            .into_iter()
+            .map(|hash| Box::new(hash) as Box<dyn HashValue>)
+            .collect())
     }
 }

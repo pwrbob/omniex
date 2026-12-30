@@ -32,10 +32,10 @@ fn ecryptfs_probe_requires_version_two_and_a_signature() {
         extractor.probe(&artifact()),
         Probe::Yes(reason) if reason == "eCryptfs version 2 wrapped passphrase"
     ));
-    assert_eq!(
+    assert!(matches!(
         extractor.probe(&Artifact::from_bytes("v1", b"abcdef1234567890".to_vec())),
-        Probe::No
-    );
+        Probe::Maybe(_)
+    ));
     assert_eq!(
         extractor.probe(&Artifact::from_bytes("short", b":\x02".to_vec())),
         Probe::No
@@ -107,7 +107,10 @@ fn ecryptfs_version_one_reads_the_signature_and_an_ecryptfsrc_salt() {
         "$ecryptfs$0$1$0011223344556677$0123456789abcdef",
         "a v1 file is the signature followed by the wrapped passphrase"
     );
-    assert_eq!(extractor.probe(&plain), Probe::No, "v1 has no signature");
+    assert!(
+        matches!(extractor.probe(&plain), Probe::Maybe(_)),
+        "v1 has no signature"
+    );
 
     let rc = |text: &str| {
         Artifact::from_bytes("wrapped-passphrase", wrapped.clone()).with_member(

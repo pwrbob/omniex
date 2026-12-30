@@ -4,10 +4,6 @@
 mod diskcryptor;
 #[path = "../src/extract/jks_private_key.rs"]
 mod jks_private_key;
-#[path = "../src/extract/luks_v1.rs"]
-mod luks_v1;
-#[path = "../src/extract/luks_v2.rs"]
-mod luks_v2;
 #[path = "../src/extract/pem_private_key.rs"]
 mod pem_private_key;
 #[path = "../src/extract/pfx.rs"]
@@ -22,6 +18,7 @@ mod truecrypt;
 mod veracrypt;
 
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use omniex::extract::{Artifact, ExtractError, Extractor, Probe, Selection, select};
 use omniex::{Mode, RenderOptions, Tool};
@@ -74,8 +71,10 @@ static PEM: pem_private_key::PemPrivateKeyExtractor = pem_private_key::PemPrivat
 static JKS: jks_private_key::JksPrivateKeyExtractor = jks_private_key::JksPrivateKeyExtractor;
 static SSHNG: sshng::SshngExtractor = sshng::SshngExtractor;
 static PUTTY: putty::PuttyExtractor = putty::PuttyExtractor;
-static LUKS_V1: luks_v1::LuksV1Extractor = luks_v1::LuksV1Extractor;
-static LUKS_V2: luks_v2::LuksV2Extractor = luks_v2::LuksV2Extractor;
+static LUKS_V1: LazyLock<&'static dyn Extractor> =
+    LazyLock::new(|| omniex::extract::by_slug("luks-v1").expect("registered"));
+static LUKS_V2: LazyLock<&'static dyn Extractor> =
+    LazyLock::new(|| omniex::extract::by_slug("luks-v2").expect("registered"));
 static TRUECRYPT: truecrypt::TrueCryptExtractor = truecrypt::TrueCryptExtractor;
 static VERACRYPT: veracrypt::VeraCryptExtractor = veracrypt::VeraCryptExtractor;
 static DISKCRYPTOR: diskcryptor::DiskcryptorExtractor = diskcryptor::DiskcryptorExtractor;
@@ -93,7 +92,7 @@ fn select_reports_unique_ambiguous_and_unconfirmed_probes() {
     ));
     assert!(matches!(
         select(&[&JKS], &artifact("jks-private-key", "keystore.jceks")),
-        Selection::Unconfirmed(candidates) if candidates.len() == 1
+        Selection::Unsupported(found) if found.reason.contains("JCEKS")
     ));
     assert!(matches!(
         select(&[&JKS], &artifact("putty", "key.ppk")),
@@ -241,9 +240,9 @@ fn jks_extracts_every_private_key_entry() {
 }
 
 #[test]
-fn jks_reports_jceks_as_an_unconfirmed_candidate() {
+fn jks_reports_jceks_as_unsupported() {
     let jceks = artifact("jks-private-key", "keystore.jceks");
-    assert!(matches!(JKS.probe(&jceks), Probe::Maybe(_)));
+    assert!(matches!(JKS.probe(&jceks), Probe::Unsupported(_)));
     assert!(matches!(
         extract_error(&JKS, &jceks),
         ExtractError::Unsupported(_)
@@ -340,7 +339,7 @@ fn putty_extracts_the_private_blob_and_metadata() {
 #[test]
 fn putty_ignores_unencrypted_keys() {
     let plain = artifact("putty", "plain.ppk");
-    assert_eq!(PUTTY.probe(&plain), Probe::No);
+    assert!(matches!(PUTTY.probe(&plain), Probe::Unsupported(_)));
     assert!(matches!(
         extract_error(&PUTTY, &plain),
         ExtractError::Unsupported(_)
@@ -356,13 +355,13 @@ fn luks_v1_extracts_every_active_keyslot() {
     let volume = artifact("luks-v1", "volume.img");
     assert!(matches!(LUKS_V1.probe(&volume), Probe::Yes(_)));
     assert_eq!(
-        render(&LUKS_V1, &volume),
+        render(*LUKS_V1, &volume),
         [
             expected("luks-v1", "slot1.hash"),
             expected("luks-v1", "slot2.hash"),
         ]
     );
-    assert_eq!(modes(&LUKS_V1, &volume), [Mode::Hashcat(29521)]);
+    assert_eq!(modes(*LUKS_V1, &volume), [Mode::Hashcat(29521)]);
 }
 
 #[test]
@@ -370,7 +369,7 @@ fn luks_v1_rejects_other_versions_and_malformed_headers() {
     let v2 = artifact("luks-v2", "volume.img");
     assert_eq!(LUKS_V1.probe(&v2), Probe::No);
     assert!(matches!(
-        extract_error(&LUKS_V1, &v2),
+        extract_error(*LUKS_V1, &v2),
         ExtractError::Unsupported(_)
     ));
 
@@ -386,13 +385,13 @@ fn luks_v2_extracts_every_keyslot() {
     let volume = artifact("luks-v2", "volume.img");
     assert!(matches!(LUKS_V2.probe(&volume), Probe::Yes(_)));
     assert_eq!(
-        render(&LUKS_V2, &volume),
+        render(*LUKS_V2, &volume),
         [
             expected("luks-v2", "slot0.hash"),
             expected("luks-v2", "slot1.hash"),
         ]
     );
-    assert_eq!(modes(&LUKS_V2, &volume), [Mode::Hashcat(34100)]);
+    assert_eq!(modes(*LUKS_V2, &volume), [Mode::Hashcat(34100)]);
 }
 
 #[test]
@@ -400,7 +399,7 @@ fn luks_v2_rejects_other_versions_and_malformed_headers() {
     let v1 = artifact("luks-v1", "volume.img");
     assert_eq!(LUKS_V2.probe(&v1), Probe::No);
     assert!(matches!(
-        extract_error(&LUKS_V2, &v1),
+        extract_error(*LUKS_V2, &v1),
         ExtractError::Unsupported(_)
     ));
 

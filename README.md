@@ -16,7 +16,7 @@ that understands both hashcat and John the Ripper serializations.
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
-![extractor formats](https://img.shields.io/badge/extractor_formats-204%2F204-8957e5)
+![extractor formats](https://img.shields.io/badge/extractor_formats-200%2F205-8957e5)
 ![exact extractors](https://img.shields.io/badge/exact_extractors-178%2F228-8957e5)
 ![external samples](https://img.shields.io/badge/external_samples-66_formats_%2F_619_cases-8957e5)
 
@@ -27,7 +27,7 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 registry and its conformance vectors.
 
 - Over 430 hash types covering 720 hashcat modes and 293 John labels.
-- 228 extractors for 204 artifact formats, 179 of which recognise their input
+- 228 extractors for 200 artifact formats, 179 of which recognise their input
   without being told the type.
 - 619 pinned external files across 66 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
@@ -403,14 +403,14 @@ Registered extractors and their supported serializations are documented in
 | Category | Formats |
 | --- | --- |
 | OpenPGP and PGP | 5 |
-| Windows | 7 |
+| Windows | 5 |
 | Unix and directory credentials | 11 |
-| Apple and macOS | 11 |
+| Apple and macOS | 10 |
 | Disk and filesystem encryption | 21 |
 | Archives and documents | 15 |
 | Keys and certificate containers | 8 |
 | Password managers | 22 |
-| Browsers | 3 |
+| Browsers | 2 |
 | Wallets and cryptocurrency stores | 24 |
 | Mobile and application stores | 10 |
 | Plain hash lists | 37 |

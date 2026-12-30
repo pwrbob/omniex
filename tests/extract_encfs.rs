@@ -39,7 +39,7 @@ fn encfs_probe_requires_a_complete_configuration() {
     assert_eq!(
         extractor.probe(&Artifact::from_bytes(
             "partial",
-            b"<config><name>AES</name></config>".to_vec()
+            b"<config><name>ssl/aes</name></config>".to_vec()
         )),
         Probe::No
     );
@@ -91,7 +91,7 @@ fn encfs_rejects_unsupported_ciphers_and_bad_lengths() {
     let extractor = extract::by_slug("encfs").expect("EncFS extractor");
     let valid = std::fs::read_to_string(fixture(".encfs6.xml")).unwrap();
 
-    let unsupported = valid.replacen("<name>AES</name>", "<name>Blowfish</name>", 1);
+    let unsupported = valid.replacen("<name>ssl/aes</name>", "<name>Blowfish</name>", 1);
     assert!(
         extractor
             .extract(&Artifact::from_bytes("cipher", unsupported.into_bytes()))

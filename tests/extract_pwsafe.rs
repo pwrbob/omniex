@@ -103,9 +103,12 @@ fn pwsafe_is_ambiguous_without_type_and_cannot_share_one_format() {
 #[test]
 fn pwsafe_rejects_truncated_headers() {
     let data = std::fs::read(fixture("sample.psafe3")).unwrap();
-    let truncated = Artifact::from_bytes("truncated.psafe3", data[..100].to_vec());
-    for slug in ["pwsafe", "pwsafe-v3"] {
+    for (slug, shortest) in [("pwsafe", 72), ("pwsafe-v3", 360)] {
         let extractor = extract::by_slug(slug).expect("pwsafe extractor");
-        assert!(extractor.extract(&truncated).is_err());
+        let cut = |length: usize| Artifact::from_bytes("cut.psafe3", data[..length].to_vec());
+        assert!(extractor.extract(&cut(shortest - 1)).is_err(), "{slug}");
+        let whole = extractor.extract(&cut(shortest)).expect("extract");
+        assert_eq!(whole.len(), 1);
+        assert!(!whole[0].modes().is_empty());
     }
 }

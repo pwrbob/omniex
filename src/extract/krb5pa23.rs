@@ -12,7 +12,11 @@ use crate::{HashType, HashValue};
 pub(crate) mod asreq {
     //! Minimal Kerberos 5 DER decoder for AS-REQ pre-authentication messages.
 
-    use crate::extract::{Artifact, ExtractError, Probe, ReadAt, wpa_pmkid::net};
+    use std::collections::HashMap;
+
+    use crate::extract::krb5asrep23::kerberos;
+    use crate::extract::streams::{self, Flow};
+    use crate::extract::{Artifact, ExtractError, Probe, ReadAt, net};
 
     const AS_REQ: u8 = 0x6a;
     const KRB_ERROR: u8 = 0x7e;
@@ -31,7 +35,13 @@ pub(crate) mod asreq {
         /// The salt the KDC announced for this principal and etype in a
         /// KRB-ERROR, when the capture holds one.
         pub(crate) salt: Option<String>,
+        /// The KDC announced salts in this realm without telling whose, and
+        /// none fits the name.
+        pub(crate) unclear: bool,
     }
+
+    /// Salts kept from replies whose request the capture lacks.
+    const MAX_UNNAMED: usize = 1024;
 
     /// Salts a KRB-ERROR announces through PA-ETYPE-INFO2 or PA-ETYPE-INFO.
     struct SaltHint {
@@ -166,7 +176,15 @@ pub(crate) mod asreq {
         Some((username?, realm?))
     }
 
-    pub(crate) fn parse_message(data: &[u8]) -> Option<Message> {
+    /// The client name and realm of an AS-REQ, and its pre-authentication data
+    /// if it carries any.
+    struct Request {
+        username: String,
+        realm: String,
+        auth: Option<(i32, Vec<u8>)>,
+    }
+
+    fn parse_request(data: &[u8]) -> Option<Request> {
         let (tag, content, _) = tlv(data, 0)?;
         if tag != AS_REQ {
             return None;
@@ -178,7 +196,7 @@ pub(crate) mod asreq {
         for (field, value) in fields(content)? {
             match field {
                 0xa2 => message_type = Some(integer(single(value, 0x02)?)?),
-                0xa3 => auth = Some(pre_auth(value)?),
+                0xa3 => auth = pre_auth(value),
                 0xa4 => body = Some(request_body(single(value, 0x30)?)?),
                 _ => {}
             }
@@ -190,13 +208,22 @@ pub(crate) mod asreq {
         if username.is_empty() || realm.is_empty() {
             return None;
         }
-        let (etype, cipher) = auth?;
+        Some(Request {
+            username,
+            realm,
+            auth,
+        })
+    }
+
+    fn message(request: &Request) -> Option<Message> {
+        let (etype, cipher) = request.auth.clone()?;
         Some(Message {
             etype,
-            realm,
-            username,
+            realm: request.realm.clone(),
+            username: request.username.clone(),
             cipher,
             salt: None,
+            unclear: false,
         })
     }
 
@@ -282,32 +309,43 @@ pub(crate) mod asreq {
         })
     }
 
-    /// Gives each AS-REQ the salt a KRB-ERROR announced for its principal and
-    /// etype, as krb2john does. Only the client realm and name tie the two
-    /// together; a hint without a name applies when it is the realm's only one.
+    /// Gives each AS-REQ the salt that the KDC announced for its principal and
+    /// etype. A reply without a name fits when its salt ends with the user's
+    /// name; otherwise no salt is taken, since it can be another user's.
     fn attach_salts(messages: &mut [Message], hints: &[SaltHint]) {
+        let mut named: HashMap<(String, String, i32), &String> = HashMap::new();
+        let mut unnamed: HashMap<(String, i32), Vec<&String>> = HashMap::new();
+        for hint in hints {
+            let realm = hint.realm.to_lowercase();
+            for (etype, salt) in &hint.salts {
+                match &hint.username {
+                    Some(user) => {
+                        named
+                            .entry((realm.clone(), user.to_lowercase(), *etype))
+                            .or_insert(salt);
+                    }
+                    None => {
+                        let salts = unnamed.entry((realm.clone(), *etype)).or_default();
+                        if salts.len() < MAX_UNNAMED && !salts.contains(&salt) {
+                            salts.push(salt);
+                        }
+                    }
+                }
+            }
+        }
         for message in messages {
-            let salt_for = |hint: &SaltHint| {
-                hint.salts
-                    .iter()
-                    .find(|(etype, _)| *etype == message.etype)
-                    .map(|(_, salt)| salt.clone())
-            };
-            let realm = |hint: &&SaltHint| hint.realm.eq_ignore_ascii_case(&message.realm);
-            let named = hints.iter().filter(realm).find(|hint| {
-                hint.username
-                    .as_deref()
-                    .is_some_and(|name| name.eq_ignore_ascii_case(&message.username))
-            });
-            message.salt = named.and_then(salt_for).or_else(|| {
-                let mut unnamed = hints
-                    .iter()
-                    .filter(realm)
-                    .filter(|hint| hint.username.is_none())
-                    .filter_map(salt_for);
-                let first = unnamed.next()?;
-                unnamed.all(|other| other == first).then_some(first)
-            });
+            let realm = message.realm.to_lowercase();
+            let name = message.username.to_lowercase();
+            let salts = unnamed.get(&(realm.clone(), message.etype));
+            let salt = named
+                .get(&(realm, name.clone(), message.etype))
+                .copied()
+                .or_else(|| {
+                    let mut salts = salts?.iter().copied();
+                    salts.find(|salt| salt.to_lowercase().ends_with(&name))
+                });
+            message.unclear = salt.is_none() && salts.is_some();
+            message.salt = salt.cloned();
         }
     }
 
@@ -322,7 +360,7 @@ pub(crate) mod asreq {
             return None;
         }
         let data = source.read_all().ok()?;
-        parse_message(&data)
+        message(&parse_request(&data)?)
     }
 
     /// Decodes every Kerberos AS-REQ pre-authentication message in the artifact.
@@ -338,16 +376,34 @@ pub(crate) mod asreq {
         }
         let mut messages = Vec::new();
         let mut hints = Vec::new();
-        net::scan(source, |link_type, frame| {
-            let Some(payload) = net::kerberos_payload(link_type, frame) else {
-                return;
-            };
-            if let Some(message) = parse_message(payload) {
-                messages.push(message);
-            } else if let Some(hint) = parse_error(payload) {
-                hints.push(hint);
+        let mut requests: HashMap<Flow, Request> = HashMap::new();
+        for (flow, data) in streams::kerberos(source)? {
+            if let Some(request) = parse_request(&data) {
+                messages.extend(message(&request));
+                requests.insert(flow, request);
+                continue;
             }
-        })?;
+            let hint = parse_error(&data).or_else(|| {
+                let reply = kerberos::parse_message(&data)?;
+                (reply.kind == kerberos::Kind::AsRep && !reply.salts.is_empty()).then_some(
+                    SaltHint {
+                        realm: reply.realm,
+                        username: Some(reply.username),
+                        salts: reply.salts,
+                    },
+                )
+            });
+            // The request on the same connection tells whom the reply is for;
+            // the KDC of a Windows domain does not name the client.
+            hints.extend(hint.map(|hint| match requests.get(&flow.reversed()) {
+                Some(request) => SaltHint {
+                    realm: request.realm.clone(),
+                    username: Some(request.username.clone()),
+                    salts: hint.salts,
+                },
+                None => hint,
+            }));
+        }
         attach_salts(&mut messages, &hints);
         Ok(messages)
     }
@@ -453,6 +509,7 @@ pub(crate) mod asreq {
                 username: username.to_owned(),
                 cipher: vec![0; 56],
                 salt: None,
+                unclear: false,
             }
         }
 
@@ -487,17 +544,19 @@ pub(crate) mod asreq {
         }
 
         #[test]
-        fn an_unnamed_hint_applies_only_when_it_is_unambiguous() {
+        fn an_unnamed_hint_applies_only_to_the_name_in_its_salt() {
             let one = parse_error(&error(None, &[(18, "AD.EXAMPLE.COMcarol")])).unwrap();
             let mut messages = vec![request("carol", 18)];
             attach_salts(&mut messages, &[one]);
             assert_eq!(messages[0].salt.as_deref(), Some("AD.EXAMPLE.COMcarol"));
 
-            let first = parse_error(&error(None, &[(18, "AD.EXAMPLE.COMa")])).unwrap();
-            let second = parse_error(&error(None, &[(18, "AD.EXAMPLE.COMb")])).unwrap();
-            let mut messages = vec![request("carol", 18)];
+            let first = parse_error(&error(None, &[(18, "AD.EXAMPLE.COMalice")])).unwrap();
+            let second = parse_error(&error(None, &[(18, "AD.EXAMPLE.COMbob")])).unwrap();
+            let mut messages = vec![request("BOB", 18), request("carol", 18)];
             attach_salts(&mut messages, &[first, second]);
-            assert_eq!(messages[0].salt, None);
+            assert_eq!(messages[0].salt.as_deref(), Some("AD.EXAMPLE.COMbob"));
+            assert_eq!(messages[1].salt, None);
+            assert!(messages[1].unclear && !messages[0].unclear);
         }
     }
 }
@@ -520,7 +579,10 @@ fn values(artifact: &Artifact) -> Result<Vec<Krb5pa23>, ExtractError> {
         if message.username.len() > 64 || message.realm.len() > 64 {
             continue;
         }
-        records.insert((message.username, message.realm, timestamp, checksum));
+        // Both tools split the line at `$`, which ends a computer account's
+        // name. The key has no salt, so the name does not matter.
+        let username = message.username.trim_end_matches('$').to_owned();
+        records.insert((username, message.realm, timestamp, checksum));
     }
     Ok(records
         .into_iter()

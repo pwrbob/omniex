@@ -9,14 +9,16 @@ use crate::{HashType, HashValue};
 const HEADER_LENGTH: u64 = 360;
 const MIN_HEADER: u64 = 72;
 
-fn header(artifact: &Artifact) -> Result<Vec<u8>, ExtractError> {
+/// Reads the first `length` bytes: hashcat takes 360, John the fields in the
+/// first 72, which is all that a database with few entries may have.
+fn header(artifact: &Artifact, length: u64) -> Result<Vec<u8>, ExtractError> {
     let len = artifact.primary().len();
-    if len < HEADER_LENGTH {
+    if len < length {
         return Err(ExtractError::Invalid(format!(
             "Password Safe v3 header is truncated: {len} bytes"
         )));
     }
-    let mut data = vec![0; HEADER_LENGTH as usize];
+    let mut data = vec![0; length as usize];
     artifact
         .primary()
         .read_exact_at(0, &mut data)
@@ -59,7 +61,7 @@ impl Extractor for PwsafeV3Extractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let data = header(artifact)?;
+        let data = header(artifact, HEADER_LENGTH)?;
         let (salt, iterations, digest) = fields(&data);
         Ok(vec![Box::new(PwsafeV3 {
             signature: "PWS3".to_owned(),
@@ -92,7 +94,7 @@ impl Extractor for PwsafeExtractor {
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        let data = header(artifact)?;
+        let data = header(artifact, MIN_HEADER)?;
         let (salt, iterations, digest) = fields(&data);
         Ok(vec![Box::new(Pwsafe {
             version: 3,

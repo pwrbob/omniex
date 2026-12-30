@@ -1,6 +1,9 @@
 //! Telegram Desktop local storage extraction.
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use pgp::crypto::hash::HashAlgorithm;
+
+use super::filevault2::Aes;
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, found_or};
 use crate::types::Telegram;
 use crate::{HashType, HashValue};
 
@@ -10,9 +13,12 @@ const MAGIC: &[u8; 4] = b"TDF$";
 const SALT_SIZE: usize = 32;
 const KEY_SIZE: usize = 288;
 const RECORD_HEADER: usize = 4 + 4 + 4 + SALT_SIZE + 4 + KEY_SIZE;
+/// Telegram Desktop 2.1.14, the first version with the SHA-512 key derivation.
+const STRONG_KDF_VERSION: u32 = 2_001_014;
 const PROBE_WINDOW: u64 = 1 << 20;
 
-fn record_at(artifact: &Artifact, offset: u64) -> Option<Telegram> {
+/// Reads the record at `offset`, or tells why no tool takes it.
+fn record_at(artifact: &Artifact, offset: u64) -> Option<Result<Telegram, &'static str>> {
     if offset + RECORD_HEADER as u64 > artifact.primary().len() {
         return None;
     }
@@ -21,6 +27,13 @@ fn record_at(artifact: &Artifact, offset: u64) -> Option<Telegram> {
     if &header[..4] != MAGIC {
         return None;
     }
+
+    let app_version = u32::from_le_bytes([header[4], header[5], header[6], header[7]]);
+    let (version, iterations) = if app_version >= STRONG_KDF_VERSION {
+        (2, 100_000)
+    } else {
+        (1, 4000)
+    };
 
     let mut length = [0; 4];
     artifact
@@ -49,17 +62,99 @@ fn record_at(artifact: &Artifact, offset: u64) -> Option<Telegram> {
         .read_exact_at(offset + 16 + SALT_SIZE as u64, &mut key)
         .ok()?;
 
-    Some(Telegram {
-        version: 1,
-        iterations: 4000,
+    let found = Telegram {
+        version,
+        iterations,
         salt: salt.to_vec(),
         digest: key.to_vec(),
+    };
+    Some(if without_passcode(version, &salt, &key) {
+        Err("a Telegram Desktop profile without a local passcode")
+    } else {
+        Ok(found)
     })
+}
+
+/// Derives the 136 bytes of a key with a single block-wise PBKDF2, as Telegram
+/// does for an empty passcode.
+fn empty_key(version: u8, salt: &[u8]) -> Option<Vec<u8>> {
+    let (algorithm, block, secret, rounds) = if version == 1 {
+        (HashAlgorithm::SHA1, 64, Vec::new(), 4)
+    } else {
+        let secret = digest(HashAlgorithm::SHA2_512, &[salt, salt])?;
+        (HashAlgorithm::SHA2_512, 128, secret, 1)
+    };
+    let hmac = |message: &[&[u8]]| {
+        let pad = |mask: u8| {
+            let mut pad = vec![mask; block];
+            for (pad, byte) in pad.iter_mut().zip(&secret) {
+                *pad ^= byte;
+            }
+            pad
+        };
+        let inner = digest(algorithm, &[&[&pad(0x36)[..]], message].concat())?;
+        digest(algorithm, &[&pad(0x5c), &inner])
+    };
+    let mut out = Vec::new();
+    for index in 1_u32.. {
+        let mut round = hmac(&[salt, &index.to_be_bytes()])?;
+        let mut sum = round.clone();
+        for _ in 1..rounds {
+            round = hmac(&[&round])?;
+            for (sum, byte) in sum.iter_mut().zip(&round) {
+                *sum ^= byte;
+            }
+        }
+        out.extend(sum);
+        if out.len() >= DERIVED_KEY {
+            break;
+        }
+    }
+    Some(out)
+}
+
+const DERIVED_KEY: usize = 136;
+
+fn digest(algorithm: HashAlgorithm, parts: &[&[u8]]) -> Option<Vec<u8>> {
+    let mut hasher = algorithm.new_hasher().ok()?;
+    for part in parts {
+        hasher.update(part);
+    }
+    Some(hasher.finish())
+}
+
+/// Whether the empty passcode opens the key, as telegram2john.py checks it:
+/// AES-256-IGE under a key and vector made from the derived key and the
+/// checksum, which is the start of the SHA-1 of the plain text.
+fn without_passcode(version: u8, salt: &[u8], data: &[u8; KEY_SIZE]) -> bool {
+    let check = || {
+        let key = empty_key(version, salt)?;
+        let (checksum, encrypted) = data.split_at(16);
+        let sha1 = |parts: &[&[u8]]| digest(HashAlgorithm::SHA1, parts);
+        let a = sha1(&[checksum, &key[8..40]])?;
+        let b = sha1(&[&key[40..56], checksum, &key[56..72]])?;
+        let c = sha1(&[&key[72..104], checksum])?;
+        let d = sha1(&[checksum, &key[104..136]])?;
+        let aes = Aes::new(&[&a[..8], &b[8..20], &c[4..16]].concat())?;
+        let vector = [&a[8..20], &b[..8], &c[16..20], &d[..8]].concat();
+        let (mut previous, mut plain) = (vector[..16].to_vec(), vector[16..].to_vec());
+        let mut out = Vec::with_capacity(encrypted.len());
+        for chunk in encrypted.chunks_exact(16) {
+            let mut block: [u8; 16] = std::array::from_fn(|index| chunk[index] ^ plain[index]);
+            aes.decrypt_block(&mut block);
+            plain = block.iter().zip(&previous).map(|(a, b)| a ^ b).collect();
+            out.extend(&plain);
+            previous = chunk.to_vec();
+        }
+        Some(sha1(&[&out])?[..16] == *checksum)
+    };
+    check().unwrap_or(false)
 }
 
 fn scan(artifact: &Artifact, window: u64) -> Result<Vec<Telegram>, ExtractError> {
     let len = artifact.primary().len().min(window);
     let mut hashes = Vec::new();
+    let mut left_out = Vec::new();
     let mut offsets = Vec::new();
     let mut start = 0;
     let chunk_size = 1024 * 1024;
@@ -83,9 +178,13 @@ fn scan(artifact: &Artifact, window: u64) -> Result<Vec<Telegram>, ExtractError>
             if offsets.contains(&offset) {
                 continue;
             }
-            if let Some(hash) = record_at(artifact, offset) {
-                offsets.push(offset);
-                hashes.push(hash);
+            match record_at(artifact, offset) {
+                Some(Ok(hash)) => {
+                    offsets.push(offset);
+                    hashes.push(hash);
+                }
+                Some(Err(reason)) => left_out.push(reason.to_owned()),
+                None => {}
             }
         }
 
@@ -95,12 +194,17 @@ fn scan(artifact: &Artifact, window: u64) -> Result<Vec<Telegram>, ExtractError>
         start += (read_len - 3) as u64;
     }
 
-    if hashes.is_empty() {
-        return Err(ExtractError::Unsupported(
-            "no Telegram Desktop local storage record found".to_owned(),
-        ));
+    if hashes.is_empty()
+        && let Some(reason) = left_out.first()
+    {
+        return Err(ExtractError::Unsupported(reason.clone()));
     }
-    Ok(hashes)
+    found_or(
+        artifact,
+        hashes,
+        left_out,
+        "no Telegram Desktop local storage record found",
+    )
 }
 
 impl Extractor for TelegramExtractor {
@@ -111,6 +215,9 @@ impl Extractor for TelegramExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match scan(artifact, PROBE_WINDOW) {
             Ok(_) => Probe::yes("Telegram Desktop local storage map"),
+            Err(ExtractError::Unsupported(reason)) if reason.contains("without") => {
+                Probe::unsupported(reason)
+            }
             Err(_) => Probe::No,
         }
     }

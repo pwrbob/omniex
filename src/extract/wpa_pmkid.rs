@@ -2,8 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(crate) use super::net;
-use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, LeftOut, Probe, net};
 use crate::types::WpaPmkid;
 use crate::types::wpa_pmkid::{
     FRAME_MIC, KIND_EAPOL, KIND_FT_EAPOL, MAX_EAPOL, MAX_KEY_HOLDER, MIN_EAPOL, PMKID_SHA256,

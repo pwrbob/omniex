@@ -1,22 +1,15 @@
 //! Extraction tests for Kerberos database exports.
 
-#[path = "../src/extract/krb5db.rs"]
-mod krb5db;
-#[path = "../src/extract/krb5db_aes.rs"]
-mod krb5db_aes;
-#[path = "../src/extract/krb5db_old.rs"]
-mod krb5db_old;
-
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
-use omniex::extract::{Artifact, ExtractError, Extractor, Probe};
+use omniex::extract::{Artifact, ExtractError, Extractor, Probe, by_slug};
 use omniex::{RenderOptions, Tool};
 
-use krb5db_aes::Krb5DbAesExtractor;
-use krb5db_old::Krb5DbOldExtractor;
-
-static KRB5DB_AES: Krb5DbAesExtractor = Krb5DbAesExtractor;
-static KRB5DB_OLD: Krb5DbOldExtractor = Krb5DbOldExtractor;
+static KRB5DB_AES: LazyLock<&'static dyn Extractor> =
+    LazyLock::new(|| by_slug("krb5db-aes").expect("registered"));
+static KRB5DB_OLD: LazyLock<&'static dyn Extractor> =
+    LazyLock::new(|| by_slug("krb5db-old").expect("registered"));
 
 fn fixture(kind: &str, name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -73,14 +66,14 @@ fn krb5db_aes_extracts_every_aes_key() {
             Probe::Yes(reason) if reason.contains("Kerberos")
         ));
         assert_eq!(
-            render(&KRB5DB_AES, &mimikatz),
+            render(*KRB5DB_AES, &mimikatz),
             expected("krb5db-aes", &format!("mimikatz-{etype}.hash"))
         );
 
         let dsinternals = artifact("krb5db-aes", &format!("dsinternals-{etype}.txt"));
         assert!(matches!(KRB5DB_AES.probe(&dsinternals), Probe::Yes(_)));
         assert_eq!(
-            render(&KRB5DB_AES, &dsinternals),
+            render(*KRB5DB_AES, &dsinternals),
             expected("krb5db-aes", &format!("dsinternals-{etype}.hash"))
         );
     }
@@ -91,14 +84,14 @@ fn krb5db_old_extracts_every_legacy_key() {
     let mimikatz = artifact("krb5db-old", "mimikatz.txt");
     assert!(matches!(KRB5DB_OLD.probe(&mimikatz), Probe::Yes(_)));
     assert_eq!(
-        render(&KRB5DB_OLD, &mimikatz),
+        render(*KRB5DB_OLD, &mimikatz),
         expected("krb5db-old", "mimikatz.hash")
     );
 
     let dsinternals = artifact("krb5db-old", "dsinternals.txt");
     assert!(matches!(KRB5DB_OLD.probe(&dsinternals), Probe::Yes(_)));
     assert_eq!(
-        render(&KRB5DB_OLD, &dsinternals),
+        render(*KRB5DB_OLD, &dsinternals),
         expected("krb5db-old", "dsinternals.hash")
     );
 }
@@ -107,7 +100,7 @@ fn krb5db_old_extracts_every_legacy_key() {
 fn each_kerberos_extractor_selects_only_its_own_etypes() {
     let aes = artifact("krb5db-aes", "mimikatz-17.txt");
     assert!(matches!(
-        extract_error(&KRB5DB_OLD, &aes),
+        extract_error(*KRB5DB_OLD, &aes),
         ExtractError::Unsupported(_)
     ));
     assert_eq!(
@@ -118,7 +111,7 @@ fn each_kerberos_extractor_selects_only_its_own_etypes() {
     let only_legacy = artifact("krb5db-old", "mimikatz.txt");
     assert_eq!(KRB5DB_AES.probe(&only_legacy), Probe::No);
     assert!(matches!(
-        extract_error(&KRB5DB_AES, &only_legacy),
+        extract_error(*KRB5DB_AES, &only_legacy),
         ExtractError::Unsupported(_)
     ));
 }
@@ -126,9 +119,9 @@ fn each_kerberos_extractor_selects_only_its_own_etypes() {
 #[test]
 fn kerberos_unsalted_exports_are_only_maybe() {
     for (extractor, kind) in [
-        (&KRB5DB_AES as &dyn Extractor, "krb5db-aes/norealm-17.txt"),
-        (&KRB5DB_AES, "krb5db-aes/norealm-18.txt"),
-        (&KRB5DB_OLD, "krb5db-old/norealm.txt"),
+        (*KRB5DB_AES as &dyn Extractor, "krb5db-aes/norealm-17.txt"),
+        (*KRB5DB_AES, "krb5db-aes/norealm-18.txt"),
+        (*KRB5DB_OLD, "krb5db-old/norealm.txt"),
     ] {
         let (dir, name) = kind.split_once('/').unwrap();
         let unsalted = artifact(dir, name);
@@ -147,18 +140,18 @@ fn kerberos_unsalted_exports_are_only_maybe() {
 fn kerberos_rejects_truncated_empty_and_unrelated_input() {
     for (extractor, kind, name) in [
         (
-            &KRB5DB_AES as &dyn Extractor,
+            *KRB5DB_AES as &dyn Extractor,
             "krb5db-aes",
             "truncated-17.txt",
         ),
-        (&KRB5DB_AES, "krb5db-aes", "truncated-18.txt"),
-        (&KRB5DB_OLD, "krb5db-old", "truncated.txt"),
+        (*KRB5DB_AES, "krb5db-aes", "truncated-18.txt"),
+        (*KRB5DB_OLD, "krb5db-old", "truncated.txt"),
     ] {
         let truncated = artifact(kind, name);
         assert!(matches!(extractor.probe(&truncated), Probe::Maybe(_)));
         assert!(matches!(
             extract_error(extractor, &truncated),
-            ExtractError::Invalid(_)
+            ExtractError::Unsupported(_)
         ));
 
         let empty = artifact(kind, "empty.txt");
@@ -204,15 +197,15 @@ fn kerberos_database_keys_without_a_salt_take_the_realm_option() {
         assert!(
             matches!(KRB5DB_AES.probe(&plain), Probe::Maybe(reason) if reason.contains("realm"))
         );
-        assert!(render(&KRB5DB_AES, &plain).is_empty());
+        assert!(render(*KRB5DB_AES, &plain).is_empty());
 
         assert_eq!(
-            render(&KRB5DB_AES, &with_realm(text)),
+            render(*KRB5DB_AES, &with_realm(text)),
             [format!("$krb5db$18${user}$EXAMPLE.COM${key256}")],
             "machine accounts stay out"
         );
         assert_eq!(
-            render(&KRB5DB_OLD, &with_realm(text)),
+            render(*KRB5DB_OLD, &with_realm(text)),
             [format!("$krb5db$3${user}$EXAMPLE.COM${md5}")]
         );
     }

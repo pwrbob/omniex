@@ -10,6 +10,8 @@ pub struct KwalletExtractor;
 
 const MAGIC: &[u8] = b"KWALLET\n\r\0\r\n";
 
+const NEEDS_SALT: &str = "missing KWallet .salt sidecar; pass it with `--companion salt=PATH`";
+
 fn parse(artifact: &Artifact) -> Result<Kwallet, ExtractError> {
     let data = artifact.primary().read_all().map_err(|error| {
         ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
@@ -34,8 +36,13 @@ fn parse(artifact: &Artifact) -> Result<Kwallet, ExtractError> {
         ));
     }
     let hash = version[3];
-    if !matches!(version[2], 0 | 3) || (modern && !matches!(hash, 0 | 2)) || (!modern && hash != 0)
-    {
+    // John decrypts a line without a salt as ECB, cipher 0.
+    let supported = if modern {
+        matches!(version[2], 0 | 3) && matches!(hash, 0 | 2)
+    } else {
+        version[2] == 0 && hash == 0
+    };
+    if !supported {
         return Err(ExtractError::Unsupported(
             "unsupported KWallet cipher or hash".to_owned(),
         ));
@@ -81,7 +88,7 @@ fn parse(artifact: &Artifact) -> Result<Kwallet, ExtractError> {
     let (salt, iterations) = if modern {
         let salt = artifact
             .member("salt")
-            .ok_or_else(|| ExtractError::Unsupported("missing KWallet .salt sidecar".to_owned()))?
+            .ok_or_else(|| ExtractError::Unsupported(NEEDS_SALT.to_owned()))?
             .read_all()
             .map_err(|error| ExtractError::Invalid(format!("cannot read KWallet salt: {error}")))?;
         if !(1..=256).contains(&salt.len()) {
@@ -118,6 +125,7 @@ impl Extractor for KwalletExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match parse(artifact) {
             Ok(_) => Probe::yes("legacy KWallet file"),
+            Err(ExtractError::Unsupported(reason)) if reason == NEEDS_SALT => Probe::maybe(reason),
             Err(_) => Probe::No,
         }
     }

@@ -87,6 +87,19 @@ impl End {
         }
     }
 
+    /// Fails when nothing was found and the scan did not see the whole capture.
+    pub(crate) fn check(&self, found: bool) -> Result<(), ExtractError> {
+        if found {
+            Ok(())
+        } else if self.budget {
+            Err(ExtractError::Invalid(BUDGET_EXCEEDED.to_owned()))
+        } else if self.cut {
+            Err(truncated())
+        } else {
+            Ok(())
+        }
+    }
+
     /// The error of an extraction that found nothing.
     pub(crate) fn error(&self, reason: &str) -> ExtractError {
         if self.cut {
@@ -692,7 +705,8 @@ struct Piece {
     more: bool,
 }
 
-fn ip_packet(link_type: u32, frame: &[u8]) -> Option<Ip<'_>> {
+/// The IP packet of a frame. Fragments arrive joined; see [`scan`].
+pub(crate) fn ip_packet(link_type: u32, frame: &[u8]) -> Option<Ip<'_>> {
     let (ip, piece) = ip_piece(link_type, frame)?;
     piece.is_none().then_some(ip)
 }
@@ -940,26 +954,6 @@ pub(crate) fn tcp(data: &[u8]) -> Option<(&[u8], &[u8])> {
         return None;
     }
     data.split_at_checked(header)
-}
-
-/// Returns the payload of a Kerberos (TCP/UDP port 88) packet.
-pub(crate) fn kerberos_payload(link_type: u32, frame: &[u8]) -> Option<&[u8]> {
-    const KERBEROS: u16 = 88;
-    let ip = ip_packet(link_type, frame)?;
-    let (source, destination, payload) = match ip.protocol {
-        PROTOCOL_UDP => udp(ip.payload)?,
-        PROTOCOL_TCP => {
-            let (header, payload) = tcp(ip.payload)?;
-            // The length that precedes a message in a stream.
-            let payload = match payload.split_at_checked(4) {
-                Some((length, message)) if word(length, true) as usize == message.len() => message,
-                _ => payload,
-            };
-            (be_u16(header, 0)?, be_u16(header, 2)?, payload)
-        }
-        _ => return None,
-    };
-    (source == KERBEROS || destination == KERBEROS).then_some(payload)
 }
 
 /// Transport protocol of a datagram.

@@ -53,7 +53,7 @@ fn parse(artifact: &Artifact) -> Result<Odf, ExtractError> {
             .map_err(|_| ExtractError::Unsupported("missing ODF manifest".to_owned()))?;
         bounded::read_limited_string(entry, MANIFEST_LIMIT, "ODF manifest")?
     };
-    let document = roxmltree::Document::parse(&manifest)
+    let document = super::parse_xml(&manifest)
         .map_err(|error| ExtractError::Invalid(format!("invalid ODF manifest XML: {error}")))?;
     if document
         .descendants()

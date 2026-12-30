@@ -78,7 +78,7 @@ fn parse(artifact: &Artifact) -> Result<Vec<Signal>, ExtractError> {
     })?;
     let text = str::from_utf8(&data)
         .map_err(|_| ExtractError::Invalid("Signal preferences are not UTF-8".to_owned()))?;
-    let document = roxmltree::Document::parse(text).map_err(|error| {
+    let document = super::parse_xml(text).map_err(|error| {
         ExtractError::Invalid(format!("invalid Signal preferences XML: {error}"))
     })?;
 

@@ -102,7 +102,10 @@ impl Extractor for EcryptfsExtractor {
             Err(_) => return Probe::No,
         };
         if data.get(..2) != Some(b":\x02") {
-            return Probe::No;
+            return match parse_version_one(&data) {
+                Ok(_) => Probe::maybe("a file that starts with an eCryptfs version 1 signature"),
+                Err(_) => Probe::No,
+            };
         }
         match parse_version_two(&data) {
             Ok(_) => Probe::yes("eCryptfs version 2 wrapped passphrase"),

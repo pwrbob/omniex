@@ -459,7 +459,7 @@ fn auto_detection_and_all_respect_probe_confidence() {
     );
     assert!(matches!(
         extract::select(extract::EXTRACTORS, &artifact("pst", "no-password.pst")),
-        Selection::Unique(extractor) if extractor.slug() == "pst"
+        Selection::Unsupported(found) if found.reason.contains("without a password")
     ));
 }
 

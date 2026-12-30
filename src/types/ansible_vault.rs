@@ -1,7 +1,7 @@
 //! Ansible Vault, rendered as `$ansible$<version>*<cipher>*<salt>*<ciphertext>*<hmac>`.
 
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
+use crate::{HashType, Mode, Parse, ParseError, ParseOptions, Render, RenderOptions};
 
 /// Ansible Vault encrypted values.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -9,6 +9,7 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
     name = "Ansible Vault",
     slug = "ansible-vault",
     hashcat = [16900], john = ["ansible"],
+    modes_fn = ansible_modes,
 )]
 pub struct AnsibleVault {
     /// Vault format version
@@ -30,6 +31,22 @@ pub struct AnsibleVault {
     /// 32-byte HMAC
     #[field(role = digest, encoding = hex)]
     pub hmac: [u8; 32],
+}
+
+const HASHCAT_CIPHERTEXT: std::ops::RangeInclusive<usize> = 16..=16384;
+const JOHN_MAX_CIPHERTEXT: usize = 8191;
+
+/// Each tool reads ciphertexts of limited size.
+pub fn ansible_modes(value: &AnsibleVault) -> Vec<Mode> {
+    let length = value.ciphertext.len();
+    let mut modes = Vec::new();
+    if HASHCAT_CIPHERTEXT.contains(&length) {
+        modes.push(Mode::Hashcat(16900));
+    }
+    if length <= JOHN_MAX_CIPHERTEXT {
+        modes.push(Mode::John("ansible"));
+    }
+    modes
 }
 
 impl Parse for AnsibleVault {

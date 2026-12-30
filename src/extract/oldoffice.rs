@@ -1,6 +1,7 @@
 //! MS Office 97-2003 document encryption extraction.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 
 use byteorder::{ByteOrder, LittleEndian};
 
@@ -13,6 +14,10 @@ pub struct OldOfficeExtractor;
 const CFB_SIGNATURE: &[u8] = &[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const END_OF_CHAIN: u32 = 0xffff_fffe;
 const FREE_SECTOR: u32 = 0xffff_ffff;
+const PRESENTATION: &str = "PowerPoint Document";
+/// How much of a stream is read for its encryption record. In a workbook it
+/// follows the first record, in a Word table stream it comes first.
+const STREAM_START: u64 = 1 << 20;
 const FILEPASS: u16 = 0x2f;
 
 struct DirEntry {
@@ -42,6 +47,27 @@ pub(crate) struct Cfb<'a> {
 
 fn truncated(what: &str) -> ExtractError {
     ExtractError::Invalid(format!("truncated OLE {what}"))
+}
+
+/// The entries directly in the root storage, whose tree starts at the child of
+/// the root. Embedded documents have streams of the same names further down.
+fn top_level(directory: &[u8]) -> HashSet<usize> {
+    const LEFT: usize = 68;
+    const RIGHT: usize = 72;
+    const CHILD: usize = 76;
+    let link = |entry: usize, at: usize| {
+        let bytes = directory.get(entry.checked_mul(128)? + at..)?;
+        usize::try_from(LittleEndian::read_u32(bytes.get(..4)?)).ok()
+    };
+    let mut found = HashSet::new();
+    let mut pending: Vec<usize> = link(0, CHILD).into_iter().collect();
+    while let Some(entry) = pending.pop() {
+        if entry < directory.len() / 128 && found.insert(entry) {
+            pending.extend(link(entry, LEFT));
+            pending.extend(link(entry, RIGHT));
+        }
+    }
+    found
 }
 
 impl<'a> Cfb<'a> {
@@ -118,10 +144,8 @@ impl<'a> Cfb<'a> {
             cached: RefCell::new(None),
         };
         let directory = cfb.chain(first_dir, u64::MAX)?;
-        for chunk in directory.chunks(128) {
-            if chunk.len() < 128 {
-                break;
-            }
+        let top = top_level(&directory);
+        for (index, chunk) in directory.chunks_exact(128).enumerate() {
             let name_len = usize::from(LittleEndian::read_u16(&chunk[64..66]));
             let kind = chunk[66];
             if !(2..=64).contains(&name_len) || kind == 0 {
@@ -129,7 +153,16 @@ impl<'a> Cfb<'a> {
             }
             let name = decode_utf16(&chunk[..name_len - 2]);
             let start = LittleEndian::read_u32(&chunk[116..120]);
-            let size = LittleEndian::read_u64(&chunk[120..128]);
+            // Version 3 files, with 512-byte sectors, have a 32-bit size; old
+            // writers left the upper half undefined.
+            let size = if sector_size == 512 {
+                u64::from(LittleEndian::read_u32(&chunk[120..124]))
+            } else {
+                LittleEndian::read_u64(&chunk[120..128])
+            };
+            if kind == 2 && !top.is_empty() && !top.contains(&index) {
+                continue;
+            }
             cfb.entries.push(DirEntry {
                 name,
                 kind,
@@ -151,6 +184,14 @@ impl<'a> Cfb<'a> {
         self.entries
             .iter()
             .any(|entry| entry.kind == 2 && entry.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Returns the size of a stream, or 0 if there is none.
+    fn stream_size(&self, name: &str) -> u64 {
+        self.entries
+            .iter()
+            .find(|entry| entry.kind == 2 && entry.name.eq_ignore_ascii_case(name))
+            .map_or(0, |entry| entry.size)
     }
 
     /// Returns whether a stream whose name starts with `prefix` exists.
@@ -232,18 +273,24 @@ impl<'a> Cfb<'a> {
         if start == FREE_SECTOR || start == END_OF_CHAIN || limit == 0 {
             return Ok(Vec::new());
         }
-        let sectors = (self.source.len() / self.sector_size as u64).saturating_sub(1);
+        let sectors = self.source.len().div_ceil(self.sector_size as u64);
         let mut output = Vec::new();
         let mut sector = start;
         for _ in 0..sectors.max(1) {
+            let offset = sector_offset(sector, self.sector_size)?;
             let bytes = self
                 .source
                 .read_vec(
-                    sector_offset(sector, self.sector_size)?,
-                    self.sector_size as u64,
+                    offset,
+                    (self.source.len().saturating_sub(offset)).min(self.sector_size as u64),
                 )
                 .map_err(|_| truncated("sector"))?;
+            if bytes.is_empty() {
+                return Err(truncated("sector"));
+            }
             output.extend_from_slice(&bytes);
+            // The file may have lost the end of its last sector.
+            output.resize(output.len() + self.sector_size - bytes.len(), 0);
             if output.len() as u64 >= limit {
                 return Ok(output);
             }
@@ -358,6 +405,19 @@ fn take_u32(cursor: &mut &[u8]) -> Result<u32, ExtractError> {
     Ok(LittleEndian::read_u32(take(cursor, 4)?))
 }
 
+/// The version in the hash that names an RC4 key size, as office2john.py writes
+/// it.
+fn key_version(key_size: u32, kind: &str) -> Result<u8, ExtractError> {
+    match key_size {
+        0 | 40 => Ok(3),
+        56 => Ok(5),
+        128 | 256 => Ok(4),
+        other => Err(ExtractError::Unsupported(format!(
+            "unsupported {kind} key size {other}"
+        ))),
+    }
+}
+
 fn cryptoapi_verifier(data: &[u8], kind: &str) -> Result<Verifier, ExtractError> {
     let mut cursor = data;
     let _flags = take_u32(&mut cursor)?;
@@ -383,15 +443,7 @@ fn cryptoapi_verifier(data: &[u8], kind: &str) -> Result<Verifier, ExtractError>
         header_len = header_len.saturating_sub(4);
     }
     let _csp = take(&mut cursor, header_len as usize)?;
-    let version = match key_size {
-        0 | 40 => 3,
-        128 | 256 => 4,
-        other => {
-            return Err(ExtractError::Unsupported(format!(
-                "unsupported {kind} key size {other}"
-            )));
-        }
-    };
+    let version = key_version(key_size, kind)?;
     read_verifier(&mut cursor, version)
 }
 
@@ -399,6 +451,15 @@ fn word_table(cfb: &Cfb) -> Result<&'static str, ExtractError> {
     let document = cfb
         .stream_prefix("WordDocument", 64)
         .ok_or_else(|| ExtractError::Unsupported("missing WordDocument stream".to_owned()))?;
+    let obfuscated = || {
+        ExtractError::Unsupported(
+            "Word XOR obfuscation is reversible; no password hash to extract".to_owned(),
+        )
+    };
+    // Word 6 and 95 know no other protection.
+    if document.starts_with(&[0xdc, 0xa5]) {
+        return Err(obfuscated());
+    }
     if document.len() < 12 || document[..2] != [0xec, 0xa5] {
         return Err(ExtractError::Invalid("invalid Word FIB header".to_owned()));
     }
@@ -409,13 +470,16 @@ fn word_table(cfb: &Cfb) -> Result<&'static str, ExtractError> {
             "Word document is not encrypted; no password hash to extract".to_owned(),
         ));
     }
+    if flags & 0x80 != 0 {
+        return Err(obfuscated());
+    }
     Ok(if flags & 2 != 0 { "1Table" } else { "0Table" })
 }
 
 fn word_verifier(cfb: &Cfb) -> Result<Verifier, ExtractError> {
     let table = word_table(cfb)?;
     let stream = cfb
-        .stream(table)
+        .stream_prefix(table, STREAM_START)
         .ok_or_else(|| ExtractError::Unsupported(format!("missing {table} stream")))?;
     let mut cursor = stream.as_slice();
     let major = take_u16(&mut cursor)?;
@@ -455,7 +519,7 @@ fn excel_verifier(cfb: &Cfb) -> Result<Verifier, ExtractError> {
 
 fn excel_verifier_stream(cfb: &Cfb, name: &str) -> Result<Verifier, ExtractError> {
     let stream = cfb
-        .stream(name)
+        .stream_prefix(name, STREAM_START)
         .ok_or_else(|| ExtractError::Unsupported(format!("missing {name} stream")))?;
     let mut position = 0usize;
     while position + 4 <= stream.len() {
@@ -465,9 +529,14 @@ fn excel_verifier_stream(cfb: &Cfb, name: &str) -> Result<Verifier, ExtractError
         let end = start
             .checked_add(length)
             .ok_or_else(|| ExtractError::Invalid("Excel record length overflow".to_owned()))?;
-        let data = stream
-            .get(start..end)
-            .ok_or_else(|| ExtractError::Invalid("truncated Excel FILEPASS record".to_owned()))?;
+        let Some(data) = stream.get(start..end) else {
+            if stream.len() as u64 == STREAM_START {
+                break;
+            }
+            return Err(ExtractError::Invalid(
+                "truncated Excel FILEPASS record".to_owned(),
+            ));
+        };
         position = end;
         if kind != FILEPASS {
             continue;
@@ -501,7 +570,7 @@ fn excel_verifier_stream(cfb: &Cfb, name: &str) -> Result<Verifier, ExtractError
             || data.starts_with(&[1, 0, 3, 0])
             || data.starts_with(&[1, 0, 4, 0])
         {
-            let mut verifier = cryptoapi_verifier(&data[6..], "Excel")?;
+            let mut verifier = cryptoapi_verifier(data.get(6..).unwrap_or_default(), "Excel")?;
             if verifier.version == 3 {
                 verifier.second_block =
                     stream.get(1024..1056).map_or_else(Vec::new, <[u8]>::to_vec);
@@ -514,6 +583,64 @@ fn excel_verifier_stream(cfb: &Cfb, name: &str) -> Result<Verifier, ExtractError
     ))
 }
 
+/// Finds the encryption container of a presentation: the newest UserEditAtom
+/// names its persist ID, and the directory of that edit or of an earlier one
+/// ([MS-PPT] 2.3.3 to 2.3.5) its offset.
+fn encryption_offset(document: &[u8], current_edit: u32) -> Result<u32, ExtractError> {
+    let at = |offset: u32| {
+        usize::try_from(offset)
+            .ok()
+            .and_then(|offset| document.get(offset..))
+            .ok_or_else(|| {
+                ExtractError::Invalid("PowerPoint edit offset is out of range".to_owned())
+            })
+    };
+    let mut session = None;
+    let mut edit = current_edit;
+    for _ in 0..MAX_EDITS {
+        let mut cursor = at(edit)?;
+        let header = take(&mut cursor, 8)?;
+        let length = LittleEndian::read_u32(&header[4..]);
+        if session.is_none() && (length != 32 || LittleEndian::read_u16(&header[2..]) != 0x0ff5) {
+            return Err(ExtractError::Unsupported(
+                "PowerPoint document is not encrypted; no password hash to extract".to_owned(),
+            ));
+        }
+        let atom = take(&mut cursor, 28)?;
+        let earlier = LittleEndian::read_u32(&atom[8..]);
+        let directory = LittleEndian::read_u32(&atom[12..]);
+        let wanted = match session {
+            Some(wanted) => wanted,
+            None => take_u32(&mut cursor)?,
+        };
+        session = Some(wanted);
+
+        let mut cursor = at(directory)?;
+        let header = take(&mut cursor, 8)?;
+        let length = LittleEndian::read_u32(&header[4..]) as usize;
+        let mut entries = &cursor[..length.min(cursor.len())];
+        while entries.len() >= 4 {
+            let entry = take_u32(&mut entries)?;
+            let (first, count) = (entry & 0x000f_ffff, entry >> 20);
+            let size = (count as usize * 4).min(entries.len());
+            let offsets = take(&mut entries, size)?;
+            let index = wanted.checked_sub(first).map(|index| index as usize * 4);
+            if let Some(offset) = index.and_then(|index| offsets.get(index..index + 4)) {
+                return Ok(LittleEndian::read_u32(offset));
+            }
+        }
+        if earlier == 0 || earlier >= edit {
+            break;
+        }
+        edit = earlier;
+    }
+    Err(ExtractError::Invalid(
+        "PowerPoint encryption container is not in the persist directory".to_owned(),
+    ))
+}
+
+const MAX_EDITS: usize = 10_000;
+
 fn power_point_verifier(cfb: &Cfb) -> Result<Verifier, ExtractError> {
     let current_user = cfb
         .stream("Current User")
@@ -523,41 +650,11 @@ fn power_point_verifier(cfb: &Cfb) -> Result<Verifier, ExtractError> {
             "truncated PowerPoint Current User stream".to_owned(),
         ));
     }
-    let offset_to_current_edit = LittleEndian::read_u32(&current_user[16..20]) as usize;
+    let current_edit = LittleEndian::read_u32(&current_user[16..20]);
     let document = cfb
-        .stream("PowerPoint Document")
+        .stream(PRESENTATION)
         .ok_or_else(|| ExtractError::Unsupported("missing PowerPoint Document".to_owned()))?;
-    if offset_to_current_edit + 8 > document.len() {
-        return Err(ExtractError::Invalid(
-            "PowerPoint edit offset is out of range".to_owned(),
-        ));
-    }
-    let rec_len = LittleEndian::read_u32(&document[offset_to_current_edit + 4..]) as usize;
-    if rec_len != 32 || LittleEndian::read_u16(&document[offset_to_current_edit + 2..]) != 0x0ff5 {
-        return Err(ExtractError::Unsupported(
-            "PowerPoint document is not encrypted; no password hash to extract".to_owned(),
-        ));
-    }
-    let mut cursor = &document[offset_to_current_edit + 8..];
-    let _last_slide = take_u32(&mut cursor)?;
-    let _version = take_u16(&mut cursor)?;
-    take(&mut cursor, 2)?;
-    let _offset_last_edit = take_u32(&mut cursor)?;
-    let offset_persist = take_u32(&mut cursor)? as usize;
-    let _doc_persist = take_u32(&mut cursor)?;
-    let _persist_seed = take_u32(&mut cursor)?;
-    let _last_view = take_u16(&mut cursor)?;
-    take(&mut cursor, 2)?;
-    let encrypt_session = take_u16(&mut cursor)? as usize;
-    let mut persist = document
-        .get(offset_persist..)
-        .ok_or_else(|| ExtractError::Invalid("PowerPoint persist offset".to_owned()))?;
-    take(&mut persist, 8)?;
-    take_u32(&mut persist)?;
-    let mut persist_offset = 0u32;
-    for _ in 0..encrypt_session {
-        persist_offset = take_u32(&mut persist)?;
-    }
+    let persist_offset = encryption_offset(&document, current_edit)?;
     let start = persist_offset as usize;
     let mut cursor = document
         .get(start..)
@@ -588,15 +685,7 @@ fn power_point_verifier(cfb: &Cfb) -> Result<Verifier, ExtractError> {
     let _unused = take_u32(&mut header)?;
     header_len = header_len.saturating_sub(4);
     take(&mut header, header_len as usize)?;
-    let version = match key_size {
-        0 | 40 => 3,
-        128 | 256 => 4,
-        other => {
-            return Err(ExtractError::Unsupported(format!(
-                "unsupported PowerPoint key size {other}"
-            )));
-        }
-    };
+    let version = key_version(key_size, "PowerPoint")?;
     let mut verifier = read_verifier(&mut header, version)?;
     if verifier.version == 3 {
         verifier.second_block = document.get(..32).map_or_else(Vec::new, <[u8]>::to_vec);
@@ -619,7 +708,7 @@ fn extract_verifier(cfb: &Cfb) -> Result<Verifier, ExtractError> {
     if cfb.has_stream("WordDocument") {
         return word_verifier(cfb);
     }
-    if cfb.has_stream("PowerPoint Document") {
+    if cfb.has_stream(PRESENTATION) {
         return power_point_verifier(cfb);
     }
     Err(ExtractError::Unsupported(
@@ -630,7 +719,7 @@ fn extract_verifier(cfb: &Cfb) -> Result<Verifier, ExtractError> {
 fn hash_from_verifier(verifier: Verifier) -> Result<OldOffice, ExtractError> {
     let expected = match verifier.version {
         0 | 1 => 16,
-        3 | 4 => 20,
+        3..=5 => 20,
         other => {
             return Err(ExtractError::Unsupported(format!(
                 "unsupported Office version {other}"
@@ -667,11 +756,21 @@ impl Extractor for OldOfficeExtractor {
         match Cfb::parse(artifact.primary()) {
             Ok(cfb)
                 if !cfb.has_stream("EncryptionInfo")
-                    && (cfb.has_stream("Workbook")
-                        || cfb.has_stream("WordDocument")
-                        || cfb.has_stream("PowerPoint Document")) =>
+                    && ["Workbook", "Book", "WordDocument", PRESENTATION]
+                        .iter()
+                        .any(|name| cfb.has_stream(name)) =>
             {
-                Probe::yes("OLE compound file with an Office document stream")
+                const EVIDENCE: &str = "OLE compound file with an Office document stream";
+                // Only a whole presentation tells, which can be over the budget
+                // of a probe.
+                if cfb.stream_size(PRESENTATION) > STREAM_START {
+                    return Probe::yes(EVIDENCE);
+                }
+                match extract_verifier(&cfb).and_then(hash_from_verifier) {
+                    Ok(_) => Probe::yes(EVIDENCE),
+                    Err(ExtractError::Unsupported(reason)) => Probe::unsupported(reason),
+                    Err(ExtractError::Invalid(reason)) => Probe::maybe(reason),
+                }
             }
             _ => Probe::No,
         }

@@ -13,10 +13,16 @@ use crate::{HashType, HashValue};
 
 const ETYPES: [i32; 2] = [17, 18];
 
-const OPTIONS: &[OptionSpec] = &[OptionSpec::value(
-    "account",
-    "Service account (sAMAccountName) whose key encrypts the tickets; a TGS-REP names only the SPN",
-)];
+const OPTIONS: &[OptionSpec] = &[
+    OptionSpec::value(
+        "account",
+        "Service account (sAMAccountName) whose key encrypts the tickets; a TGS-REP names only the SPN",
+    ),
+    OptionSpec::value(
+        "spn",
+        "SPN of the account's service, when the capture holds tickets for several",
+    ),
+];
 
 const NEEDS_ACCOUNT: &str = "AES service tickets are salted with the service account's name, which a TGS-REP does not carry; pass `--opt account=`";
 
@@ -33,17 +39,33 @@ fn values(artifact: &Artifact) -> Result<Vec<Krb5TgsAes>, ExtractError> {
     let messages: Vec<_> = kerberos::messages(artifact)?
         .into_iter()
         .filter(|message| kerberos::usable(message, kerberos::Kind::TgsRep, &ETYPES))
+        // The key of a ticket for another realm's KDC is random.
+        .filter(|message| {
+            let spn = message.spn.as_deref().unwrap_or_default();
+            !spn.starts_with("krbtgt/")
+                && artifact
+                    .option("spn")
+                    .is_none_or(|wanted| wanted.trim().eq_ignore_ascii_case(spn))
+        })
         .collect();
     if messages.is_empty() {
         return Ok(Vec::new());
     }
     let account =
         account(artifact).ok_or_else(|| ExtractError::Unsupported(NEEDS_ACCOUNT.to_owned()))?;
-    let spns: BTreeSet<_> = messages.iter().map(|message| message.spn.clone()).collect();
+    let spns: BTreeSet<_> = messages
+        .iter()
+        .filter_map(|message| message.spn.as_deref())
+        .collect();
     if spns.len() > 1 {
-        return Err(ExtractError::Unsupported(
-            "the artifact holds tickets for several SPNs, and `--opt account=` names one service account".to_owned(),
-        ));
+        let spns: Vec<_> = spns
+            .iter()
+            .map(|spn| spn.escape_debug().to_string())
+            .collect();
+        return Err(ExtractError::Unsupported(format!(
+            "the artifact holds tickets for several SPNs, and `--opt account=` names one service account; pass one as `--opt spn=`: {}",
+            spns.join(", ")
+        )));
     }
     let mut records = BTreeSet::new();
     for message in messages {
@@ -51,16 +73,20 @@ fn values(artifact: &Artifact) -> Result<Vec<Krb5TgsAes>, ExtractError> {
             continue;
         };
         let etype = u8::try_from(message.etype).expect("etype 17 or 18");
-        let salt = kerberos::salt(None, &realm, account);
-        records.insert((etype, realm, message.spn, salt, message.cipher));
+        // Both tools put the realm and the name together to the salt, so a
+        // computer account goes by the name in its salt.
+        let account =
+            kerberos::computer_principal(&realm, account).unwrap_or_else(|| account.to_owned());
+        let salt = kerberos::salt(None, &realm, &account);
+        records.insert((etype, account, realm, message.spn, salt, message.cipher));
     }
     Ok(records
         .into_iter()
-        .map(|(etype, realm, spn, salt, cipher)| {
+        .map(|(etype, account, realm, spn, salt, cipher)| {
             let (ciphertext, checksum) = cipher.split_at(cipher.len() - 12);
             Krb5TgsAes {
                 etype,
-                username: Some(account.to_owned()),
+                username: Some(account),
                 realm: Some(realm),
                 spn,
                 salt,

@@ -3,8 +3,12 @@
 //! SPN as `$krb5tgs$23$*<spn>*$<checksum>$<ciphertext>`, or without the account
 //! as `$krb5tgs$23$<checksum>$<ciphertext>`. hashcat and John read all three.
 
+use std::borrow::Cow;
+
 use crate::parse;
-use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions};
+use crate::{
+    HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, RenderOptions, Tool,
+};
 
 /// Kerberos 5, etype 23, TGS-REP hashes.
 #[derive(Debug, Clone, PartialEq, Eq, HashType)]
@@ -49,7 +53,7 @@ const HASHCAT_MAX_ACCOUNT: usize = 511;
 pub fn krb5tgs23_modes(value: &Krb5Tgs23) -> Vec<crate::Mode> {
     let mut modes = Vec::new();
     if value.ciphertext.len() <= HASHCAT_MAX_CIPHERTEXT
-        && value.account().len() <= HASHCAT_MAX_ACCOUNT
+        && value.account(Tool::Hashcat).len() <= HASHCAT_MAX_ACCOUNT
     {
         modes.extend([crate::Mode::Hashcat(13100), crate::Mode::Hashcat(35300)]);
     }
@@ -59,10 +63,20 @@ pub fn krb5tgs23_modes(value: &Krb5Tgs23) -> Vec<crate::Mode> {
     modes
 }
 
+/// The SPN as a tool reads it. John ends a line's hash at a `:`, so the port
+/// goes after a `~`, as impacket's GetUserSPNs writes it.
+pub(super) fn spn_for(spn: &str, tool: Tool) -> Cow<'_, str> {
+    match tool {
+        Tool::John => Cow::Owned(spn.replace(':', "~")),
+        Tool::Hashcat => Cow::Borrowed(spn),
+    }
+}
+
 impl Krb5Tgs23 {
     /// The account part as written, `*<user>$<realm>$<spn>*$` or `*<spn>*$`, or empty.
-    fn account(&self) -> String {
-        match (&self.username, &self.realm, &self.spn) {
+    fn account(&self, tool: Tool) -> String {
+        let spn = self.spn.as_deref().map(|spn| spn_for(spn, tool));
+        match (&self.username, &self.realm, &spn) {
             (Some(username), Some(realm), Some(spn)) => format!("*{username}${realm}${spn}*$"),
             (None, None, Some(spn)) => format!("*{spn}*$"),
             _ => String::new(),
@@ -126,10 +140,10 @@ impl Parse for Krb5Tgs23 {
 }
 
 impl Render for Krb5Tgs23 {
-    fn render_value(&self, _opts: &RenderOptions) -> String {
+    fn render_value(&self, opts: &RenderOptions) -> String {
         format!(
             "{TAG}{}{}${}",
-            self.account(),
+            self.account(opts.tool),
             crate::format::hex(self.checksum),
             crate::format::hex(&self.ciphertext)
         )

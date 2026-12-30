@@ -15,7 +15,7 @@ pub struct FilezillaServer {
     #[field(role = digest, encoding = hex)]
     pub digest: [u8; 64],
 
-    /// Decimal salt
+    /// 64-character salt text
     #[field(role = salt, encoding = ascii)]
     pub salt: String,
 }
@@ -26,11 +26,11 @@ impl Parse for FilezillaServer {
             return Err(parse::empty());
         }
         let (digest, salt, salt_offset) = parse::split_once(input, ':', 0)?;
-        if salt.len() != 64 || !salt.bytes().all(|byte| byte.is_ascii_digit()) {
+        if salt.len() != 64 || !salt.bytes().all(|byte| byte.is_ascii_graphic()) {
             return Err(parse::error(
                 ParseErrorKind::InvalidCharacter,
                 salt_offset,
-                "FileZilla salt must be 64 decimal digits",
+                "FileZilla salt must be 64 printable characters",
             ));
         }
         Ok(Self {

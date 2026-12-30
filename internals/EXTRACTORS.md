@@ -18,15 +18,14 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
   public-key algorithm. Keys without their secret part, version 3 keys and
   messages whose session key is encrypted separately are noted and left out.
 - `ansible-vault` - Ansible Vault files (hashcat `16900`).
-- `filezilla-server` - FileZilla Server XML configurations (hashcat `15000`).
+- `filezilla-server` - FileZilla Server XML configurations with salted SHA-512 hashes (hashcat `15000`); older MD5 users are left out.
 - `enpass` - Enpass databases (John only), selected by the `.enpassdb`
   extension and requiring `--type` and `--opt version=<5|6|6.8>`, since the
   database does not record its KDF parameters.
 - `fernet` - Fernet tokens whose version, timestamp, IV, ciphertext, and HMAC
   layout is valid.
-- `jwt` - HMAC JSON Web Tokens whose header, payload, algorithm, and signature
-  length are structurally valid. Non-HMAC JWTs are reported as possible
-  candidates and require `--type`.
+- `jwt` - JSON Web Tokens with an HMAC signature, anywhere in a text. Tokens
+  with another algorithm are named as unsupported.
 - `known-hosts` - Hashed SSH `known_hosts` entries (John only).
 - `pwsafe` - Password Safe v3 databases in the John serialization.
 - `pwsafe-v3` - Password Safe v3 database headers for hashcat `40011`.
@@ -113,7 +112,7 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - `openssl-enc` - OpenSSL `enc` files. The `Salted__` envelope is detected directly; the cipher and digest are not stored, so extraction requires `--opt cipher=aes-256|aes-128` and `--opt digest=md5|sha1|sha256`. Ciphertexts that are not a multiple of the AES block size are refused because John's format only serializes AES. Base64 inputs are buffered up to 16 MiB; decode larger files first.
 - `pkcs12` - PKCS#12 and PFX bundle MAC records.
 - `pem-private-key` - PEM private keys.
-- `jks-private-key` - JKS and JCEKS private keys.
+- `jks-private-key` - private keys in JKS key stores. No tool reads those of JCEKS.
 - `sshng` - OpenSSH private keys.
 - `putty` - PuTTY private keys.
 - `xca` - XCA databases.
@@ -123,7 +122,7 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - `clipperz` - Clipperz exports.
 - `onepassword-cloud` - 1Password cloudkeychain `profile.js` files.
 - `onepassword-mobile` - 1Password mobile account records.
-- `bitwarden-master-hash` - Bitwarden local data (`data.json`): the master password hash.
+- `bitwarden-master-hash` - Bitwarden local data (`data.json`): the master password hash. Old clients hashed the master key once, which the file does not tell: `--opt legacy`.
 - `lastpass` - LastPass LPB64 vaults, inline-prefixed browser exports, and SQLite `LastPassData` tables with a companion username.
 - `lpcli` - LastPass CLI state with companion username and iteration records.
 - `cryptosafe` - cryptoSafe vaults.
@@ -146,9 +145,9 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - `krb5asrep23` - Kerberos AS-REP etype 23 exchanges.
 - `krb5asrep-aes` - Kerberos AS-REP etype 17 and 18 exchanges.
 - `krb5tgs23` - Kerberos TGS-REP etype 23 exchanges.
-- `dcc2` - DCC2 cached domain credential records.
+- `dcc2` - `$DCC2$` records in text dumps.
 - `dpapi` - DPAPI master key records.
-- `windows-hello` - Windows Hello PIN and container records.
+- `windows-hello` - `$WINHELLO$` PIN records in text dumps.
 - `bitlocker` - BitLocker FVE volume metadata and VMK material. Raw volumes, MBR partitions including logical ones, GPT partitions, VDI images, and unencrypted QCOW2 images without compressed clusters are read through the shared container layer. Use `--opt deep` to scan also for embedded volumes that are not at a partition start.
 - `veeam` - Veeam VBK backup metadata.
 - `apple-keychain` - macOS login keychains.
@@ -158,8 +157,8 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - `itunes-backup` - iTunes and Finder iOS backups.
 - `apple-dmg-v2-aes` - Apple DMG encrcdsa (header v2) images whose key blob is AES-192 key-wrapped (hashcat 38300).
 - `android-backup` - Android backups.
-- `android-fde`, `android-fde-samsung` - Android FDE footers.
-- `luks-v1`, `luks-v2` - LUKS volume headers.
+- `android-fde`, `android-fde-samsung` - Android FDE footers. A footer in a partition of its own needs the userdata partition as `--companion data=`.
+- `luks-v1`, `luks-v2` - LUKS volume headers at the start of the artifact and of its partitions, also in VDI and QCOW2 images. A detached header needs the encrypted device as `--companion data=`.
 - `truecrypt`, `veracrypt` - TrueCrypt and VeraCrypt volume headers; `--opt offset=bootable|hidden|bootable+hidden|N` selects a system drive's or hidden volume's header; TrueCrypt's `--opt prf=ripemd160|ripemd160-boot|sha512|whirlpool` names the header hash function, which narrows the hashcat modes and enables John.
 - `diskcryptor` - DiskCryptor volumes.
 - `filevault2` - FileVault 2 volumes.
@@ -171,9 +170,9 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - `sqlcipher` - SQLCipher databases.
 - `flask-session` - Flask signed session cookies.
 - `racf-kdfaes-passphrase` - RACF KDFAES passphrase records.
-- `krb5tgs-aes` - Kerberos TGS-REP AES exchanges. The ticket key is salted with the service account, which the reply does not name, so it comes from `--opt account=`; the ticket realm completes the salt.
+- `krb5tgs-aes` - Kerberos TGS-REP AES exchanges. The ticket key is salted with the service account, which the reply does not name, so it comes from `--opt account=`; the ticket realm completes the salt. `--opt spn=` chooses among tickets for several services.
 - `krb5pa23`, `krb5pa-aes` - Kerberos AS-REQ pre-authentication exchanges.
-- `krb4` - Kerberos 4 exchanges.
+- `krb4` - Kerberos 4 KDC replies. `--opt key=des|afs` names the key derivation, which a reply does not tell.
 - `netntlmv1`, `netntlmv2` - NTLMSSP NetNTLM exchanges.
 - `mschapv2`, `chap` - MSCHAPv2 and CHAP exchanges in PPP, PPPoE, PPTP and L2TP.
 - `iscsi-chap` - iSCSI CHAP exchanges. `chap` extracts the same logins for John with `--type`.
@@ -188,7 +187,7 @@ TCP data. Its `End` gives the probe answer and the error when nothing was found.
 - `sntp-ms` - MS SNTP authenticated packets, told from NTP symmetric keys by the byte order and range of the key identifier.
 - `krb5db-aes`, `krb5db-old` - Kerberos database extracts from mimikatz, DSInternals, secretsdump/gosecretsdump and ntdissector. Keys printed without a salt need `--opt realm=`, as krb5db2hashcat's `--realm`; machine accounts and password history are left out.
 - `ike-psk` - IKEv1 aggressive-mode pre-shared-key exchanges, MD5 and SHA-1.
-- `ntlm` - SAM registry hives and plain NTLM hash lists.
+- `ntlm` - SAM registry hives, with their SYSTEM hive as the companion `SYSTEM`, and plain NTLM hash lists.
 - Plain hash lists for `md4`, `md5`, `lm`, `sha1`, `ripemd`, `sha224`, `sha256`, `sha384`, and `sha512`.
 - Plain hash lists also cover `gost`, `keccak`, `md2`, `sha0`, `sha3`, `sm3`, `streebog`, `tiger`, `whirlpool`, and `skein-512`.
 - Plain hash lists also cover `blake2b`, `blake2s-256`, `snefru`, `md6`, `has-160`, `panama`, `mdc2`, `radiogatun`, and `edon-r`.

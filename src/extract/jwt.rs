@@ -1,62 +1,81 @@
 //! JSON Web Token extraction.
 
-use std::str;
+use std::collections::HashSet;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, TEXT_PROBE_PREFIX, read_text};
 use crate::types::Jwt;
 use crate::{HashType, HashValue, Parse, ParseOptions};
 
 pub struct JwtExtractor;
 
-fn token(artifact: &Artifact) -> Result<Jwt, ExtractError> {
-    let data = artifact.primary().read_all().map_err(|error| {
-        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
-    })?;
-    let text = str::from_utf8(&data)
-        .map_err(|_| ExtractError::Invalid("JWT file is not UTF-8".to_owned()))?;
-    Jwt::parse(text.trim(), &ParseOptions::default())
-        .map_err(|error| ExtractError::Invalid(format!("invalid JWT: {error}")))
+fn decode(segment: &str) -> Option<Value> {
+    let data = URL_SAFE_NO_PAD.decode(segment).ok()?;
+    serde_json::from_slice(&data).ok().filter(Value::is_object)
 }
 
-fn decode(segment: &str) -> Option<Vec<u8>> {
-    URL_SAFE_NO_PAD.decode(segment.trim_end_matches('=')).ok()
-}
-
-fn classify(jwt: &Jwt) -> Probe {
-    let Some(header) =
-        decode(&jwt.header).and_then(|data| serde_json::from_slice::<Value>(&data).ok())
-    else {
-        return Probe::No;
-    };
-    let Some(payload) =
-        decode(&jwt.payload).and_then(|data| serde_json::from_slice::<Value>(&data).ok())
-    else {
-        return Probe::No;
-    };
-    if !header.is_object() || !payload.is_object() {
-        return Probe::No;
-    }
-    let Some(algorithm) = header.get("alg").and_then(Value::as_str) else {
-        return Probe::No;
-    };
-    let expected = match algorithm {
+/// Reads one token, or returns why no tool takes it. Anything that is no token
+/// gives `None`.
+fn token(text: &str) -> Option<Result<Jwt, String>> {
+    let mut segments = text.split('.');
+    let (header, payload, _) = (segments.next()?, segments.next()?, segments.next()?);
+    let header = decode(header)?;
+    decode(payload)?;
+    let algorithm = header.get("alg")?.as_str()?;
+    let length = match algorithm {
         "HS256" => 32,
         "HS384" => 48,
         "HS512" => 64,
         _ => {
-            return Probe::maybe(format!(
-                "JWT structure with unsupported signing algorithm `{algorithm}`"
-            ));
+            return Some(Err(format!(
+                "a JWT signed with `{}`, not with a password",
+                algorithm.escape_debug()
+            )));
         }
     };
-    if jwt.signature.len() != expected {
-        return Probe::No;
+    match Jwt::parse(text, &ParseOptions::default()) {
+        Ok(jwt) if jwt.signature.len() == length => Some(Ok(jwt)),
+        Ok(_) => None,
+        Err(error) => Some(Err(format!("a JWT that hashcat does not read: {error}"))),
     }
-    Probe::yes("JWT HMAC header, payload, and signature structure")
+}
+
+/// The tokens in a text, such as a list, a log or an HTTP header.
+fn tokens(artifact: &Artifact) -> Result<Vec<Jwt>, ExtractError> {
+    let text = read_text(artifact, "JWT file")?;
+    let mut found = Vec::new();
+    let mut left_out = Vec::new();
+    let mut seen = HashSet::new();
+    for piece in text.split(|character: char| {
+        !(character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.' | '='))
+    }) {
+        // A name such as `token=` may stand before it.
+        let piece = piece.trim_matches(['.', '=']);
+        let piece = piece.rsplit_once('=').map_or(piece, |(_, value)| value);
+        if !seen.insert(piece) {
+            continue;
+        }
+        match token(piece) {
+            Some(Ok(jwt)) => found.push(jwt),
+            Some(Err(reason)) => left_out.push(reason),
+            None => {}
+        }
+    }
+    if found.is_empty()
+        && let Some(reason) = left_out.first()
+    {
+        return Err(ExtractError::Unsupported(reason.clone()));
+    }
+    if found.is_empty() {
+        return Err(ExtractError::Invalid("invalid JWT".to_owned()));
+    }
+    for reason in left_out {
+        artifact.note_skipped(reason);
+    }
+    Ok(found)
 }
 
 impl Extractor for JwtExtractor {
@@ -65,14 +84,20 @@ impl Extractor for JwtExtractor {
     }
 
     fn probe(&self, artifact: &Artifact) -> Probe {
-        match token(artifact) {
-            Ok(jwt) => classify(&jwt),
-            Err(ExtractError::Invalid(_)) => Probe::No,
-            Err(error) => Probe::maybe(error.to_string()),
+        match artifact.text_prefix(TEXT_PROBE_PREFIX) {
+            Ok(prefix) => match tokens(&prefix) {
+                Ok(_) => Probe::yes("JWT HMAC header, payload, and signature structure"),
+                Err(ExtractError::Unsupported(reason)) => Probe::unsupported(reason),
+                Err(ExtractError::Invalid(_)) => Probe::No,
+            },
+            Err(_) => Probe::No,
         }
     }
 
     fn extract(&self, artifact: &Artifact) -> Result<Extracted, ExtractError> {
-        Ok(vec![Box::new(token(artifact)?) as Box<dyn HashValue>])
+        Ok(tokens(artifact)?
+            .into_iter()
+            .map(|jwt| Box::new(jwt) as Box<dyn HashValue>)
+            .collect())
     }
 }

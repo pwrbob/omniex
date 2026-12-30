@@ -43,7 +43,7 @@ fn decode_base64(value: &str, name: &str) -> Result<Vec<u8>, ExtractError> {
 const PASSWORD_ENCRYPTOR: &str = "http://schemas.microsoft.com/office/2006/keyEncryptor/password";
 
 fn agile_hashes(xml: &str) -> Result<Vec<Office>, ExtractError> {
-    let document = roxmltree::Document::parse(xml)
+    let document = super::parse_xml(xml)
         .map_err(|error| ExtractError::Invalid(format!("invalid Office XML: {error}")))?;
     let mut hashes = Vec::new();
     for node in document.descendants().filter(|node| {

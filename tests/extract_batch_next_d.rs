@@ -88,10 +88,10 @@ fn iwork_2009_rejects_truncated_input() {
 #[test]
 fn ecryptfs_version_one_requires_explicit_type() {
     let extractor = extract::by_slug("ecryptfs").expect("eCryptfs extractor");
-    assert_eq!(
+    assert!(matches!(
         extractor.probe(&artifact("ecryptfs", "wrapped-passphrase-v1")),
-        Probe::No
-    );
+        Probe::Maybe(_)
+    ));
 
     let hashes = extractor
         .extract(&artifact("ecryptfs", "wrapped-passphrase-v1"))
