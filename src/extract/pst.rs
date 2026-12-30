@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, ReadAt, budget_exceeded};
 use crate::types::Pst;
 use crate::{HashType, HashValue};
 
@@ -159,6 +159,12 @@ impl Extractor for PstExtractor {
                 Probe::maybe("PST high encryption requires a per-block key")
             }
             Ok(header) => {
+                match parse(artifact) {
+                    Err(error) if !budget_exceeded(&error) => {
+                        return Probe::unsupported("PST message store without a password");
+                    }
+                    _ => {}
+                }
                 let kind = if header.is_64_bit { "64-bit" } else { "32-bit" };
                 Probe::yes(format!("PST message store header ({kind})"))
             }
