@@ -114,9 +114,6 @@ fn parse(artifact: &Artifact) -> Result<AppleDmgV2Des, ExtractError> {
     }
     let (chunks, data_size, dataoffset) = if sparsebundle {
         (1, 8192, 0)
-    } else if artifact.label().contains(".sparseimage") {
-        // The last chunks of a sparse image can be unused, as dmg2john notes.
-        (1, 8192, dataoffset)
     } else {
         let chunks = datasize
             .div_ceil(4096)
