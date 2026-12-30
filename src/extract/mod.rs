@@ -1134,6 +1134,7 @@ pub static EXTRACTORS: &[&dyn Extractor] = &[
     &pgpsda::PgpsdaExtractor,
     &pgpwde::PgpwdeExtractor,
     &pwsafe::PwsafeExtractor,
+    &pwsafe::PwsafeV3Extractor,
     &racf::RacfExtractor,
     &shadow::Apr1Extractor,
     &shadow::BcryptExtractor,
@@ -1373,10 +1374,19 @@ pub(crate) fn probe_text<T>(
 /// below it, and the parser calls itself for each open element.
 const XML_DEPTH: usize = 128;
 
-/// Whether the elements of an XML text nest deeper than [`XML_DEPTH`], or its
-/// document type declares entities, which could hide elements.
-fn xml_too_deep(text: &str) -> bool {
+/// Most attributes of one element, and namespace declarations of a document.
+/// The parser's time grows with the square of the one and faster with the other.
+const XML_ATTRIBUTES: usize = 128;
+const XML_NAMESPACES: usize = 64;
+
+/// Whether an XML text exceeds the limits above, or its document type declares
+/// entities, which could hide elements.
+fn xml_too_complex(text: &str) -> bool {
     let bytes = text.as_bytes();
+    let namespaces = memchr::memmem::find_iter(bytes, b"xmlns");
+    if namespaces.take(XML_NAMESPACES + 1).count() > XML_NAMESPACES {
+        return true;
+    }
     let mut depth = 0usize;
     let mut at = 0;
     while let Some(found) = memchr::memchr(b'<', &bytes[at..]) {
@@ -1417,6 +1427,11 @@ fn xml_too_deep(text: &str) -> bool {
             let Some(end) = end else {
                 return false;
             };
+            if memchr::memchr_iter(b'=', &rest[..end]).count() > XML_ATTRIBUTES
+                && attributes(&rest[..end]) > XML_ATTRIBUTES
+            {
+                return true;
+            }
             if rest[1] == b'/' {
                 depth = depth.saturating_sub(1);
             } else if rest[end - 1] != b'/' {
@@ -1431,12 +1446,30 @@ fn xml_too_deep(text: &str) -> bool {
     false
 }
 
+/// The number of quoted values in a tag.
+fn attributes(tag: &[u8]) -> usize {
+    let mut count = 0;
+    let mut quote = None;
+    for byte in tag {
+        match quote {
+            Some(open) if *byte == open => quote = None,
+            Some(_) => {}
+            None if matches!(byte, b'"' | b'\'') => {
+                quote = Some(*byte);
+                count += 1;
+            }
+            None => {}
+        }
+    }
+    count
+}
+
 /// Parses XML that may carry a document type declaration, as Boost and old
 /// OpenOffice versions write it.
 pub(crate) fn parse_xml(text: &str) -> Result<roxmltree::Document<'_>, ExtractError> {
-    if xml_too_deep(text) {
+    if xml_too_complex(text) {
         return Err(ExtractError::Invalid(
-            "XML elements nest too deep, or the XML declares entities".to_owned(),
+            "XML that nests too deep, has too many attributes or declares entities".to_owned(),
         ));
     }
     let options = roxmltree::ParsingOptions {

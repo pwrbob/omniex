@@ -511,9 +511,7 @@ version is zero, a minor release may change the CLI or a serialization.
   reads vaults inside YAML files, and `openbsd-softraid` returns every volume.
 - KeePass databases with the AES-KDF id of KeePassXC, or with another
   end-of-header content, are read.
-- `pwsafe-v3` is merged into `pwsafe`, which writes the same database for
-  either tool, so it is detected without `--type`. Databases under 360 bytes
-  are read for John.
+- `pwsafe` reads databases of fewer than 360 bytes, of which John needs 72.
 - Lists, logs and dumps:
   - Text files may have a byte order mark or be UTF-16, and only their start is
     read to detect them, so large dumps are named too.

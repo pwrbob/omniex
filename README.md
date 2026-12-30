@@ -17,7 +17,7 @@ that understands both hashcat and John the Ripper serializations.
 ![hashcat modes](https://img.shields.io/badge/hashcat_modes-720%2F720-2ea44f)
 ![John formats](https://img.shields.io/badge/John_formats-286%2F286-1f6feb)
 ![extractor formats](https://img.shields.io/badge/extractor_formats-200%2F205-8957e5)
-![exact extractors](https://img.shields.io/badge/exact_extractors-178%2F227-8957e5)
+![exact extractors](https://img.shields.io/badge/exact_extractors-179%2F228-8957e5)
 ![external samples](https://img.shields.io/badge/external_samples-66_formats_%2F_619_cases-8957e5)
 
 Status: pre-1.0. Every hashcat 8.0.0 mode entry and John jumbo format label
@@ -27,7 +27,7 @@ extraction checklist has an extractor. Artifact coverage is tracked in
 registry and its conformance vectors.
 
 - Over 430 hash types covering 720 hashcat modes and 293 John labels.
-- 227 extractors for 200 artifact formats, 178 of which recognise their input
+- 228 extractors for 200 artifact formats, 179 of which recognise their input
   without being told the type.
 - 619 pinned external files across 66 formats extracted in CI from 23 upstream
   projects, on top of synthetic fixtures for every extractor.
@@ -743,7 +743,7 @@ checked against that command in CI.
 | `mongodb-legacy` | MongoDB legacy | - | `MongoDB` |
 | `money` | Money | - | `money` |
 | `osc` | OSC | - | `osc` |
-| `pwsafe` | Password Safe v3 | 40011 | `pwsafe` |
+| `pwsafe` | Password Safe | - | `pwsafe` |
 | `radius` | RADIUS | - | `radius` |
 | `rvary` | RVARY | - | `RVARY` |
 | `skey` | S/Key | - | `skey` |
@@ -850,6 +850,7 @@ checked against that command in CI.
 | `luks-v1` | LUKS v1 | 29511, 29512, 29513, 29521, 29522, 29523, 29531, 29532, 29533, 29541, 29542, 29543 | - |
 | `luks-v2` | LUKS v2 Argon2 | 34100 | - |
 | `pwsafe-v2` | Password Safe v2 | 9000 | - |
+| `pwsafe-v3` | Password Safe v3 | 40011 | - |
 | `oubliette-blowfish` | Oubliette-Blowfish | - | `Oubliette-Blowfish` |
 | `oubliette-idea` | Oubliette-IDEA | - | `Oubliette-IDEA` |
 | `iphone-passcode` | iPhone passcode | 26500 | - |

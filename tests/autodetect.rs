@@ -39,6 +39,7 @@ const TOLERATED: &[&str] = &[
     "pkcs12/bundle-sha1.p12",
     "pkcs12/bundle.p12",
     "pem-private-key/key-sha256.pem",
+    "pwsafe-v3/sample.psafe3",
     "racf-kdfaes-passphrase/records.txt",
     "racf/CRACF.TXT",
     "virtualbox/sample.vbox",
