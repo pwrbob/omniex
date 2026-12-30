@@ -264,19 +264,22 @@ fn parse_keystore(data: &[u8]) -> Result<Keystore, ExtractError> {
     Ok(Keystore { entries })
 }
 
+/// The known bytes of the PKCS#8 structure: its first byte, and bytes 6 to 19.
+/// They depend on the size of the outer header, which is 2 bytes for up to 127
+/// bytes of content, 3 for up to 255 and 4 above.
 fn plaintext_prefix(
     algorithm: &[u8],
     plaintext_length: usize,
 ) -> Result<([u8; 1], [u8; 14]), ExtractError> {
     let mut second = [0u8; 14];
     match plaintext_length {
-        0..=127 => {
+        0..=129 => {
             let bytes = algorithm.get(1..15).ok_or_else(|| {
                 ExtractError::Invalid("public key algorithm is too short".to_owned())
             })?;
             second.copy_from_slice(bytes);
         }
-        128..=255 => {
+        130..=258 => {
             let bytes = algorithm.get(..14).ok_or_else(|| {
                 ExtractError::Invalid("public key algorithm is too short".to_owned())
             })?;
@@ -386,8 +389,21 @@ impl Extractor for JksPrivateKeyExtractor {
                     ));
                 }
                 let mut extracted = Vec::with_capacity(keystore.entries.len());
+                let mut left_out = Vec::new();
                 for entry in &keystore.entries {
-                    extracted.push(Box::new(entry_value(entry)?) as Box<dyn HashValue>);
+                    match entry_value(entry) {
+                        Ok(value) => extracted.push(Box::new(value) as Box<dyn HashValue>),
+                        Err(error) => left_out.push(format!(
+                            "keystore entry `{}`: {error}",
+                            entry.alias.escape_debug()
+                        )),
+                    }
+                }
+                if extracted.is_empty() {
+                    return Err(ExtractError::Unsupported(left_out.swap_remove(0)));
+                }
+                for reason in left_out {
+                    artifact.note_skipped(reason);
                 }
                 Ok(extracted)
             }

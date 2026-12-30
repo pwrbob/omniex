@@ -281,9 +281,7 @@ def build_system():
 
 
 def main():
-    sam = build_sam()
-    (HERE / "sam.hive").write_bytes(sam)
-    (HERE / "truncated.hive").write_bytes(sam[: HBIN + 0x40])
+    (HERE / "sam.hive").write_bytes(build_sam())
     (HERE / "sam-aes.hive").write_bytes(build_sam_aes())
     (HERE / "system.hive").write_bytes(build_system())
 

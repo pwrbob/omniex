@@ -258,16 +258,25 @@ fn keys_from_artifact(artifact: &Artifact) -> Result<Vec<Sshng>, ExtractError> {
     let text = String::from_utf8_lossy(&data);
     let blocks = pem_blocks(&text)?;
     let mut keys = Vec::new();
+    let mut left_out = Vec::new();
     for block in &blocks {
-        if block.label == "OPENSSH PRIVATE KEY" {
-            if let Some(key) = new_format(&decode_body(block)?)? {
-                keys.push(key);
-            }
-        } else if block.label.ends_with("PRIVATE KEY")
-            && let Some(key) = legacy_format(block)?
-        {
-            keys.push(key);
+        let key = if block.label == "OPENSSH PRIVATE KEY" {
+            decode_body(block).and_then(|body| new_format(&body))
+        } else if block.label.ends_with("PRIVATE KEY") {
+            legacy_format(block)
+        } else {
+            continue;
+        };
+        match key {
+            Ok(key) => keys.extend(key),
+            Err(error) => left_out.push(error),
         }
+    }
+    if keys.is_empty() && !left_out.is_empty() {
+        return Err(left_out.swap_remove(0));
+    }
+    for error in left_out {
+        artifact.note_skipped(format!("a private key: {error}"));
     }
     if keys.is_empty() {
         return Err(ExtractError::Unsupported(

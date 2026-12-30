@@ -577,3 +577,278 @@ fn john_gets_the_port_of_an_spn_after_a_tilde() {
     let john = run("krb5tgs23", &artifact(ticket), Tool::John).unwrap();
     assert!(john[0].contains("$MSSQLSvc/db.example.com~1433*$"));
 }
+
+/// An MBR disk with `volume` in its first partition.
+fn disk_with(volume: &[u8]) -> Vec<u8> {
+    let mut disk = vec![0; 1 << 20];
+    disk[0x1be + 4] = 0x83;
+    disk[0x1be + 8..0x1be + 12].copy_from_slice(&2048_u32.to_le_bytes());
+    disk[510..512].copy_from_slice(&[0x55, 0xaa]);
+    disk.extend(volume);
+    disk
+}
+
+#[test]
+fn luks_volumes_are_found_in_partitions() {
+    for slug in ["luks-v1", "luks-v2"] {
+        let volume = fixture(&format!("{slug}/volume.img"));
+        let whole = run(slug, &artifact(volume.clone()), Tool::Hashcat).unwrap();
+        let disk = artifact(disk_with(&volume));
+        assert!(matches!(probe(slug, &disk), Probe::Yes(_)));
+        assert_eq!(run(slug, &disk, Tool::Hashcat).unwrap(), whole);
+    }
+}
+
+#[test]
+fn a_detached_luks_header_needs_the_data_device() {
+    let v1 = fixture("luks-v1/volume.img");
+    let mut header = v1.clone();
+    header[104..108].fill(0);
+    let v2 = fixture("luks-v2/volume.img");
+    let detached = replaced(&v2, b"\"offset\":\"196608\"", b"\"offset\":\"0\"     ");
+    for (slug, volume, header, payload) in [
+        ("luks-v1", &v1, header, 272 * 512),
+        ("luks-v2", &v2, detached, 196_608),
+    ] {
+        let alone = artifact(header.clone());
+        assert!(matches!(probe(slug, &alone), Probe::Maybe(_)), "{slug}");
+        assert!(failure(slug, &alone).contains("--companion data="));
+        let data = MemorySource::from(volume[payload..].to_vec());
+        let both = artifact(header).with_member("data", data);
+        let whole = run(slug, &artifact(volume.clone()), Tool::Hashcat).unwrap();
+        assert_eq!(run(slug, &both, Tool::Hashcat).unwrap(), whole, "{slug}");
+    }
+}
+
+#[test]
+fn an_unsupported_luks_keyslot_does_not_hide_the_others() {
+    let volume = fixture("luks-v2/volume.img");
+    let whole = run("luks-v2", &artifact(volume.clone()), Tool::Hashcat).unwrap();
+    let mixed = replaced(&volume, b"\"argon2id\"", b"\"pbkdf2\"  ");
+    let input = artifact(mixed);
+    assert!(matches!(probe("luks-v2", &input), Probe::Yes(_)));
+    assert_eq!(run("luks-v2", &input, Tool::Hashcat).unwrap(), whole[1..]);
+    assert!(input.take_skipped()[0].contains("pbkdf2"));
+}
+
+#[test]
+fn every_softraid_volume_is_extracted_and_large_ones_detected() {
+    let first = fixture("openbsd-softraid/pbkdf2.img");
+    let second = fixture("openbsd-softraid/bcrypt.img");
+    let mut large = [vec![0; 8192], first.clone()].concat();
+    large.resize(4 << 20, 0);
+    let detected = extract::select(extract::EXTRACTORS, &artifact(large));
+    assert!(matches!(
+        detected,
+        extract::Selection::Unique(found) if found.slug() == "openbsd-softraid"
+    ));
+    let gap = vec![0; 512 - first.len() % 512];
+    let both = artifact([first, gap, second].concat());
+    assert_eq!(run("openbsd-softraid", &both, Tool::John).unwrap().len(), 2);
+}
+
+#[test]
+fn an_ssh_key_that_no_tool_reads_does_not_hide_the_others() {
+    let legacy = String::from_utf8(fixture("sshng/legacy-rsa.pem")).unwrap();
+    let other = legacy.replace("AES-256-CBC", "CAMELLIA-256-CBC");
+    assert_ne!(other, legacy);
+    let input = artifact([other, legacy].concat());
+    assert_eq!(
+        run("sshng", &input, Tool::John).unwrap(),
+        lines("sshng/legacy-rsa.hash")
+    );
+    assert_eq!(input.take_skipped().len(), 1);
+}
+
+#[test]
+fn a_putty_comment_must_be_text_and_version_3_is_named() {
+    let key = fixture("putty/key.ppk");
+    let input = artifact(replaced(&key, b"omniex-test", b"cl\xe9 priv\xe9e"));
+    assert!(failure("putty", &input).contains("comment"));
+    let mixed = artifact(
+        [
+            replaced(&key, b"omniex-test", b"cl\xe9"),
+            b"\n".to_vec(),
+            key.clone(),
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        run("putty", &mixed, Tool::John).unwrap(),
+        lines("putty/putty.hash")
+    );
+    assert_eq!(mixed.take_skipped().len(), 1);
+
+    let v3 = artifact(replaced(&key, b"File-2", b"File-3"));
+    assert!(matches!(
+        extract::select(extract::EXTRACTORS, &v3),
+        extract::Selection::Unsupported(found) if found.reason.contains("version 3")
+    ));
+}
+
+#[test]
+fn sap_pse_version_4_has_no_encrypted_pin() {
+    let data = fixture("sappse/encrypted-v4.pse");
+    let input = artifact(replaced(&data, &[2, 2, 1, 0], &[2, 2, 0, 4]));
+    assert!(failure("sappse", &input).contains("version 4"));
+}
+
+#[test]
+fn keepass_ignores_the_end_of_header_content() {
+    // The stream cipher field, and an end field without and with content.
+    let data = fixture("keepass/sample.kdbx");
+    let end = [0x0a, 4, 0, 2, 0, 0, 0, 0, 0, 0];
+    let other = [0x0a, 4, 0, 2, 0, 0, 0, 0, 4, 0, 0, 0xd0, 0xad, 0x0a];
+    assert_eq!(
+        run(
+            "keepass",
+            &artifact(replaced(&data, &end, &other)),
+            Tool::John
+        )
+        .unwrap(),
+        lines("keepass/sample.hash")
+    );
+}
+
+#[test]
+fn keepass_4_reads_the_newer_aes_kdf_id() {
+    let id = |hex: &str| hex::decode(hex).unwrap();
+    let entry = |kind: u8, name: &[u8], value: &[u8]| {
+        let mut out = vec![kind];
+        out.extend(u32::try_from(name.len()).unwrap().to_le_bytes());
+        out.extend(name);
+        out.extend(u32::try_from(value.len()).unwrap().to_le_bytes());
+        out.extend(value);
+        out
+    };
+    let database = |uuid: &str| {
+        let kdf = [
+            vec![0, 1],
+            entry(0x42, b"$UUID", &id(uuid)),
+            entry(0x05, b"R", &60_000_u64.to_le_bytes()),
+            entry(0x42, b"S", &[7; 32]),
+            vec![0],
+        ]
+        .concat();
+        let mut data = id("03d9a29a67fb4bb500000400");
+        for (kind, value) in [(4, vec![5; 32]), (11, kdf), (0, vec![0, 0xd0, 0xad, 0x0a])] {
+            data.push(kind);
+            data.extend(u32::try_from(value.len()).unwrap().to_le_bytes());
+            data.extend(value);
+        }
+        data.extend([9; 64]);
+        run("keepass4", &artifact(data), Tool::John)
+    };
+    let start = |line: String| line.split('*').take(3).collect::<Vec<_>>().join("*");
+    let old = database("c9d9f39a628a4460bf740d08c18a4fea")
+        .unwrap()
+        .remove(0);
+    let new = database("7c02bb8279a74ac0927d114a00648238")
+        .unwrap()
+        .remove(0);
+    assert_eq!(start(old), start(new));
+}
+
+#[test]
+fn ansible_vaults_are_found_in_yaml() {
+    let vault = String::from_utf8(fixture("ansible/sample.yml")).unwrap();
+    let expected = lines("ansible/sample.hash");
+    let block: String = vault
+        .lines()
+        .map(|line| format!("          {line}\n"))
+        .collect();
+    let yaml = format!("one: !vault |\n{block}plain: value\ntwo: !vault |\n{block}abc: def\n");
+    let input = artifact(yaml);
+    assert!(matches!(probe("ansible-vault", &input), Probe::Yes(_)));
+    assert_eq!(
+        run("ansible-vault", &input, Tool::John).unwrap(),
+        [&expected[..], &expected[..]].concat()
+    );
+    let marked = artifact(format!("\u{feff}\n{vault}"));
+    assert_eq!(run("ansible-vault", &marked, Tool::John).unwrap(), expected);
+}
+
+#[test]
+fn ansible_vaults_over_a_tools_limit_are_not_offered_to_it() {
+    let vault = |length: usize| {
+        let inner = ["aa".repeat(32), "bb".repeat(32), "cc".repeat(length)].join("\n");
+        let text = format!("$ANSIBLE_VAULT;1.1;AES256\n{}\n", hex::encode(inner));
+        extract::by_slug("ansible-vault")
+            .unwrap()
+            .extract(&artifact(text))
+            .unwrap()[0]
+            .modes()
+            .len()
+    };
+    assert_eq!([vault(8176), vault(8192), vault(20_000)], [2, 1, 0]);
+}
+
+#[test]
+fn a_kwallet_without_its_salt_is_named() {
+    let modern = artifact(fixture("kwallet/modern.kwl"));
+    assert!(matches!(
+        probe("kwallet", &modern),
+        Probe::Maybe(reason) if reason.contains(".salt")
+    ));
+    let mut legacy = fixture("kwallet/legacy.kwl");
+    legacy[14] = 3;
+    assert!(failure("kwallet", &artifact(legacy)).contains("cipher"));
+}
+
+#[test]
+fn bitwarden_accounts_with_argon2_are_left_out() {
+    let one = String::from_utf8(fixture("bitwarden-master-hash/multi.json")).unwrap();
+    let mixed = one.replace(
+        "\"iterations\": 100000",
+        "\"iterations\": 3, \"kdfType\": 1",
+    );
+    let input = artifact(mixed);
+    assert_eq!(
+        run("bitwarden-master-hash", &input, Tool::Hashcat).unwrap(),
+        lines("bitwarden-master-hash/multi.hash")[..1]
+    );
+    assert!(input.take_skipped()[0].contains("Argon2id"));
+}
+
+#[test]
+fn an_enc_data_vault_takes_the_key_file_beside_it() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("enc-data-vault");
+    std::fs::create_dir_all(&folder).unwrap();
+    for (name, source) in [
+        ("filesystem.dat", "filesystem-v1-pbkdf2.dat"),
+        ("enckey.dat", "enckey-v1-pbkdf2.dat"),
+    ] {
+        let data = fixture(&format!("encdatavault-pbkdf2/{source}"));
+        std::fs::write(folder.join(name), data).unwrap();
+    }
+    let (vault, notices) = Artifact::open_file(&folder.join("filesystem.dat")).unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(
+        run("encdatavault-pbkdf2", &vault, Tool::John).unwrap(),
+        lines("encdatavault-pbkdf2/filesystem-v1-pbkdf2.hash")
+    );
+    assert!(failure("encdatavault-md5", &vault).contains("enckey.dat"));
+}
+
+#[test]
+fn a_sparse_image_gives_its_first_chunks() {
+    let mut data = fixture("apple-dmg-v2-3des/sample.dmg");
+    let size = u64::from_be_bytes(data[56..64].try_into().unwrap());
+    let offset = u64::from_be_bytes(data[64..72].try_into().unwrap());
+    let start = usize::try_from(offset).unwrap();
+    data.truncate(start + usize::try_from(size).unwrap());
+    data.resize(start + 65_536, 0);
+    data[start..start + 12_288].fill(0xab);
+    data[56..64].copy_from_slice(&65_536_u64.to_be_bytes());
+    let found = |label: &str| {
+        run(
+            "apple-dmg-v2-3des",
+            &Artifact::from_bytes(label, data.clone()),
+            Tool::John,
+        )
+        .unwrap()
+        .remove(0)
+    };
+    assert!(found("disk.sparseimage").contains(&format!("*8192*{}", "ab".repeat(8192))));
+    assert!(!found("disk.dmg").contains("*8192*abab"));
+}

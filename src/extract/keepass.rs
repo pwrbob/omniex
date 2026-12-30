@@ -293,12 +293,7 @@ fn parse(artifact: &Artifact) -> Result<Keepass, ExtractError> {
             if size == 0 {
                 break;
             }
-            let data = cursor.bytes(size)?;
-            if data != b"\r\n\r\n" {
-                return Err(ExtractError::Invalid(
-                    "invalid KeePass end-of-header field".to_owned(),
-                ));
-            }
+            cursor.bytes(size)?;
             break;
         }
         if size == 0 {

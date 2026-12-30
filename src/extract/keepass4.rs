@@ -17,6 +17,10 @@ const VARIANT_TYPE_U32: u8 = 0x04;
 const VARIANT_TYPE_U64: u8 = 0x05;
 const VARIANT_TYPE_BYTES: u8 = 0x42;
 
+/// Start of the UUID 7c02bb82-79a7-4ac0-927d-114a00648238, which KeePassXC
+/// gives AES-KDF in KDBX 4. The key derivation is that of [`KDF_AES`].
+const KDF_AES_KDBX4: [u8; 4] = [0x7c, 0x02, 0xbb, 0x82];
+
 pub struct Keepass4Extractor;
 
 struct Cursor<'a> {
@@ -190,12 +194,8 @@ fn parse(artifact: &Artifact) -> Result<Keepass4, ExtractError> {
                     "invalid KeePass end-of-header field".to_owned(),
                 ));
             }
-            let data = cursor.bytes(size)?;
-            if data != [0x0d, 0x0a, 0x0d, 0x0a] {
-                return Err(ExtractError::Invalid(
-                    "invalid KeePass end-of-header marker".to_owned(),
-                ));
-            }
+            // KeePass ignores the content, usually two line ends.
+            cursor.bytes(size)?;
             break;
         }
         if size == 0 {
@@ -246,10 +246,15 @@ fn parse(artifact: &Artifact) -> Result<Keepass4, ExtractError> {
     cursor.bytes(32)?;
     let header_hmac = cursor.bytes(32)?;
 
-    let kdf_id = [KDF_AES, KDF_ARGON2D, KDF_ARGON2ID]
-        .into_iter()
-        .find(|id| kdf.uuid.starts_with(id))
-        .ok_or_else(|| ExtractError::Unsupported("unknown KeePass KDF".to_owned()))?;
+    let kdf_id = [
+        (KDF_AES, KDF_AES),
+        (KDF_AES_KDBX4, KDF_AES),
+        (KDF_ARGON2D, KDF_ARGON2D),
+        (KDF_ARGON2ID, KDF_ARGON2ID),
+    ]
+    .into_iter()
+    .find_map(|(uuid, id)| kdf.uuid.starts_with(&uuid).then_some(id))
+    .ok_or_else(|| ExtractError::Unsupported("unknown KeePass KDF".to_owned()))?;
     Ok(Keepass4 {
         iterations: u32::try_from(kdf.iterations).map_err(|_| {
             ExtractError::Invalid("KeePass KDF iterations are too large".to_owned())

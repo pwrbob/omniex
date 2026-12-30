@@ -153,7 +153,7 @@ This file documents the extractors currently registered in
 - `apple-dmg-v2-aes` - Apple DMG encrcdsa (header v2) images whose key blob is AES-192 key-wrapped (hashcat 38300).
 - `android-backup` - Android backups.
 - `android-fde`, `android-fde-samsung` - Android FDE footers. A footer in a partition of its own needs the userdata partition as `--companion data=`.
-- `luks-v1`, `luks-v2` - LUKS volume headers.
+- `luks-v1`, `luks-v2` - LUKS volume headers at the start of the artifact and of its partitions, also in VDI and QCOW2 images. A detached header needs the encrypted device as `--companion data=`.
 - `truecrypt`, `veracrypt` - TrueCrypt and VeraCrypt volume headers; `--opt offset=bootable|hidden|bootable+hidden|N` selects a system drive's or hidden volume's header; TrueCrypt's `--opt prf=ripemd160|ripemd160-boot|sha512|whirlpool` names the header hash function, which narrows the hashcat modes and enables John.
 - `diskcryptor` - DiskCryptor volumes.
 - `filevault2` - FileVault 2 volumes.

@@ -497,6 +497,20 @@ version is zero, a minor release may change the CLI or a serialization.
   - `krb5tgs-aes` ignores tickets for `krbtgt` and takes `--opt spn=`.
   - `krb4` reads the real reply layout and UDP port 750. It needs
     `--opt key=des` or `--opt key=afs`, which a reply does not tell.
+- Lines that could never crack are no longer written:
+  - LUKS volumes with a detached header need `--companion data=PATH`.
+  - SAP PSE version 4, Bitwarden accounts with Argon2id, PuTTY keys whose
+    comment is not UTF-8 and old KWallet files with the CBC cipher are refused.
+  - Java private keys of 128, 129 and 256 to 258 bytes and `.sparseimage` files
+    get the right known data.
+  - The `enckey.dat` and `keychain.dat` next to an ENCDataVault are attached.
+  - `ansible-vault` lines are offered to each tool only within its limits.
+- One record that no tool reads no longer hides the others: LUKS keyslots,
+  SSH, PuTTY and Java keys and CoreStorage volumes.
+- `luks-v1` and `luks-v2` read partitions and virtual disks, `ansible-vault`
+  reads vaults inside YAML files, and `openbsd-softraid` returns every volume.
+- KeePass databases with the AES-KDF id of KeePassXC, or with another
+  end-of-header content, are read.
 
 ## [0.2.4] - 2026-12-14
 

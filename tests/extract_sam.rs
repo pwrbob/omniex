@@ -85,8 +85,13 @@ fn the_root_key_of_a_sam_hive_may_be_named_sam() {
 #[test]
 fn sam_hive_rejects_truncated_and_unrelated_registry_input() {
     let extractor = extract::by_slug("ntlm").expect("ntlm extractor");
-    for name in ["truncated.hive", "system.hive"] {
-        let input = with_system(artifact(name));
+    let sam = std::fs::read(fixture("sam.hive")).unwrap();
+    for (name, input) in [
+        ("truncated.hive", artifact("truncated.hive")),
+        ("system.hive", artifact("system.hive")),
+        ("cut", Artifact::from_bytes("cut", sam[..0x1040].to_vec())),
+    ] {
+        let input = with_system(input);
         assert_eq!(extractor.probe(&input), Probe::No, "{name}");
         assert!(extractor.extract(&input).is_err(), "{name}");
     }

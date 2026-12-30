@@ -7,6 +7,8 @@ use omniex::{HashType, HashValue};
 const PUTTY_MAX_BYTES: u64 = 4 * 1024 * 1024;
 const HEADER_V1: &str = "PuTTY-User-Key-File-1:";
 const HEADER_V2: &str = "PuTTY-User-Key-File-2:";
+const HEADER_V3: &str = "PuTTY-User-Key-File-3:";
+const UNREADABLE_V3: &str = "PuTTY key file version 3, which no tool reads";
 
 /// Splits a `Name: value` header, keeping the value verbatim as PuTTY does.
 fn header(line: &str) -> Option<(String, String)> {
@@ -119,6 +121,11 @@ fn parse_key(lines: &[&str], start: usize) -> Result<(Option<Putty>, usize), Ext
             "PuTTY private blob is not a whole number of cipher blocks".to_owned(),
         ));
     }
+    if !old_format && comment.contains(char::REPLACEMENT_CHARACTER) {
+        return Err(ExtractError::Unsupported(
+            "the comment, which the PuTTY MAC covers, is not UTF-8".to_owned(),
+        ));
+    }
     let texts = |text: String| (!old_format).then_some(text);
     let key = Putty {
         is_mac: u8::from(is_mac),
@@ -172,18 +179,33 @@ fn keys_from_artifact(artifact: &Artifact) -> Result<Vec<Putty>, ExtractError> {
     let lines: Vec<&str> = text.lines().collect();
 
     let mut keys = Vec::new();
+    let mut left_out = Vec::new();
     let mut cursor = 0;
     while cursor < lines.len() {
         let line = lines[cursor];
         if line.starts_with(HEADER_V1) || line.starts_with(HEADER_V2) {
-            let (key, next) = parse_key(&lines, cursor)?;
-            if let Some(key) = key {
-                keys.push(key);
+            match parse_key(&lines, cursor) {
+                Ok((key, next)) => {
+                    keys.extend(key);
+                    cursor = next;
+                }
+                Err(error) => {
+                    left_out.push(error);
+                    cursor += 1;
+                }
             }
-            cursor = next;
         } else {
+            if line.starts_with(HEADER_V3) {
+                left_out.push(ExtractError::Unsupported(UNREADABLE_V3.to_owned()));
+            }
             cursor += 1;
         }
+    }
+    if keys.is_empty() && !left_out.is_empty() {
+        return Err(left_out.swap_remove(0));
+    }
+    for error in left_out {
+        artifact.note_skipped(format!("a PuTTY key: {error}"));
     }
     if keys.is_empty() {
         return Err(ExtractError::Unsupported(
@@ -203,6 +225,9 @@ impl Extractor for PuttyExtractor {
     fn probe(&self, artifact: &Artifact) -> Probe {
         match keys_from_artifact(artifact) {
             Ok(keys) if !keys.is_empty() => Probe::yes("PuTTY private key header"),
+            Err(ExtractError::Unsupported(reason)) if reason == UNREADABLE_V3 => {
+                Probe::unsupported(reason)
+            }
             _ => Probe::No,
         }
     }

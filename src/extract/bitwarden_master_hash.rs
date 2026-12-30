@@ -6,11 +6,17 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 
-use super::{Artifact, ExtractError, Extracted, Extractor, Probe};
+use super::{Artifact, ExtractError, Extracted, Extractor, Probe, found_or};
 use crate::types::BitwardenMasterHash;
 use crate::{HashType, HashValue};
 
 pub struct BitwardenMasterHashExtractor;
+
+#[derive(Default)]
+struct Found {
+    accounts: Vec<BitwardenMasterHash>,
+    left_out: Vec<String>,
+}
 
 fn string<'a>(value: &'a Value, names: &[&str]) -> Option<&'a str> {
     names
@@ -24,6 +30,14 @@ fn number(value: &Value, names: &[&str]) -> Option<u32> {
         .find_map(|name| value.get(*name).and_then(Value::as_u64))
         .and_then(|value| u32::try_from(value).ok())
 }
+
+/// Whether the key derivation is Argon2id, `kdfType` 1, for which no tool has
+/// a format. Its iteration count is not one of PBKDF2.
+fn argon2(value: &Value) -> bool {
+    number(value, &["kdfType", "kdf"]) == Some(1)
+}
+
+const ARGON2: &str = "a Bitwarden account whose key derivation is Argon2id, which no tool reads";
 
 fn build(
     email: &str,
@@ -58,7 +72,7 @@ fn build(
     })
 }
 
-fn profile(value: &Value, out: &mut Vec<BitwardenMasterHash>) -> Result<(), ExtractError> {
+fn profile(value: &Value, out: &mut Found) -> Result<(), ExtractError> {
     if let Some(key_hash) = string(value, &["keyHash", "masterKeyHash"]) {
         let email = string(value, &["email", "userEmail", "rememberedEmail"]).or_else(|| {
             value
@@ -70,13 +84,18 @@ fn profile(value: &Value, out: &mut Vec<BitwardenMasterHash>) -> Result<(), Extr
                 .get("profile")
                 .and_then(|profile| number(profile, &["kdfIterations", "iterations"]))
         });
+        if argon2(value) || value.get("profile").is_some_and(argon2) {
+            out.left_out.push(ARGON2.to_owned());
+            return Ok(());
+        }
         match (email, iterations) {
             (Some(email), Some(iterations)) => {
                 let legacy = value
                     .get("legacy")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                out.push(build(email, iterations, key_hash, legacy)?);
+                out.accounts
+                    .push(build(email, iterations, key_hash, legacy)?);
             }
             _ => {
                 return Err(ExtractError::Invalid(
@@ -88,7 +107,7 @@ fn profile(value: &Value, out: &mut Vec<BitwardenMasterHash>) -> Result<(), Extr
     Ok(())
 }
 
-fn user_accounts(value: &Value, out: &mut Vec<BitwardenMasterHash>) -> Result<(), ExtractError> {
+fn user_accounts(value: &Value, out: &mut Found) -> Result<(), ExtractError> {
     let Value::Object(map) = value else {
         return Ok(());
     };
@@ -111,8 +130,12 @@ fn user_accounts(value: &Value, out: &mut Vec<BitwardenMasterHash>) -> Result<()
                     .and_then(|account| account.get("profile"))
                     .and_then(|profile| string(profile, &["email"]))
             });
-        let iterations = map
-            .get(&format!("user_{id}_kdfConfig_kdfConfig"))
+        let config = map.get(&format!("user_{id}_kdfConfig_kdfConfig"));
+        if config.unwrap_or(value).is_object() && argon2(config.unwrap_or(value)) {
+            out.left_out.push(ARGON2.to_owned());
+            continue;
+        }
+        let iterations = config
             .and_then(|config| number(config, &["iterations", "kdfIterations"]))
             .or_else(|| number(value, &["kdfIterations", "iterations"]));
         let Some(email) = email else {
@@ -122,12 +145,13 @@ fn user_accounts(value: &Value, out: &mut Vec<BitwardenMasterHash>) -> Result<()
             continue;
         };
         let legacy = map.get("legacy").and_then(Value::as_bool).unwrap_or(false);
-        out.push(build(email, iterations, key_hash, legacy)?);
+        out.accounts
+            .push(build(email, iterations, key_hash, legacy)?);
     }
     Ok(())
 }
 
-fn scan(value: &Value, out: &mut Vec<BitwardenMasterHash>) -> Result<(), ExtractError> {
+fn scan(value: &Value, out: &mut Found) -> Result<(), ExtractError> {
     match value {
         Value::Array(items) => {
             for item in items {
@@ -152,8 +176,9 @@ fn parse(artifact: &Artifact) -> Result<Vec<BitwardenMasterHash>, ExtractError> 
     })?;
     let document: Value = serde_json::from_slice(&data)
         .map_err(|error| ExtractError::Invalid(format!("invalid Bitwarden JSON: {error}")))?;
-    let mut accounts = Vec::new();
-    scan(&document, &mut accounts)?;
+    let mut found = Found::default();
+    scan(&document, &mut found)?;
+    let mut accounts = found.accounts;
     let mut seen = HashSet::new();
     accounts.retain(|account| {
         seen.insert((
@@ -163,12 +188,12 @@ fn parse(artifact: &Artifact) -> Result<Vec<BitwardenMasterHash>, ExtractError> 
             account.digest.clone(),
         ))
     });
-    if accounts.is_empty() {
-        return Err(ExtractError::Unsupported(
-            "no Bitwarden master key hash in artifact".to_owned(),
-        ));
-    }
-    Ok(accounts)
+    found_or(
+        artifact,
+        accounts,
+        found.left_out,
+        "no Bitwarden master key hash in artifact",
+    )
 }
 
 impl Extractor for BitwardenMasterHashExtractor {
