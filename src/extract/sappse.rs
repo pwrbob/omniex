@@ -136,9 +136,11 @@ fn parse(artifact: &Artifact) -> Result<Sappse, ExtractError> {
                     "unsupported SAP PSE version {version}"
                 )));
             }
-            return Err(ExtractError::Unsupported(
-                "SAP PSE version 4 stores a MAC in place of the encrypted PIN".to_owned(),
-            ));
+            let _flag = expect_tag(&mut encrypted, TAG_INTEGER, "v4 flag")?;
+            let (salt, iterations) = parse_algorithm(&mut encrypted)?;
+            let _ciphertext = expect_tag(&mut encrypted, TAG_OCTET_STRING, "ciphertext")?;
+            let pin = expect_tag(&mut encrypted, TAG_OCTET_STRING, "encrypted PIN")?;
+            (pin, salt, iterations)
         }
         other => {
             return Err(ExtractError::Unsupported(format!(
@@ -148,11 +150,6 @@ fn parse(artifact: &Artifact) -> Result<Sappse, ExtractError> {
     };
     let (encrypted_pin, salt, iterations) = encrypted_pin;
 
-    if !encrypted_pin.len().is_multiple_of(8) {
-        return Err(ExtractError::Invalid(
-            "SAP PSE encrypted PIN is not a whole number of cipher blocks".to_owned(),
-        ));
-    }
     if encrypted_pin.len() > 128 {
         return Err(ExtractError::Unsupported(
             "SAP PSE encrypted PIN is too large".to_owned(),

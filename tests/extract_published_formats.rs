@@ -687,13 +687,6 @@ fn a_putty_comment_must_be_text_and_version_3_is_named() {
 }
 
 #[test]
-fn sap_pse_version_4_has_no_encrypted_pin() {
-    let data = fixture("sappse/encrypted-v4.pse");
-    let input = artifact(replaced(&data, &[2, 2, 1, 0], &[2, 2, 0, 4]));
-    assert!(failure("sappse", &input).contains("version 4"));
-}
-
-#[test]
 fn keepass_ignores_the_end_of_header_content() {
     // The stream cipher field, and an end field without and with content.
     let data = fixture("keepass/sample.kdbx");

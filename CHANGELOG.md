@@ -499,7 +499,7 @@ version is zero, a minor release may change the CLI or a serialization.
     `--opt key=des` or `--opt key=afs`, which a reply does not tell.
 - Lines that could never crack are no longer written:
   - LUKS volumes with a detached header need `--companion data=PATH`.
-  - SAP PSE version 4, Bitwarden accounts with Argon2id, PuTTY keys whose
+  - Bitwarden accounts with Argon2id, PuTTY keys whose
     comment is not UTF-8 and old KWallet files with the CBC cipher are refused.
   - Java private keys of 128, 129 and 256 to 258 bytes and `.sparseimage` files
     get the right known data.
