@@ -402,18 +402,18 @@ version is zero, a minor release may change the CLI or a serialization.
   `HAVAL-256-3`, `Tiger`, `ripemd-128` and `ripemd-160`, `skein-256`,
   `Stribog-256` and `Stribog-512`, `aix-ssha1`, `aix-ssha256` and
   `aix-ssha512`, `HMAC-SHA224` and `HMAC-SHA384` for 28- and 48-byte
-  `hmac` digests, and `MSCHAPv2` for `mschapv2-naive` lines. `skein-512` is
+  `hmac` digests, and `MSCHAPv2` for `mschapv2` lines. `skein-512` is
   offered only for 64-byte Skein digests.
 - John formats that need their own serialization, which `--tool john` now
   renders: `LM` as `$LM$<digest>`, and `lotus5` and `xsha` (macOS 10.4-10.6
   SHA-1) in upper-case hex, and `Raw-SHA1-AxCrypt` as the 20-byte SHA-1 with
   the four bytes AxCrypt zeroes.
 - Kerberos database keys render for John's `krb5-17`, `krb5-18` and `krb5-3`
-  as `$krb<etype>$<realm><user>$<key>`. `krb5db17`, `krb5db18` and
-  `krb5db-old` now hold the salt (realm, then username) and the username, so
-  John's form, which does not say where the realm ends, parses into the same
-  types; such a value renders only for John. The separate John-only `krb5-18`
-  type is gone, and its lines parse as `krb5db18`.
+  as `$krb<etype>$<realm><user>$<key>`. `krb5db-aes` and `krb5db-old` hold the
+  salt (realm, then username) and the username, so John's form, which does not
+  say where the realm ends, parses into the same types; such a value renders
+  only for John. The separate John-only `krb5-18` type is gone, and its lines
+  parse as `krb5db-aes`.
 - TrueCrypt extraction takes
   `--opt prf=<ripemd160|ripemd160-boot|sha512|whirlpool>` for the header hash
   function the volume does not record. With it, only that function's three
@@ -516,6 +516,10 @@ version is zero, a minor release may change the CLI or a serialization.
   spin counts it reads.
 - Outlook files with the default compressible encryption give their password
   checksum; the method was read at the wrong offset.
+- John gets lines for `yescrypt` (`crypt`), `jwt` (HMAC-SHA256 to 512, within
+  their message lengths), `ldap-sha1`, `aix-smd5`, `apfs` (`FVDE`),
+  `multibit-wallet`, `multibit-hd` and `bitshares` (`dynamic_84`).
+- `oldoffice` lines with both a second block and an RC4 key are parsed.
 
 ## [0.2.4] - 2026-12-14
 

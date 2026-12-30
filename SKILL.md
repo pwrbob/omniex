@@ -109,7 +109,7 @@ lists the options an extractor accepts.
 - `--companion NAME=PATH` attaches a sidecar such as `keyfile=...`; repeatable.
 
 ```bash
-omniex extract filesystem.dat --type encdv --companion enckey=/path/to/enckey.dat
+omniex extract filesystem.dat --type encdatavault-pbkdf2 --companion enckey=/path/to/enckey.dat
 omniex extract secret-key.asc --type pgp --tool john
 omniex extract artifact --all --format json
 ```
