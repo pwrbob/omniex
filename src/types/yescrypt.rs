@@ -10,6 +10,7 @@ use crate::{HashType, Parse, ParseError, ParseErrorKind, ParseOptions, Render, R
     name = "yescrypt",
     slug = "yescrypt",
     hashcat = [36100],
+    john = ["crypt"],
 )]
 pub struct Yescrypt {
     /// Encoded cost parameters (e.g. `j9T`)

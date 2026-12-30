@@ -101,9 +101,9 @@ fn parse(artifact: &Artifact) -> Result<Kwallet, ExtractError> {
     })
 }
 
-const COMPANIONS: &[CompanionSpec] = &[CompanionSpec::required(
+const COMPANIONS: &[CompanionSpec] = &[CompanionSpec::optional(
     "salt",
-    "KWallet `.salt` sidecar; a `<base>.salt` sibling is loaded automatically",
+    "KWallet `.salt` sidecar, which wallets of KDE 4.13 and later need; a `<base>.salt` sibling is loaded automatically",
 )];
 
 impl Extractor for KwalletExtractor {

@@ -61,7 +61,12 @@ impl Parse for OldOffice {
         if input.is_empty() {
             return Err(parse::empty());
         }
-        let rest = parse::strip_prefix(input, "$oldoffice$", 0)?;
+        // The RC4 key ends the line, behind the second block if there is one.
+        let (line, rc4_key) = match input.split_once(':') {
+            Some((line, key)) => (line, Some(key)),
+            None => (input, None),
+        };
+        let rest = parse::strip_prefix(line, "$oldoffice$", 0)?;
         let mut fields = rest.splitn(5, '*');
         let version = fields.next().unwrap_or_default();
         let salt = fields.next().ok_or_else(|| {
@@ -92,10 +97,6 @@ impl Parse for OldOffice {
             }
         };
 
-        let (key, rc4_key) = match key.split_once(':') {
-            Some((key, rc4_key)) => (key, Some(rc4_key)),
-            None => (key, None),
-        };
         let key_bytes = parse::decode_hex(key, key_offset)?;
         if key_bytes.len() != key_length {
             return Err(parse::error(
@@ -105,7 +106,7 @@ impl Parse for OldOffice {
             ));
         }
         let rc4_key = match rc4_key {
-            Some(value) => parse::decode_hex(value, key_offset + key.len() + 1)?,
+            Some(value) => parse::decode_hex(value, line.len() + 1)?,
             None => Vec::new(),
         };
         let second_block = match second_block {

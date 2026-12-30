@@ -456,3 +456,33 @@ fn office_parameters_select_the_tools() {
     };
     assert!(omniex::ModeCompat::modes(&aes_192).is_empty());
 }
+
+#[test]
+fn jwt_tokens_are_johns_hmac_messages() {
+    let token = |payload: usize, signature: usize| {
+        format!(
+            "{}.{}.{}",
+            "e".repeat(20),
+            "A".repeat(payload),
+            "A".repeat(signature)
+        )
+    };
+    // 32, 48 and 64 bytes of signature.
+    assert_eq!(john("jwt", &token(700, 43)), ["HMAC-SHA256"]);
+    assert_eq!(john("jwt", &token(200, 64)), ["HMAC-SHA384"]);
+    assert_eq!(john("jwt", &token(200, 86)), ["HMAC-SHA512"]);
+    assert!(john("jwt", &token(300, 86)).is_empty());
+    assert_eq!(hashcat("jwt", &token(300, 86)), [16500]);
+}
+
+#[test]
+fn oldoffice_reads_a_key_behind_the_second_block() {
+    let line = format!(
+        "$oldoffice$3*{}*{}*{}*{}:b8f63619ca",
+        "1".repeat(32),
+        "2".repeat(32),
+        "3".repeat(40),
+        "4".repeat(64)
+    );
+    assert_eq!(render("oldoffice", &line, Tool::Hashcat), line);
+}

@@ -43,7 +43,7 @@ pub struct Hmac {
 const HASHCAT_MAX_SALT: usize = 256;
 
 /// John's format for a digest length, and the longest message it reads.
-fn john_format(digest_len: usize) -> Option<(&'static str, usize)> {
+pub(super) fn john_format(digest_len: usize) -> Option<(&'static str, usize)> {
     match digest_len {
         16 => Some(("HMAC-MD5", 183)),
         20 => Some(("HMAC-SHA1", 55)),

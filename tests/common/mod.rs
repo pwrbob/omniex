@@ -276,7 +276,7 @@ pub const VECTORS: &[Vector] = &[
     Vector {
         slug: "ldap-sha1",
         hashcat: &[hc!(101, "{SHA}uJ6qx+YUFzQbcQtyd2gpTQ5qJ3s=")],
-        john: &[],
+        john: &[john!("Raw-SHA1", "{SHA}uJ6qx+YUFzQbcQtyd2gpTQ5qJ3s=")],
     },
     Vector {
         slug: "ldap-ssha1",
@@ -1119,7 +1119,7 @@ pub const VECTORS: &[Vector] = &[
     Vector {
         slug: "aix-smd5",
         hashcat: &[hc!(6300, "{smd5}17800721$WkGka7tXcrfpUQS6WOQyw/")],
-        john: &[],
+        john: &[john!("md5crypt", "{smd5}17800721$WkGka7tXcrfpUQS6WOQyw/")],
     },
     Vector {
         slug: "ssha1-aix",
@@ -1981,7 +1981,10 @@ pub const VECTORS: &[Vector] = &[
             21000,
             "caec04bdf7c17f763a9ec7439f7c9abda112f1bfc9b1bb684fef9b6142636979b9896cfc236896d821a69a961a143dd19c96d59777258201f1bbe5ecc2a2ecf5"
         )],
-        john: &[],
+        john: &[john!(
+            "dynamic_84",
+            "$dynamic_84$caec04bdf7c17f763a9ec7439f7c9abda112f1bfc9b1bb684fef9b6142636979b9896cfc236896d821a69a961a143dd19c96d59777258201f1bbe5ecc2a2ecf5"
+        )],
     },
     Vector {
         slug: "rails-restful-authentication",
@@ -2023,7 +2026,20 @@ pub const VECTORS: &[Vector] = &[
             16500,
             "eyJhbGciOiJIUzI1NiJ9.eyIzNDM2MzQyMCI6NTc2ODc1NDd9.f1nXZ3V_Hrr6ee-AFCTLaHRnrkiKmio2t3JqwL32guY"
         )],
-        john: &[],
+        john: &[
+            john!(
+                "HMAC-SHA256",
+                "eyJhbGciOiJIUzI1NiJ9.eyIzNDM2MzQyMCI6NTc2ODc1NDd9.f1nXZ3V_Hrr6ee-AFCTLaHRnrkiKmio2t3JqwL32guY"
+            ),
+            john!(
+                "HMAC-SHA384",
+                "eyJhbGciOiJIUzM4NCJ9.eyJzdWIiOiJleGFtcGxlIn0.lv-yu0mj-mlbpUFCUYBaYHjQXfgUajpod_TpRsTJDoDi53IDcE3x_cg1kTIJv5c1"
+            ),
+            john!(
+                "HMAC-SHA512",
+                "eyJhbGciOiJIUzUxMiJ9.eyJzdWIiOiJleGFtcGxlIn0.x2GHmbFwV_euKIT2YizJdHV6wyfgzbcGSnT4nv8gXAFk7m8dalDgqhVc08NK78cCyDa4Cic7Ii9y5cWdwQXfQw"
+            ),
+        ],
     },
     Vector {
         slug: "mojolicious",
@@ -3274,7 +3290,10 @@ pub const VECTORS: &[Vector] = &[
             27700,
             "$multibit$3*16384*8*1*7523cb5482e81b81*91780fd49b81a782ab840157a69ba7996d81270eaf456c850f314fc1787d9b0b"
         )],
-        john: &[],
+        john: &[john!(
+            "multibit",
+            "$multibit$3*16384*8*1*7523cb5482e81b81*91780fd49b81a782ab840157a69ba7996d81270eaf456c850f314fc1787d9b0b"
+        )],
     },
     Vector {
         slug: "pem-private-key",
@@ -3874,7 +3893,10 @@ pub const VECTORS: &[Vector] = &[
             18300,
             "$fvde$2$16$58778104701476542047675521040224$20000$39602e86b7cea4a34f4ff69ff6ed706d68954ee474de1d2a9f6a6f2d24d172001e484c1d4eaa237d"
         )],
-        john: &[],
+        john: &[john!(
+            "FVDE",
+            "$fvde$2$16$58778104701476542047675521040224$20000$39602e86b7cea4a34f4ff69ff6ed706d68954ee474de1d2a9f6a6f2d24d172001e484c1d4eaa237d"
+        )],
     },
     Vector {
         slug: "android-backup",
@@ -3904,7 +3926,10 @@ pub const VECTORS: &[Vector] = &[
             22700,
             "$multibit$2*2e311aa2cc5ec99f7073cacc8a2d1938*e3ad782e7f92d66a3cdfaec43a46be29*5d1cabd4f4a50ba125f88c47027fff9b"
         )],
-        john: &[],
+        john: &[john!(
+            "multibit",
+            "$multibit$2*2e311aa2cc5ec99f7073cacc8a2d1938*e3ad782e7f92d66a3cdfaec43a46be29*5d1cabd4f4a50ba125f88c47027fff9b"
+        )],
     },
     Vector {
         slug: "itunes-backup",
@@ -4595,7 +4620,10 @@ pub const VECTORS: &[Vector] = &[
             36100,
             "$y$j9T$oJqQoBLMgF5$77xERSZazujSxPgj6nYmzH5r0O2HelZJUyfW.ta7vxD"
         )],
-        john: &[],
+        john: &[john!(
+            "crypt",
+            "$y$j9T$oJqQoBLMgF5$77xERSZazujSxPgj6nYmzH5r0O2HelZJUyfW.ta7vxD"
+        )],
     },
     Vector {
         slug: "gost-yescrypt",

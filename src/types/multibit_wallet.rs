@@ -9,6 +9,7 @@ use crate::{HashType, Parse, ParseError, ParseOptions, Render, RenderOptions};
     name = "MultiBit Classic .wallet (scrypt)",
     slug = "multibit-wallet",
     hashcat = [27700],
+    john = ["multibit"],
 )]
 pub struct MultibitWallet {
     /// CPU/memory cost parameter
