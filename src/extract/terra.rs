@@ -40,28 +40,52 @@ fn decode_hex<const N: usize>(text: &str, name: &str) -> Result<[u8; N], Extract
     Ok(out)
 }
 
-/// The encrypted key of a wallet object. `key` alone is too common a name to
-/// count as one when its text is not such a key.
-fn wallet(value: &Value) -> Option<Result<Terra, ExtractError>> {
-    if let Some(text) = ["encrypted_key", "encryptedKey", "encrypted"]
-        .iter()
-        .find_map(|name| value.get(*name).and_then(Value::as_str))
-    {
-        return Some(parse_message(text));
+/// The encrypted keys of a wallet object. Station keeps one key as text, one
+/// for each coin type in an object, or a seed, and exports `encrypted_key`.
+/// `key` alone is too common a name to count when its text is not such a key.
+fn wallet(value: &Value) -> Vec<Result<Terra, ExtractError>> {
+    let mut texts = Vec::new();
+    for name in [
+        "encrypted_key",
+        "encryptedKey",
+        "encrypted",
+        "encryptedSeed",
+    ] {
+        match value.get(name) {
+            Some(Value::String(text)) => texts.push(text),
+            Some(Value::Object(keys)) if name == "encrypted" => {
+                texts.extend(keys.iter().filter_map(|(coin, key)| match key {
+                    Value::String(text) if coin.bytes().all(|byte| byte.is_ascii_digit()) => {
+                        Some(text)
+                    }
+                    _ => None,
+                }));
+            }
+            _ => {}
+        }
     }
-    let key = value.get("key").and_then(Value::as_str)?;
-    parse_message(key).ok().map(Ok)
+    let mut found: Vec<_> = texts.into_iter().map(|text| parse_message(text)).collect();
+    if found.is_empty()
+        && let Some(Ok(key)) = value.get("key").and_then(Value::as_str).map(parse_message)
+    {
+        found.push(Ok(key));
+    }
+    found
 }
 
 fn wallets(document: &Value, artifact: &Artifact) -> Result<Vec<Terra>, ExtractError> {
     let mut hashes = Vec::new();
     let mut left_out = LeftOut::default();
-    json::walk(document, &mut |value| match wallet(value) {
-        Some(Ok(hash)) if !hashes.contains(&hash) => hashes.push(hash),
-        Some(Err(error)) => {
-            left_out.add(format!("Terra wallets that cannot be used: {error}"));
+    json::walk(document, &mut |value| {
+        for key in wallet(value) {
+            match key {
+                Ok(hash) if !hashes.contains(&hash) => hashes.push(hash),
+                Ok(_) => {}
+                Err(error) => {
+                    left_out.add(format!("Terra wallets that cannot be used: {error}"));
+                }
+            }
         }
-        _ => {}
     });
     left_out.report(artifact, !hashes.is_empty())?;
     if hashes.is_empty() {

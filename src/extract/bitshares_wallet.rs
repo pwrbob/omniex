@@ -68,8 +68,12 @@ fn leveldb_values(chunk: &[u8], base: u64, found: &mut Vec<(u64, [u8; 64])>) {
     }
 }
 
-/// Members a master key record has besides its checksum.
-const RECORD: [&[u8]; 2] = [b"master_key_record_type", b"encrypted_key"];
+/// The name of a record's checksum and what stands between it and the digits
+/// in the database: the type of a string and its length, 128, as `fc` packs
+/// them. `bts::wallet::master_key` is the only record with such a member.
+const PACKED: &[u8] = b"checksum\x05\x80\x01";
+/// The record's type as a wallet exported to JSON names it.
+const EXPORTED: &[u8] = b"master_key_record_type";
 
 type Digests = Vec<(u64, [u8; 64])>;
 
@@ -88,7 +92,7 @@ fn scan(source: &dyn ReadAt) -> Result<(Digests, bool), ExtractError> {
         }
         buffer.truncate(read);
         leveldb_values(&buffer, offset, &mut found);
-        record |= RECORD
+        record |= [PACKED, EXPORTED]
             .iter()
             .any(|name| memchr::memmem::find(&buffer, name).is_some());
         if offset + read as u64 >= length {

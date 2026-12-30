@@ -517,6 +517,15 @@ fn terra_reads_lists_and_exported_text() {
     other["encrypted_key"] = json!(format!("00{}", &key[2..]));
     let list = document(&json!([wallet, other]));
     assert_eq!(hashes("terra", &list).len(), 2);
+    let station = json!([
+        {"name": "coins", "words": {}, "encrypted": {"330": key, "118": other["encrypted_key"]}},
+        {"name": "seed", "encryptedSeed": format!("{}{}", &key[..64], STANDARD.encode([5; 144]))},
+    ]);
+    let artifact = document(&station);
+    let (found, notes) = run("terra", &artifact).unwrap();
+    assert_eq!(found.len(), 2);
+    assert!(notes[0].contains("80 bytes"), "{notes:?}");
+
     let mut damaged = wallet.clone();
     damaged["encrypted_key"] = json!("00");
     one_left_out("terra", &document(&json!([wallet, damaged])), "too short");
