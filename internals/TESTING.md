@@ -220,6 +220,23 @@ from `opencl.txt`, which comes from the sources because the pinned build has
 no OpenCL. Regenerate both with `scripts/john-formats.sh` after moving the pin;
 the John conformance suite fails while `cpu.txt` is stale.
 
+### One hash, one type
+
+`tests/registry_rules.rs` keeps a hash from getting a second type:
+
+- a hashcat mode belongs to one type, without exceptions,
+- a John format belongs to one type,
+- the test line of a type is parsed by that type only,
+- a text field does not have a vague name such as `payload` or `data`, which
+  usually means that a part of the hash was left unparsed.
+
+`tests/registry_exceptions.toml` lists the exceptions to the last three, each
+with a reason, and an entry that is no longer needed fails too. When a rule
+fails, merge the types or decode the field. Add an entry only when that is not
+possible; a pull request with one waits for a maintainer (`DEVELOPMENT.md`,
+"Merging"). The rules do not find a duplicate that shares no mode, format, or
+line with the existing type, so the search in `AGENTS.md` stays necessary.
+
 Do not build a separate coverage framework. The registry and test tables are
 enough.
 

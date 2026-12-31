@@ -1,0 +1,173 @@
+# Exceptions to the rules in registry_rules.rs.
+#
+# An entry says why several types stay separate, or why a text field holds a
+# single value. Merge the types or decode the field first; an entry is for what
+# cannot be merged or decoded. A pull request that changes this file merges only
+# with the label `registry-exception-ok`, which a maintainer adds after reading
+# the reason.
+
+# John formats that several types name. A hashcat mode has one type, always.
+[shared_formats.CRC32]
+types = ["crc32", "crc32c"]
+reason = "The tag of the line selects CRC-32 or CRC-32C, which are different algorithms with a hashcat mode each."
+
+[shared_formats.FVDE]
+types = ["apfs", "filevault2"]
+reason = "The wrapped key has 40 bytes for APFS and 24 for FileVault 2, and hashcat has a mode for each."
+
+[shared_formats.HMAC-SHA256]
+types = ["hmac", "jwt"]
+reason = "A JWT signature is an HMAC over the token; `jwt` holds the token's parts, which `hmac` has no fields for."
+
+[shared_formats.HMAC-SHA384]
+types = ["hmac", "jwt"]
+reason = "See `HMAC-SHA256`: `jwt` holds the parts of the signed token."
+
+[shared_formats.HMAC-SHA512]
+types = ["hmac", "jwt"]
+reason = "See `HMAC-SHA256`: `jwt` holds the parts of the signed token."
+
+[shared_formats.KeePass]
+types = ["keepass", "keepass4"]
+reason = "KDBX 4 has another key derivation and check, so its fields differ from those of versions 1 to 3."
+
+[shared_formats.PBKDF2-HMAC-SHA512]
+types = ["macos-pbkdf2-sha512", "pbkdf2-hmac"]
+reason = "hashcat reads macOS password hashes through a line and a mode of their own."
+
+[shared_formats.Raw-SHA1]
+types = ["ldap-sha1", "sha1"]
+reason = "An LDAP `{SHA}` value has a tag and base64, which hashcat reads in a mode of its own."
+
+[shared_formats.Raw-SHA256]
+types = ["cisco-ios4", "sha256"]
+reason = "Cisco type 4 has its own base64 alphabet, which hashcat reads in a mode of its own."
+
+[shared_formats.crypt]
+types = ["descrypt", "yescrypt"]
+reason = "John's `crypt` passes any line to the system's crypt(3). The algorithms differ."
+
+[shared_formats.dmg]
+types = ["apple-dmg-v1", "apple-dmg-v2-3des"]
+reason = "The two header versions wrap different keys, so their fields differ."
+
+[shared_formats.ethereum]
+types = ["ethereum-pbkdf2", "ethereum-presale", "ethereum-scrypt"]
+reason = "The key derivation differs, and with it the parameters and what is encrypted."
+
+[shared_formats.krb5asrep]
+types = ["krb5asrep-aes", "krb5asrep23"]
+reason = "RC4 and AES tickets differ in key derivation, salt and checksum."
+
+[shared_formats.md5crypt]
+types = ["aix-smd5", "apr1", "md5crypt"]
+reason = "The tag is hashed into apr1 and md5crypt and left out by AIX, so the algorithms differ."
+
+[shared_formats.multibit]
+types = ["multibit", "multibit-hd", "multibit-wallet"]
+reason = "The three wallet files differ in key derivation (MD5 or scrypt) and in what is encrypted."
+
+[shared_formats.qnx]
+types = ["qnx-md5", "qnx-sha256", "qnx-sha512"]
+reason = "The tag of the line names the hash function, and each has a hashcat mode and a digest length of its own."
+
+[shared_formats.rar]
+types = ["rar3hp", "rar3p"]
+reason = "One holds an encrypted header and the other a packed file with its sizes, method and CRC."
+
+[shared_formats.scrypt]
+types = ["scrypt", "scryptcrypt"]
+reason = "scrypt-crypt lines have their own encoding, which hashcat reads in a mode of its own."
+
+# Types of one group may parse the same line.
+[[shared_lines]]
+reason = "The line is hex digits alone, which name neither the algorithm nor where a salt ends. The algorithms differ."
+types = [
+    "android-fde-samsung", "axcrypt-sha1", "bitshares", "blake", "bmw",
+    "cisco-ise-sha256", "cryptosafe", "cubehash", "dane-sha256", "echo",
+    "edon-r", "fugue", "gost", "groestl", "hamsi", "has-160", "haval",
+    "iterated-sha256", "jh", "keccak", "lotus5", "lotus85", "luffa",
+    "macos-sha1", "macos-sha512", "md2", "md4", "md5", "md6", "mdc2",
+    "mysql-sha1", "ntlm", "oracle-t", "panama", "po", "radiogatun", "radmin2",
+    "ripemd", "sha0", "sha1", "sha224", "sha256", "sha3", "sha384", "sha512",
+    "shabal", "shavite3", "simd", "skein-512", "sm3", "snefru", "streebog",
+    "tiger", "truecrypt-legacy", "veracrypt-legacy", "whirlpool",
+]
+
+[[shared_lines]]
+reason = "The line is `<digest>:<text>`, or fits that form as RAKP lines do. The types differ in the algorithm, in what the text is (salt, user name, message, plaintext) or in the encoding and length of the salt."
+types = [
+    "aes-ecb-nokdf", "coldfusion10", "dcc", "filezilla-server", "hmac",
+    "netwitness-sha256", "opencart", "oracle-sha1", "peoplesoft-ps-token",
+    "prestashop", "rails-restful-auth", "rakp", "salted-md5", "salted-sha1",
+    "salted-sha256", "salted-sha512", "samsung-android", "sha1-cx", "wbb3",
+    "whirlpool-cubecart", "windows-phone-pin",
+]
+
+[[shared_lines]]
+reason = "The line is a SHA-1 digest and two texts, which are two salts, a salt and a site key, or a salt and a user name."
+types = [
+    "rails-restful-authentication", "sha1-two-salts",
+    "sha1-utf16-username-salt",
+]
+
+[[shared_lines]]
+reason = "The line is 16 bytes in hex and further fields, which are a CHAP challenge, two salts, or two MAC addresses and an ESSID."
+types = ["iscsi-chap", "md5-two-salts", "wpa-pmkid-legacy"]
+
+[[shared_lines]]
+reason = "The line is two 4-byte values. The checksums and the cipher are different algorithms."
+types = ["crc32", "crc32c", "murmurhash", "murmurhash3", "skip32"]
+
+[[shared_lines]]
+reason = "The line is two 8-byte values, or a digest and a user name of hex digits. The algorithms differ."
+types = [
+    "crc64jones", "des-plaintext", "des3-plaintext", "murmurhash64a",
+    "oracle-h",
+]
+
+[[shared_lines]]
+reason = "The line is 16 characters without a tag. The algorithms differ."
+types = [
+    "cisco-pix", "half-md5", "lm", "murmurhash64a-zero", "mysql323",
+    "openedge-progress",
+]
+
+[[shared_lines]]
+reason = "The line is 8 characters without a tag. Besder and Dahua shorten the MD5 digest differently, and the others are other algorithms."
+types = ["besder-md5", "dahua-md5", "java-hashcode", "murmurhash64a-zero"]
+
+[[shared_lines]]
+reason = "The line is 10 characters without a tag. The algorithms differ."
+types = ["stuffit5", "tripcode"]
+
+[[shared_lines]]
+reason = "Both write a 32-byte digest after the tag `$BLAKE2$`. BLAKE2b and BLAKE2s are different algorithms."
+types = ["blake2b", "blake2s-256"]
+
+[[shared_lines]]
+reason = "The line is 20 bytes in base64. One is SHA-1 and the other HMAC-SHA1 with the password as the key."
+types = ["peoplesoft-sha1", "umbraco-hmac-sha1"]
+
+[[shared_lines]]
+reason = "`cryptosafe` also reads a vault without its tag, which is any base64 of whole 16-byte blocks, so lines of other types fit."
+types = ["cisco-ios4", "cryptosafe", "terra"]
+
+[[shared_lines]]
+reason = "hashcat reads each product through a line and a mode of its own, and a type renders one line for each tool. John's lines for PBKDF2-HMAC look the same."
+types = [
+    "passlib-pbkdf2-sha256", "pbkdf2-hmac", "sspr-pbkdf2-sha1",
+    "sspr-pbkdf2-sha256", "sspr-pbkdf2-sha512",
+]
+
+# Text fields with a name that says nothing about the value.
+[text_fields]
+"dpapi.hash" = "The name of the hash function, not a hash."
+"flask-session.payload" = "One segment of the cookie, signed as text in the form that it was sent."
+"gost-yescrypt.parameters" = "yescrypt's own encoding of its cost parameters, which is one value of the crypt(5) line."
+"jwt.header" = "The first segment of the token, signed as text in the form that it was sent."
+"jwt.payload" = "The second segment of the token, signed as text in the form that it was sent."
+"luks-v1.hash" = "The name of the hash function, not a hash."
+"luks-v2.hash" = "The name of the hash function, not a hash."
+"mojolicious.payload" = "The cookie's value, signed as text in the form that it was sent."
+"yescrypt.parameters" = "yescrypt's own encoding of its cost parameters, which is one value of the crypt(5) line."

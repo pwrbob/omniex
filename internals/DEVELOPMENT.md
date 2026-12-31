@@ -132,9 +132,14 @@ auto-merge enabled merges by itself once these hold:
   other one, so a new job must be added to its `needs` list.
 - `policy-ok` passes. `scripts/merge-policy.sh` blocks a pull request with the
   label `needs-human` or `do-not-merge`, and one that changes more than 100
-  files until a reviewer adds the label `large-change-ok`.
+  files until a reviewer adds the label `large-change-ok`. A pull request that
+  changes `tests/registry_exceptions.toml` or `tests/registry_rules.rs` needs
+  the label `registry-exception-ok`. A maintainer adds it after reading the
+  reason for each new exception; an agent never does.
 - A code owner has approved it, when it touches a path in
-  `.github/CODEOWNERS`: the workflows, scripts, dependencies, and toolchain.
+  `.github/CODEOWNERS`: the workflows, scripts, dependencies, toolchain, and
+  registry rules. A pull request that the code owner opened merges without
+  it, so the labels above are what holds that one back.
 
 The `Fuzz` checks are not required, because that workflow runs only for some
 paths and a required check that never starts blocks a merge forever. Merge
