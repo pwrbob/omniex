@@ -269,11 +269,13 @@ omniex extract <artifact> [--type <slug>|--all] [--format human|hash|json] [--to
   have its bytes copied into a hash. The CLI reports every attached or ignored
   sibling on stderr. The artifact itself must also be a regular file.
 - `extract` values whose payload streams from the artifact, such as a PKZIP
-  data record above hashcat's 320 KiB limit, require `--format hash`; JSON and
+  data record above hashcat's 320 KiB limit or an OpenPGP message above 4 MiB,
+  require `--format hash`; JSON and
   human output reject them instead of buffering the payload.
 - `--tool` selects only the output serialization: `hashcat` or `john`. Without
-  it, a hash is written for hashcat when a mode fits its values, and for John
-  otherwise. It never changes input parsing. `parse` fails when a value has no
+  it, a hash is written for hashcat when a mode fits its values and reads such
+  a line, and for John otherwise. In some modes (`Mode::opens_file`) hashcat
+  opens the attacked file itself; `extract` warns when it writes their line. It never changes input parsing. `parse` fails when a value has no
   mode for the selected tool; `extract` prints the others, warns, and fails
   only when none is left.
 - `--format` controls presentation: `human`, `hash`, or `json`. `parse`

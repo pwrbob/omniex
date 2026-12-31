@@ -83,6 +83,7 @@ pub fn hmac_modes(value: &Hmac) -> Vec<Mode> {
         && value.salt.len() <= max_salt
         // John drops blanks at the start of a line, which changes the message.
         && !value.salt.starts_with([' ', '\t'])
+        && !OTHER_TAGS.iter().any(|tag| value.salt.starts_with(tag))
     {
         modes.push(Mode::John(format));
     }

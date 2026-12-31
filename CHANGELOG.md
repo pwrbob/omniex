@@ -7,6 +7,22 @@ version is zero, a minor release may change the CLI or a serialization.
 
 ## [Unreleased]
 
+- `hmac` no longer offers John a salt that starts with `$DCC2$` or `M$`, whose
+  line John and omniex read as a cached domain logon.
+- **Breaking:** `pkzip` holds its entries in typed fields. `checksum_size` and
+  `entries` replace the text in `payload`. Numbers are written without leading
+  zeros. Lines without a checksum byte, and those that name an archive for John
+  to open, are offered only to John.
+- Password Safe: hashcat 9000 and 40011 open the database itself and not a file
+  with hash lines. `pwsafe` lines are therefore written for John unless
+  `--tool hashcat` is given, and `extract` warns when it prints a line that
+  hashcat cannot use. `Mode::opens_file` tells such modes in the library.
+- FileVault 2 volumes with a compressed key plist are extracted.
+- VRRP packets with Cisco's MD5 authentication are extracted as `hsrp`.
+- OpenPGP messages, SQLite databases and SQL dumps with `mysql-a` hashes are
+  read in parts instead of as a whole. An encrypted message above 4 MiB
+  streams to the output, so it needs `--format hash`; the 150 MB that a 20 MB
+  message took are now 15 MB. BitShares wallets above 64 MiB are read.
 - Lines that 0.2.4 read are read again: RIP and OSPF packets without the
   `$netmd5$` tag, and `$krb5tgs$23$` lines whose account holds only an SPN.
   A computer account, whose name ends with `$`, is read too.

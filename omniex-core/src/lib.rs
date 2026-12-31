@@ -71,6 +71,46 @@ pub enum Mode {
     John(&'static str),
 }
 
+impl Mode {
+    /// Whether hashcat opens the attacked file itself in this mode, so that a
+    /// file with hash lines is no input for it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use omniex_core::Mode;
+    ///
+    /// assert!(Mode::Hashcat(9000).opens_file());
+    /// assert!(!Mode::Hashcat(0).opens_file());
+    /// assert!(!Mode::John("pwsafe").opens_file());
+    /// ```
+    #[must_use]
+    pub const fn opens_file(self) -> bool {
+        matches!(
+            self,
+            Self::Hashcat(
+                2500
+                | 2501
+                | 6211..=6213
+                | 6221..=6223
+                | 6231..=6233
+                | 6241..=6243
+                | 9000
+                | 13711..=13713
+                | 13721..=13723
+                | 13731..=13733
+                | 13741..=13743
+                | 13751..=13753
+                | 13761..=13763
+                | 13771..=13773
+                | 13781..=13783
+                | 14600
+                | 40011,
+            )
+        )
+    }
+}
+
 /// One rendered member: metadata plus its current value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldValue {

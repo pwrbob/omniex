@@ -5819,3 +5819,70 @@ fn crypt_lines_keep_their_round_count() {
         );
     }
 }
+
+#[test]
+fn hmac_salts_that_look_like_a_cached_logon_are_left_to_hashcat() {
+    let hmac = registry::by_slug("hmac").unwrap();
+    let options = ParseOptions::default();
+    for salt in ["$DCC2$8e86a279d6e182b3c811c559e6b15484", "M$user", "M$"] {
+        let line = format!("{}:{salt}", "86".repeat(16));
+        let value = registry::parse(hmac, &line, &options).unwrap();
+        assert_eq!(value.modes(), [Mode::Hashcat(50), Mode::Hashcat(60)]);
+    }
+    let line = format!("{}:m$user", "86".repeat(16));
+    let value = registry::parse(hmac, &line, &options).unwrap();
+    assert!(value.modes().contains(&Mode::John("HMAC-MD5")));
+}
+
+#[test]
+fn pkzip_entries_are_fields() {
+    use omniex::types::{Pkzip, PkzipContent};
+    use omniex::{ModeCompat, Parse};
+
+    let parse = |line: &str| Pkzip::parse(line, &ParseOptions::default());
+    let line = "$pkzip2$2*1*1*0*8*3*a1b2*c3d4*010203*2*0*4*9*eb50cc6a*1f*28*0*4*eb50*2c21*0a0b0c0d*$/pkzip2$";
+    let value = parse(line).unwrap();
+    assert_eq!(value.checksum_size, 1);
+    let [first, second] = &value.entries[..] else {
+        panic!("two entries");
+    };
+    assert!(first.deflated && !second.deflated);
+    assert_eq!(first.checksum, [0xa1, 0xb2]);
+    assert_eq!(first.time_checksum, Some([0xc3, 0xd4]));
+    assert!(matches!(&first.content, PkzipContent::Start(data) if data.as_ref() == [1, 2, 3]));
+    let PkzipContent::Full { location, data } = &second.content else {
+        panic!("the second entry has its data");
+    };
+    assert_eq!((location.uncompressed, location.crc), (9, 0xeb50_cc6a));
+    assert_eq!((location.offset, location.header), (0x1f, 0x28));
+    assert_eq!(data.as_ref(), [10, 11, 12, 13]);
+    let john = RenderOptions {
+        tool: Tool::John,
+        ..RenderOptions::default()
+    };
+    assert_eq!(value.render(&john).unwrap(), line);
+
+    // John reads an archive by its name, and hashcat takes the name for data.
+    let archive = "$pkzip$1*2*3*0*4000*9000*eb50cc6a*0*28*8*5*eb50*a.zip*$/pkzip$";
+    let value = parse(archive).unwrap();
+    assert_eq!(value.modes(), [Mode::John("PKZIP")]);
+    assert_eq!(value.render(&john).unwrap(), archive);
+    assert!(parse(&archive.replace("*5*", "*6*")).is_err());
+
+    // hashcat needs at least one checksum byte.
+    let unchecked = "$pkzip$1*0*1*0*8*3*a1b2*010203*$/pkzip$";
+    assert_eq!(parse(unchecked).unwrap().modes(), [Mode::John("PKZIP")]);
+    for (from, to) in [
+        ("$1*0*", "$0*0*"),
+        ("$1*0*", "$9*0*"),
+        ("$1*0*", "$1*3*"),
+        ("*8*3*", "*9*3*"),
+        ("*8*3*", "*8*4*"),
+        ("*a1b2*", "*a1b*"),
+        ("010203", "01020x"),
+        ("*$/pkzip$", "*00*$/pkzip$"),
+        ("*$/pkzip$", ""),
+    ] {
+        assert!(parse(&unchecked.replacen(from, to, 1)).is_err(), "{to}");
+    }
+}

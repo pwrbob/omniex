@@ -79,7 +79,7 @@ struct ParseArgs {
     #[arg(long, value_enum, default_value = "human")]
     format: OutputFormat,
 
-    /// Serialization target. Defaults to hashcat when available, otherwise John.
+    /// Serialization target. Defaults to hashcat when it reads such a line, otherwise John.
     #[arg(long, value_enum)]
     tool: Option<ToolArg>,
 
@@ -139,7 +139,7 @@ struct ExtractArgs {
     #[arg(long, value_enum, default_value = "hash")]
     format: OutputFormat,
 
-    /// Serialization target. Defaults to hashcat when available, otherwise John.
+    /// Serialization target. Defaults to hashcat when it reads such a line, otherwise John.
     #[arg(long, value_enum)]
     tool: Option<ToolArg>,
 
@@ -700,10 +700,14 @@ fn run_extract(args: ExtractArgs) -> Result<(), CliError> {
     }
     ensure_compiled(&outputs)?;
     let mut failures = RenderFailures::default();
+    let mut file_modes = FileModes::default();
     let mut rendered = Vec::with_capacity(outputs.len());
     for (slug, value) in &outputs {
         match render_hash(tool, value.as_ref()) {
-            Ok((used, hash)) => rendered.push((*slug, value.as_ref(), used, hash)),
+            Ok((used, hash)) => {
+                file_modes.check(slug, used, value.as_ref());
+                rendered.push((*slug, value.as_ref(), used, hash));
+            }
             Err(error) => failures.add(slug, error),
         }
     }
@@ -1153,6 +1157,7 @@ fn write_hashes(
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
     let mut failures = RenderFailures::default();
+    let mut file_modes = FileModes::default();
     let mut written = 0;
     for (slug, value) in outputs {
         if value.streams() {
@@ -1173,10 +1178,13 @@ fn write_hashes(
             write_result(out.write_all(b"\n"))?;
         } else {
             match render_hash(tool, value.as_ref()) {
-                Ok((_, hash)) => write_result(
-                    out.write_all(hash.as_bytes())
-                        .and_then(|()| out.write_all(b"\n")),
-                )?,
+                Ok((tool, hash)) => {
+                    file_modes.check(slug, tool, value.as_ref());
+                    write_result(
+                        out.write_all(hash.as_bytes())
+                            .and_then(|()| out.write_all(b"\n")),
+                    )?;
+                }
                 Err(error) => {
                     failures.add(slug, error);
                     continue;
@@ -1202,15 +1210,42 @@ fn preferred_tool(requested: Option<ToolArg>, value: &dyn HashValue) -> Result<T
             Err(RenderError::UnsupportedTool(tool.into()).to_string())
         };
     }
-    if value.streams() && modes.iter().any(|mode| matches!(mode, Mode::John(_))) {
-        return Ok(ToolArg::John);
-    }
-    if modes.iter().any(|mode| matches!(mode, Mode::Hashcat(_))) {
-        Ok(ToolArg::Hashcat)
-    } else if modes.iter().any(|mode| matches!(mode, Mode::John(_))) {
+    let john = modes.iter().any(|mode| matches!(mode, Mode::John(_)));
+    let hashcat = modes.iter().any(|mode| matches!(mode, Mode::Hashcat(_)));
+    if john && (!hashcat || value.streams() || hashcat_needs_file(&modes)) {
         Ok(ToolArg::John)
+    } else if hashcat {
+        Ok(ToolArg::Hashcat)
     } else {
         Err("no compatible hashcat or John serialization".to_owned())
+    }
+}
+
+/// Whether hashcat opens the file itself in each of its modes for a value, so
+/// that no line serves it.
+fn hashcat_needs_file(modes: &[Mode]) -> bool {
+    let mut hashcat = modes
+        .iter()
+        .filter(|mode| matches!(mode, Mode::Hashcat(_)))
+        .peekable();
+    hashcat.peek().is_some() && hashcat.all(|mode| mode.opens_file())
+}
+
+/// Warns once per type about extracted lines that hashcat cannot use.
+#[derive(Default)]
+struct FileModes(Vec<&'static str>);
+
+impl FileModes {
+    fn check(&mut self, slug: &'static str, tool: ToolArg, value: &dyn HashValue) {
+        if tool != ToolArg::Hashcat || self.0.contains(&slug) || !hashcat_needs_file(&value.modes())
+        {
+            return;
+        }
+        self.0.push(slug);
+        eprintln!(
+            "omniex: warning: hashcat opens the file of a `{slug}` hash itself; give it the \
+             artifact, not this line"
+        );
     }
 }
 
@@ -1218,30 +1253,13 @@ fn render_hash(
     requested: Option<ToolArg>,
     value: &dyn HashValue,
 ) -> Result<(ToolArg, String), String> {
-    if let Some(tool) = requested {
-        return value
-            .render(&RenderOptions {
-                tool: tool.into(),
-                ..RenderOptions::default()
-            })
-            .map(|hash| (tool, hash))
-            .map_err(|error| error.to_string());
-    }
-
-    let modes = value.modes();
-    let preferred = if modes.iter().any(|mode| matches!(mode, Mode::Hashcat(_))) {
-        ToolArg::Hashcat
-    } else if modes.iter().any(|mode| matches!(mode, Mode::John(_))) {
-        ToolArg::John
-    } else {
-        return Err("no compatible hashcat or John serialization".to_owned());
-    };
+    let tool = preferred_tool(requested, value)?;
     value
         .render(&RenderOptions {
-            tool: preferred.into(),
+            tool: tool.into(),
             ..RenderOptions::default()
         })
-        .map(|hash| (preferred, hash))
+        .map(|hash| (tool, hash))
         .map_err(|error| error.to_string())
 }
 

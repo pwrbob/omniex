@@ -21,3 +21,10 @@ artifact = "crack2.pcap"
 john = "$hsrp$012802040600000700000c9ff0070000006400000bb8000027100a000801000000000000000000000000041c010000000a0008020000000000000000000000000000000000000000$105f463d4898b25f7ca24cc099f3804b"
 generator = "tests/fixtures/generate_network_captures.py"
 password = "omniex-net"
+
+[[case]]
+artifact = "vrrp.pcap"
+john = "$hsrp$21096401fe0100000a0009010000000000000000$80cff8f975263fe238e467b5d3244e1a"
+generator = "tests/fixtures/generate_network_captures.py"
+notes = "The covered bytes follow John's vrrp2john.py; no real capture was available."
+password = "omniex-net"

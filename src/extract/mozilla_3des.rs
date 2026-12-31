@@ -142,9 +142,13 @@ fn parse_key3(data: &[u8]) -> Result<Mozilla3des, ExtractError> {
 }
 
 fn parse(artifact: &Artifact) -> Result<Mozilla3des, ExtractError> {
-    let data = sqlite::read(artifact)?;
-    let value = if sqlite::is_sqlite(&data) {
-        match mozilla_aes::parse_key4(&data)? {
+    let database = if sqlite::is_database(artifact)? {
+        Some(sqlite::Database::open(artifact)?)
+    } else {
+        None
+    };
+    let value = if let Some(database) = &database {
+        match mozilla_aes::parse_key4(database)? {
             mozilla_aes::Key4::ThreeDes {
                 global_salt,
                 entry_salt,
@@ -161,6 +165,9 @@ fn parse(artifact: &Artifact) -> Result<Mozilla3des, ExtractError> {
             }
         }
     } else {
+        let data = artifact.primary().read_all().map_err(|error| {
+            ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
+        })?;
         parse_key3(&data)?
     };
     if mozilla_aes::is_open_3des(&value.salt, &value.entry_salt, &value.digest) {
@@ -168,7 +175,9 @@ fn parse(artifact: &Artifact) -> Result<Mozilla3des, ExtractError> {
             mozilla_aes::NO_PASSWORD.to_owned(),
         ));
     }
-    sqlite::note_log(artifact, &data);
+    if let Some(database) = &database {
+        sqlite::note_log(artifact, database);
+    }
     Ok(value)
 }
 

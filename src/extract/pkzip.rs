@@ -10,7 +10,7 @@ use super::{
     Artifact, ExtractError, Extracted, Extractor, LeftOut, OptionSpec, Probe, ReadAt, bounded,
     budget_exceeded,
 };
-use crate::types::{Pkzip, PkzipPayload};
+use crate::types::{ByteData, Pkzip, PkzipContent, PkzipEntry, PkzipLocation};
 use crate::{HashType, HashValue};
 
 pub struct PkzipExtractor;
@@ -59,7 +59,7 @@ struct Entry {
     offset: u64,
     offex: u64,
     cmptype: u16,
-    checksum: String,
+    checksum: [u8; 2],
 }
 
 pub(super) fn at(source: &dyn ReadAt, offset: u64, length: u64) -> io::Result<Vec<u8>> {
@@ -221,11 +221,12 @@ pub(super) fn zip64_extra(
     }
 }
 
-fn checksum(crc: u32, lastmod_time: u16, local_size_unknown: bool) -> String {
+fn checksum(crc: u32, lastmod_time: u16, local_size_unknown: bool) -> [u8; 2] {
     if local_size_unknown {
-        format!("{:02x}{:02x}", lastmod_time >> 8, lastmod_time & 0xff)
+        lastmod_time.to_be_bytes()
     } else {
-        format!("{:02x}{:02x}", (crc >> 24) & 0xff, (crc >> 16) & 0xff)
+        let [first, second, ..] = crc.to_be_bytes();
+        [first, second]
     }
 }
 
@@ -539,46 +540,40 @@ fn check_bytes(entries: &[Entry]) -> u8 {
     }
 }
 
-fn checksum_field(entry: &Entry) -> String {
-    format!(
-        "1*0*{:x}*{:x}*{}*",
-        entry.cmptype,
-        entry.cmp_len.min(PARTIAL_LENGTH),
-        entry.checksum
-    )
+fn line_entry(entry: &Entry, content: PkzipContent) -> PkzipEntry {
+    PkzipEntry {
+        content,
+        magic: 0,
+        deflated: entry.cmptype == 8,
+        checksum: entry.checksum,
+        time_checksum: None,
+    }
 }
 
-fn checksum_payload(source: &dyn ReadAt, entries: &[Entry]) -> Result<String, ExtractError> {
-    let mut payload = format!("{:x}*{:x}*", entries.len(), check_bytes(entries));
-    for entry in entries {
-        payload.push_str(&checksum_field(entry));
-        payload.push_str(&crate::format::hex(&partial(source, entry)?));
-        payload.push('*');
-    }
-    Ok(payload)
+/// The first bytes of an entry, which test only its checksum.
+fn start(source: &dyn ReadAt, entry: &Entry) -> Result<PkzipEntry, ExtractError> {
+    let data = partial(source, entry)?;
+    Ok(line_entry(entry, PkzipContent::Start(data.into())))
 }
 
-/// Payload text up to and including the data record's header.
-fn data_head(source: &dyn ReadAt, entries: &[Entry]) -> Result<String, ExtractError> {
-    let mut payload = format!("{:x}*{:x}*", entries.len(), check_bytes(entries));
-    for entry in entries.iter().skip(1) {
-        payload.push_str(&checksum_field(entry));
-        payload.push_str(&crate::format::hex(&partial(source, entry)?));
-        payload.push('*');
-    }
-    let entry = &entries[0];
-    payload.push_str(&format!(
-        "2*0*{:x}*{:x}*{:x}*{:x}*{:x}*{:x}*{:x}*{}*",
-        entry.cmp_len,
-        entry.decomp_len,
-        entry.crc,
-        entry.offset,
-        entry.offex,
-        entry.cmptype,
-        entry.cmp_len,
-        entry.checksum
-    ));
-    Ok(payload)
+/// All of an entry, left in the archive when hashcat could not read it anyway.
+fn full(source: &Arc<dyn ReadAt>, entry: &Entry) -> Result<PkzipEntry, ExtractError> {
+    let begin = entry.offset + entry.offex;
+    let data = if entry.cmp_len > MAX_EMBEDDED {
+        let data = std::iter::once(begin..begin + entry.cmp_len).collect();
+        ByteData::streamed(data, Arc::clone(source))
+    } else {
+        at(source.as_ref(), begin, entry.cmp_len)
+            .map_err(|error| ExtractError::Invalid(format!("cannot read PKZIP entry: {error}")))?
+            .into()
+    };
+    let location = PkzipLocation {
+        uncompressed: entry.decomp_len,
+        crc: entry.crc,
+        offset: entry.offset,
+        header: entry.offex,
+    };
+    Ok(line_entry(entry, PkzipContent::Full { location, data }))
 }
 
 impl Extractor for PkzipExtractor {
@@ -639,38 +634,31 @@ impl Extractor for PkzipExtractor {
             ));
         }
 
-        let payload = if checksum_only {
-            PkzipPayload::Owned(checksum_payload(source, &entries)?)
+        let smallest = &entries[0];
+        if smallest.cmp_len > MAX_EMBEDDED && !full_data && !checksum_only {
+            return Err(ExtractError::Unsupported(format!(
+                "smallest encrypted entry is {} bytes, above hashcat's 320 KiB data limit; use `--opt checksum-only` for a data-less hash or `--opt full-data` for John",
+                smallest.cmp_len
+            )));
+        }
+        let checksum_size = check_bytes(&entries);
+        let hashed = if checksum_only {
+            entries
+                .iter()
+                .map(|entry| start(source, entry))
+                .collect::<Result<_, _>>()?
         } else {
-            let smallest = &entries[0];
-            if smallest.cmp_len > MAX_EMBEDDED && !full_data {
-                return Err(ExtractError::Unsupported(format!(
-                    "smallest encrypted entry is {} bytes, above hashcat's 320 KiB data limit; use `--opt checksum-only` for a data-less hash or `--opt full-data` for John",
-                    smallest.cmp_len
-                )));
-            }
-            let head = data_head(source, &entries)?;
-            if smallest.cmp_len > MAX_EMBEDDED {
-                PkzipPayload::streamed(
-                    head,
-                    smallest.offset + smallest.offex,
-                    smallest.cmp_len,
-                    Arc::clone(&artifact.primary_shared()),
-                )
-            } else {
-                let data = at(source, smallest.offset + smallest.offex, smallest.cmp_len).map_err(
-                    |error| ExtractError::Invalid(format!("cannot read PKZIP entry: {error}")),
-                )?;
-                let mut payload = head;
-                payload.push_str(&crate::format::hex(&data));
-                payload.push('*');
-                PkzipPayload::Owned(payload)
-            }
+            // The entry with all of its data comes last.
+            entries[1..]
+                .iter()
+                .map(|entry| start(source, entry))
+                .chain([full(&artifact.primary_shared(), smallest)])
+                .collect::<Result<_, _>>()?
         };
-
         let hash = Pkzip {
             version: "pkzip".to_owned(),
-            payload,
+            checksum_size,
+            entries: hashed,
         };
         Ok(vec![Box::new(hash) as Box<dyn HashValue>])
     }

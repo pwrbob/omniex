@@ -107,19 +107,38 @@ fn unescape(text: &[u8]) -> Vec<u8> {
 /// Reads hashcat's lines and the values in dumps of the `user` table, as
 /// strings and as hex literals.
 fn extract_mysql_a(artifact: &Artifact) -> Result<Vec<MysqlA>, ExtractError> {
+    // The longest form of a value, as hex or with every byte escaped.
+    const LONGEST: usize = 2 * STORED_LENGTH;
     let mut hashes = extract::<MysqlA>(artifact, None).unwrap_or_default();
-    let text = read_list(artifact, "SQL dump")?;
-    for (at, _) in text.match_indices("$A$") {
-        let value = &text.as_bytes()[at..];
-        // A salt can hold a backslash that a plain export does not escape.
-        hashes.extend(stored_mysql_a(&unescape(value)).or_else(|| stored_mysql_a(value)));
-    }
-    for (at, _) in text.match_indices(STORED_TAG_HEX) {
-        let value = text
-            .get(at..at + 2 * STORED_LENGTH)
-            .and_then(|digits| hex::decode(digits).ok());
-        hashes.extend(value.and_then(|value| stored_mysql_a(&value)));
-    }
+    let (mut strings, mut literals) = (Vec::new(), Vec::new());
+    // A salt can hold a line break, so a value can go on in the next part.
+    let mut text = String::new();
+    let mut scan = |text: &str, end: usize| {
+        let starts = |tag| text.match_indices(tag).map(|(at, _)| at);
+        for at in starts("$A$").take_while(|at| *at < end) {
+            let value = &text.as_bytes()[at..];
+            // A salt can hold a backslash that a plain export does not escape.
+            strings.extend(stored_mysql_a(&unescape(value)).or_else(|| stored_mysql_a(value)));
+        }
+        for at in starts(STORED_TAG_HEX).take_while(|at| *at < end) {
+            let value = text
+                .get(at..at + LONGEST)
+                .and_then(|digits| hex::decode(digits).ok());
+            literals.extend(value.and_then(|value| stored_mysql_a(&value)));
+        }
+    };
+    for_each_list_part(artifact, "SQL dump", |part| {
+        text.push_str(part);
+        let mut end = text.len().saturating_sub(LONGEST);
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        scan(&text, end);
+        text.drain(..end);
+    })?;
+    scan(&text, text.len());
+    hashes.extend(strings);
+    hashes.extend(literals);
     found(hashes)
 }
 

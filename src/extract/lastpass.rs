@@ -142,11 +142,12 @@ fn prefixed_vault(text: &str) -> Option<Vault> {
 
 /// Finds the vault of the given user in a browser's database. Each row names
 /// its account by the SHA-256 of the user name.
-fn database_vault(artifact: &Artifact, data: &[u8]) -> Result<Vault, ExtractError> {
+fn database_vault(artifact: &Artifact) -> Result<Vault, ExtractError> {
+    let database = sqlite::Database::open(artifact)?;
     let wanted = username(artifact)?.map(|name| hex::encode(Sha256::digest(name)));
     let is_hash = |text: &&String| text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit());
     let mut found: Vec<(Option<String>, Vault)> = Vec::new();
-    sqlite::for_each_text_row(data, |row| {
+    sqlite::for_each_text_row(&database, |row| {
         let vault = row
             .iter()
             .find_map(|value| prefixed_vault(value).or_else(|| text_vault(value, None)));
@@ -154,7 +155,7 @@ fn database_vault(artifact: &Artifact, data: &[u8]) -> Result<Vault, ExtractErro
             let account = row.iter().find(is_hash).map(|hash| hash.to_lowercase());
             found.push((account, vault));
         }
-    });
+    })?;
     let accounts: BTreeSet<_> = found.iter().map(|(account, _)| account.clone()).collect();
     // With several accounts, any but the named one would pair a vault with
     // the wrong name.
@@ -180,12 +181,17 @@ fn database_vault(artifact: &Artifact, data: &[u8]) -> Result<Vault, ExtractErro
             accounts.len() - 1
         ));
     }
-    sqlite::note_log(artifact, data);
+    sqlite::note_log(artifact, &database);
     Ok(found.swap_remove(chosen).1)
 }
 
 fn vault(artifact: &Artifact) -> Result<Vault, ExtractError> {
-    let data = sqlite::read(artifact)?;
+    if sqlite::is_database(artifact)? {
+        return database_vault(artifact);
+    }
+    let data = artifact.primary().read_all().map_err(|error| {
+        ExtractError::Invalid(format!("cannot read {}: {error}", artifact.label()))
+    })?;
     if let Ok(text) = str::from_utf8(&data) {
         if let Some(vault) = prefixed_vault(text) {
             return Ok(vault);
@@ -205,9 +211,6 @@ fn vault(artifact: &Artifact) -> Result<Vault, ExtractError> {
         return decode_base64(&String::from_utf8_lossy(rest))
             .ok_or_else(|| ExtractError::Invalid("invalid LastPass LPB64 payload".to_owned()))
             .and_then(|blob| decode_vault(&blob, None));
-    }
-    if sqlite::is_sqlite(&data) {
-        return database_vault(artifact, &data);
     }
     Err(ExtractError::Unsupported("not a LastPass vault".to_owned()))
 }
