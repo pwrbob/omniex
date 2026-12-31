@@ -6,6 +6,8 @@
 /.gitleaks.toml          @pwrbob
 /docker/                 @pwrbob
 /scripts/                @pwrbob
+/tests/registry_exceptions.toml @pwrbob
+/tests/registry_rules.rs @pwrbob
 /AGENTS.md               @pwrbob
 /requirements-dev.txt    @pwrbob
 /rust-toolchain.toml     @pwrbob

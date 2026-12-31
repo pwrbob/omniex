@@ -71,6 +71,12 @@ raises the real requirement.
    A tool-specific serialization of a hash an existing type already models is
    rendered by that type for that tool (`RenderOptions::tool`), never added as
    a separate type: one logical hash is one type, whichever tools read it.
+   `tests/registry_rules.rs` fails when two types share a mode, a John format
+   or a line, or when a text field has a vague name such as `payload`. Then
+   merge the types or decode the field. Do not add an entry to
+   `tests/registry_exceptions.toml` to make the test pass: propose it with its
+   reason in the conversation or the pull request, and leave the label
+   `registry-exception-ok` to a maintainer.
 2. Otherwise add a module under `src/types/`, a struct with a doc comment on
    every field following `internals/MACROS.md#field-descriptions`, manual `Parse` and
    `Render`, and the derive for metadata.
