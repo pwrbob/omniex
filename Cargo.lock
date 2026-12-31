@@ -1299,7 +1299,7 @@ dependencies = [
 
 [[package]]
 name = "omniex"
-version = "0.2.4"
+version = "0.3.0"
 dependencies = [
  "assert_cmd",
  "base64",
@@ -1329,7 +1329,7 @@ dependencies = [
 
 [[package]]
 name = "omniex-core"
-version = "0.2.4"
+version = "0.3.0"
 dependencies = [
  "hex",
  "thiserror",
@@ -1337,7 +1337,7 @@ dependencies = [
 
 [[package]]
 name = "omniex-macros"
-version = "0.2.4"
+version = "0.3.0"
 dependencies = [
  "proc-macro2",
  "quote",
